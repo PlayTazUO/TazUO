@@ -437,7 +437,12 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
             _cachedNormalizedAllRarities = new HashSet<string>(
                 GridHighlightRules.RarityProperties.Select(Normalize), StringComparer.OrdinalIgnoreCase) ?? new();
             _cachedNormalizedAllProperties = new HashSet<string>(
-                GridHighlightRules.Properties.Concat(GridHighlightRules.SlayerProperties).Concat(GridHighlightRules.SuperSlayerProperties).Select(Normalize), StringComparer.OrdinalIgnoreCase) ?? new();
+                GridHighlightRules.Properties
+                    .Concat(GridHighlightRules.SlayerProperties)
+                    .Concat(GridHighlightRules.SuperSlayerProperties)
+                    .Concat(GridHighlightRules.SkillProperties)
+                    .Select(Normalize),
+                StringComparer.OrdinalIgnoreCase) ?? new();
             _cachedNormalizedAllNegatives = new HashSet<string>(
                 GridHighlightRules.NegativeProperties.Select(Normalize), StringComparer.OrdinalIgnoreCase) ?? new();
 
@@ -545,6 +550,11 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
             return false;
         }
 
+        /// <summary>Whether a property line counts as an item property: either a known property name or
+        /// one this rule claims, so a rule for a custom property still matches it.</summary>
+        private bool IsKnownProperty(string normalizedName) =>
+            _cachedNormalizedAllProperties.Contains(normalizedName) || HasRuleFor(normalizedName);
+
         /// <summary>Whether an exact-name item property satisfies the rule's minimum value.</summary>
         private static bool RuleValueMatches(
             Dictionary<string, (string Original, double Value)> itemProperties,
@@ -644,7 +654,7 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
 
             // --- Included property count
             var includedProps = new HashSet<string>(
-                normalizedItemProperties.Keys.Intersect(_cachedNormalizedAllProperties),
+                normalizedItemProperties.Keys.Where(IsKnownProperty),
                 StringComparer.OrdinalIgnoreCase);
 
             return IsMatchingCount(includedProps.Count, MinimumProperty, MaximumProperty);
@@ -681,7 +691,7 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
                 if (IsExcludedProperty(line.Key, line.Value.Original))
                     return false;
 
-                if (_cachedNormalizedAllProperties.Contains(line.Key))
+                if (IsKnownProperty(line.Key))
                     hasKnownProperty = true;
 
                 if (!hasRequiredRarity && IsRequiredRarity(line.Key))
@@ -693,7 +703,7 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
                 return false;
 
             var filteredItemLines = normalizedItemLines
-                .Where(p => _cachedNormalizedAllProperties.Contains(p.Key))
+                .Where(p => IsKnownProperty(p.Key))
                 .ToList();
 
             var filteredItemProperties = filteredItemLines.ToDictionary(line => line.Key, line => line.Value);

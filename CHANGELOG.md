@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 ## 12/03/26
 * ***Feature:*** Grid highlight configs can now match item names and properties with regular expressions - prefix an item name, property, disqualifying property or rarity filter with `$` (for example `$ring of`) to match it as a case-insensitive regex, while entries without the prefix still match literally
+* ***Fix:*** Grid highlight rules with `Allow extra properties` turned off no longer match items carrying skill bonuses that are not in the rule - skill lines (including skills a server adds or renames) are now counted as item properties, can be configured as properties themselves, and appear in the property suggestion list
 
 ## 11/28/26
 * ***Legion:*** Script shutdown is now graceful: `API.StopRequested` becomes true while an `OnStop` callback runs, and the main-thread cancellation token is only cancelled when the script is torn down - so `API.SysMsg` and other main-thread calls still work inside `OnStop`, `with` and `try-finally` cleanup
