@@ -58,6 +58,8 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
         {
             _content.Widgets.Clear();
 
+            _content.Widgets.Add(new MyraLabel(TazLang.Get("gridhighlight_regex_hint"), MyraLabel.TextStyle.P) { Width = 400 });
+
             BuildMatchingOptions();
             _content.Widgets.Add(Divider());
             BuildItemNames();

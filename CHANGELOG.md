@@ -2,6 +2,9 @@
 All notable changes to TazUO will be recorded here.
 
 ---
+## 12/03/26
+* ***Feature:*** Grid highlight configs can now match item names and properties with regular expressions - prefix an item name, property, disqualifying property or rarity filter with `$` (for example `$ring of`) to match it as a case-insensitive regex, while entries without the prefix still match literally
+
 ## 11/28/26
 * ***Legion:*** Script shutdown is now graceful: `API.StopRequested` becomes true while an `OnStop` callback runs, and the main-thread cancellation token is only cancelled when the script is torn down - so `API.SysMsg` and other main-thread calls still work inside `OnStop`, `with` and `try-finally` cleanup
 * ***Legion:*** `API.Pause` and blocking API waits now abort when the `OnStop` grace period ends instead of as soon as a stop is requested, letting cleanup code use the API during the grace window (up to 5 seconds)
