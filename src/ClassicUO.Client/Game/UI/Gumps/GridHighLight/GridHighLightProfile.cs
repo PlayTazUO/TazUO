@@ -8,6 +8,7 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
     {
         public bool Enabled { get; set; } = true;
         public string Name { get; set; }
+        /// <summary>Item names this rule accepts; an entry prefixed with <c>$</c> matches as a regex.</summary>
         public List<string> ItemNames { get; set; } = new();
         public ushort Hue { get; set; }
         public string HighlightColor { get; set; } = "#FF0000";
@@ -20,7 +21,9 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
         public int MaximumProperty { get; set; } = 0;
         public int MinimumMatchingProperty { get; set; } = 0;
         public int MaximumMatchingProperty { get; set; } = 0;
+        /// <summary>Properties that disqualify an item; an entry prefixed with <c>$</c> matches as a regex.</summary>
         public List<string> ExcludeNegatives { get; set; } = new();
+        /// <summary>Rarities, at least one of which the item must have; a <c>$</c> prefix matches as a regex.</summary>
         public List<string> RequiredRarities { get; set; } = new();
         public GridHighlightSlot GridHighlightSlot { get; set; } = new();
         public bool LootOnMatch { get; set; } = false;
@@ -57,6 +60,7 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
 
     public class GridHighlightProperty
     {
+        /// <summary>Property name to match; a <c>$</c> prefix treats the entry as a regex.</summary>
         public string Name { get; set; }
         public int MinValue { get; set; } = -1;
         public bool IsOptional { get; set; } = false;
