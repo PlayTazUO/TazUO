@@ -39,6 +39,10 @@ internal static class ScriptConstantEditors
         Widget editor = BuildEditor(entry, onChanged, onValueReplaced);
 
         var cell = new HorizontalStackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Stretch };
+
+        // The editor takes whatever the column gives it; the glyph keeps its own size.
+        StackPanel.SetProportionType(editor, ProportionType.Fill);
+        StackPanel.SetProportionType(problem, ProportionType.Auto);
         cell.Widgets.Add(editor);
         cell.Widgets.Add(problem);
 
@@ -59,6 +63,7 @@ internal static class ScriptConstantEditors
         if (constant.IsTypeCheckable)
         {
             return MyraLabel.Symbol("✓", GLYPH_SIZE)
+                .With(label => label.HorizontalAlignment = HorizontalAlignment.Stretch)
                 .With(label => label.Tooltip = TazLang.Get(
                     "script_constants_typechecked_yes",
                     [KindWord(constant.ValidationKind)]
@@ -66,10 +71,21 @@ internal static class ScriptConstantEditors
         }
 
         return MyraLabel.Symbol("✗", GLYPH_SIZE, MyraTheme.Current.DisabledText)
+            .With(label => label.HorizontalAlignment = HorizontalAlignment.Stretch)
             .With(label => label.Tooltip = TazLang.Get("script_constants_typechecked_no"));
     }
 
     private const int GLYPH_SIZE = 20;
+
+    /// <summary>
+    /// Bounds on how much room a value editor asks for. A floor so a short value still gets a usable
+    /// box, and a ceiling so a long one cannot widen the window - the grid column takes its width from
+    /// the widest cell, and the window from the grid, so an unbounded editor made every keystroke
+    /// move the layout. Between the two the editor still stretches into whatever the column gets.
+    /// </summary>
+    private const int EDITOR_MIN_WIDTH = 120;
+
+    private const int EDITOR_MAX_WIDTH = 260;
 
     private static Widget BuildEditor(ScriptConstantEdit entry, Action onChanged, Action onValueReplaced)
     {
@@ -90,21 +106,25 @@ internal static class ScriptConstantEditors
     /// A value spread over several lines cannot be rewritten by line and column, so it is shown
     /// rather than hidden - the user can still see what it is set to.
     /// </summary>
-    private static MyraInputBox BuildReadOnlyEditor(ScriptConstantEdit entry) => new()
+    private static MyraInputBox BuildReadOnlyEditor(ScriptConstantEdit entry) => Bounded(new MyraInputBox
     {
         Text = entry.EditValue.ReplaceLineEndings(" "),
         Enabled = false,
         Tooltip = TazLang.Get("script_constants_multiline_readonly"),
-    };
+    });
 
     private static MyraInputBox BuildTextEditor(ScriptConstantEdit entry, Action onChanged)
     {
-        var box = new MyraInputBox { Text = entry.EditValue, HorizontalAlignment = HorizontalAlignment.Stretch };
+        MyraInputBox box = Bounded(new MyraInputBox
+        {
+            Text = entry.EditValue,
+            Tooltip = ValueTooltip(entry),
+        });
 
         box.TextChangedByUser += (_, _) =>
         {
             entry.EditValue = box.Text ?? string.Empty;
-            box.Tooltip = OriginalTooltip(entry);
+            box.Tooltip = ValueTooltip(entry);
             onChanged();
         };
 
@@ -119,7 +139,7 @@ internal static class ScriptConstantEditors
     {
         (string trueText, string falseText) = BooleanLiterals(entry.Constant.Value.Text);
 
-        var combo = new ComboView();
+        ComboView combo = Bounded(new ComboView { Tooltip = ValueTooltip(entry) });
         combo.ListView.Widgets.Add(new Label { Text = trueText });
         combo.ListView.Widgets.Add(new Label { Text = falseText });
         combo.ListView.SelectedIndex = entry.EditValue.Trim().Equals(trueText, StringComparison.OrdinalIgnoreCase) ? 0 : 1;
@@ -130,7 +150,7 @@ internal static class ScriptConstantEditors
                 return;
 
             entry.EditValue = selected == 0 ? trueText : falseText;
-            combo.Tooltip = OriginalTooltip(entry);
+            combo.Tooltip = ValueTooltip(entry);
             onChanged();
         };
 
@@ -148,21 +168,25 @@ internal static class ScriptConstantEditors
     {
         var row = new HorizontalStackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
 
-        row.Widgets.Add(new MyraInputBox
+        MyraInputBox preview = Bounded(new MyraInputBox
         {
             Text = entry.EditValue,
             Enabled = false,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Tooltip = OriginalTooltip(entry),
+            Tooltip = ValueTooltip(entry),
         });
 
-        row.Widgets.Add(new MyraButton(
+        var edit = new MyraButton(
             TazLang.Get("script_constants_edit_elements"),
             () => ScriptConstantElementsDialog.Show(entry, onChanged, onValueReplaced)
         )
         {
             Tooltip = TazLang.Get("script_constants_edit_elements_tooltip"),
-        });
+        };
+
+        StackPanel.SetProportionType(preview, ProportionType.Fill);
+        StackPanel.SetProportionType(edit, ProportionType.Auto);
+        row.Widgets.Add(preview);
+        row.Widgets.Add(edit);
 
         return row;
     }
@@ -198,9 +222,36 @@ internal static class ScriptConstantEditors
         _ => string.Empty,
     };
 
-    private static string? OriginalTooltip(ScriptConstantEdit entry) => entry.IsDirty
-        ? TazLang.GetEx("script_constants_original", "Original: {0}", [entry.Constant.Value.Text])
-        : null;
+    /// <summary>
+    /// The full value, and what it used to be once edited. The value column is fixed-width, so a long
+    /// value is only legible on hover.
+    /// </summary>
+    /// <param name="entry">Entry being described.</param>
+    /// <returns>The tooltip text, or null when there is nothing to show.</returns>
+    private static string? ValueTooltip(ScriptConstantEdit entry)
+    {
+        if (entry.IsDirty)
+            return TazLang.Get("script_constants_value_changed", [entry.EditValue, entry.Constant.Value.Text]);
+
+        return string.IsNullOrEmpty(entry.EditValue) ? null : entry.EditValue;
+    }
+
+    /// <summary>
+    /// Bounds an editor's appetite for width and lets it stretch into whatever it is given.
+    /// </summary>
+    /// <param name="editor">Editor to bound; returned for chaining.</param>
+    /// <remarks>
+    /// <c>MinWidth</c>/<c>MaxWidth</c> rather than <c>Width</c>: a set <c>Width</c> beats
+    /// <c>HorizontalAlignment.Stretch</c> in Myra, so the editor would stop filling its column.
+    /// </remarks>
+    private static TEditor Bounded<TEditor>(TEditor editor) where TEditor : Widget
+    {
+        editor.MinWidth = EDITOR_MIN_WIDTH;
+        editor.MaxWidth = EDITOR_MAX_WIDTH;
+        editor.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+        return editor;
+    }
 
     /// <summary>Applies a touch-up to a freshly built widget without needing a local for it.</summary>
     private static TWidget With<TWidget>(this TWidget widget, Action<TWidget> configure) where TWidget : Widget

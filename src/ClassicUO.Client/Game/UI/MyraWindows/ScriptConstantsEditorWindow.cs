@@ -15,6 +15,7 @@ using ClassicUO.LegionScripting.Analysis.CSharp;
 using ClassicUO.LegionScripting.Analysis.Python;
 using ClassicUO.Utility.Debounce;
 using FontStashSharp.RichText;
+using Microsoft.Xna.Framework;
 using Myra.Graphics2D;
 using Myra.Graphics2D.UI;
 
@@ -41,8 +42,26 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     private const int ROOT_PADDING_HORIZONTAL = 10;
     private const int ROOT_PADDING_VERTICAL = 4;
+    /// <summary>
+    ///     Size of the window's own messages, as a fraction of the UI font. Smaller than body text so
+    ///     they read as commentary, but above <see cref="MyraStyle.HINT_FONT_SCALE" /> because a warning
+    ///     has to be noticed.
+    /// </summary>
+    private const float NOTICE_FONT_SCALE = 0.85f;
+
+    /// <summary>
+    ///     Ceiling on the status message's width. A ceiling rather than a width, so the message wraps
+    ///     instead of widening the window, while still taking only the room it needs.
+    /// </summary>
+    private const int STATUS_LABEL_MAX_WIDTH = 240;
+
     private const int CONSTANTS_VIEW_MAX_HEIGHT = 450;
-    private const int CONSTANTS_VIEW_MIN_WIDTH = 560;
+    /// <summary>
+    ///     Floor on the constants view. This is what keeps the window still: so long as the floor is
+    ///     wider than the grid asks for, nothing typed into a cell can change the window's size, and
+    ///     the columns absorb the slack instead.
+    /// </summary>
+    private const int CONSTANTS_VIEW_MIN_WIDTH = 760;
     private const int FILTER_BOX_WIDTH = 175;
 
     private readonly ScriptFile _script;
@@ -58,7 +77,9 @@ public class ScriptConstantsEditorWindow : MyraControl
     private DateTime _statusUntil = DateTime.MinValue;
 
     private MyraLabel _statusLabel = null!;
+    private MyraLabel _unsavedLabel = null!;
     private MyraLabel _countLabel = null!;
+    private MyraButton _saveButton = null!;
     private HorizontalStackPanel _runningNotice = null!;
 
     /// <param name="script">Script whose constants to edit. Its in-memory contents are the source of truth.</param>
@@ -99,8 +120,15 @@ public class ScriptConstantsEditorWindow : MyraControl
             Padding = new Thickness(ROOT_PADDING_HORIZONTAL, ROOT_PADDING_VERTICAL),
         };
         root.Widgets.Add(BuildToolbar());
+        root.Widgets.Add(BuildActionBar());
         root.Widgets.Add(BuildRunningNotice());
-        root.Widgets.Add(new ScrollViewer { MaxHeight = CONSTANTS_VIEW_MAX_HEIGHT, MinWidth = CONSTANTS_VIEW_MIN_WIDTH, Content = _constantsPanel });
+        root.Widgets.Add(new ScrollViewer
+        {
+            MaxHeight = CONSTANTS_VIEW_MAX_HEIGHT,
+            MinWidth = CONSTANTS_VIEW_MIN_WIDTH,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Content = _constantsPanel,
+        });
 
         SetRootContent(root);
     }
@@ -123,11 +151,6 @@ public class ScriptConstantsEditorWindow : MyraControl
             Tooltip = TazLang.Get("script_constants_refresh_tooltip"),
         });
 
-        toolbar.Widgets.Add(new MyraButton(TazLang.Get("script_constants_save"), SaveConstants)
-        {
-            Tooltip = TazLang.Get("script_constants_save_tooltip"),
-        });
-
         var includeLocals = new MyraCheckButton(TazLang.Get("script_constants_include_locals"), _includeCallableScope)
         {
             Tooltip = TazLang.Get("script_constants_include_locals_tooltip")
@@ -141,14 +164,58 @@ public class ScriptConstantsEditorWindow : MyraControl
 
         toolbar.Widgets.Add(includeLocals);
 
-        _statusLabel = new MyraLabel(string.Empty, MyraLabel.TextStyle.P) { Visible = false };
-        toolbar.Widgets.Add(_statusLabel);
-
         _countLabel = MyraLabel.Hint(string.Empty);
         toolbar.Widgets.Add(_countLabel);
         UpdateCountLabel();
 
         return toolbar;
+    }
+
+    /// <summary>
+    ///     Saving and whatever the window has to say about it.
+    /// </summary>
+    /// <remarks>
+    ///     A row of its own because these are the only widgets whose content changes while the window
+    ///     is open, and the toolbar above is already full.
+    /// </remarks>
+    private HorizontalStackPanel BuildActionBar()
+    {
+        var bar = new HorizontalStackPanel { Spacing = 4 };
+
+        _saveButton = new MyraButton(TazLang.Get("script_constants_save"), SaveConstants)
+        {
+            Tooltip = TazLang.Get("script_constants_save_tooltip"),
+            Enabled = false,
+        };
+
+        bar.Widgets.Add(_saveButton);
+
+        // Fixed text, so this one cannot move the layout however often it is toggled.
+        _unsavedLabel = NoticeLabel(TazLang.Get("script_constants_unsaved"), MyraTheme.Current.Notice);
+        bar.Widgets.Add(_unsavedLabel);
+
+        // Fixed width and wrapping: a message's length must not be able to resize the window, and an
+        // error is the one message long enough to want a second line rather than be clipped.
+        _statusLabel = NoticeLabel(string.Empty, null);
+        _statusLabel.MaxWidth = STATUS_LABEL_MAX_WIDTH;
+        _statusLabel.Wrap = true;
+        _statusLabel.SingleLine = false;
+        bar.Widgets.Add(_statusLabel);
+
+        return bar;
+    }
+
+    /// <summary>A message label: smaller than body text, but not as quiet as a hint.</summary>
+    /// <param name="text">Initial text.</param>
+    /// <param name="color">Text colour, or null for the hint default.</param>
+    /// <returns>The label, hidden until something has to be said.</returns>
+    private static MyraLabel NoticeLabel(string text, Color? color)
+    {
+        MyraLabel label = MyraLabel.Hint(text, color);
+        label.Font = MyraStyle.GetUiFont(MyraStyle.FontSizeOffsetFor(NOTICE_FONT_SCALE));
+        label.Visible = false;
+
+        return label;
     }
 
     /// <summary>
@@ -231,7 +298,7 @@ public class ScriptConstantsEditorWindow : MyraControl
         _analyzer = analyzer;
         _constants.Clear();
         _constants.AddRange(symbols.Select(symbol => new ScriptConstantEdit(symbol)));
-        _hasUnsavedChanges = false;
+        SetDirty(false);
 
         UpdateCountLabel();
         BuildConstantsGrid();
@@ -258,7 +325,7 @@ public class ScriptConstantsEditorWindow : MyraControl
         }
 
         int rendered = Math.Min(matches.Count, MAX_RENDERED_ROWS);
-        var grid = new MyraGrid();
+        var grid = new MyraGrid { HorizontalAlignment = HorizontalAlignment.Stretch };
 
         Widget[] headers = grid.SetupWithHeaders(
             GridColumnInfo.Auto(TazLang.Get("script_constants_column_scope")),
@@ -269,9 +336,13 @@ public class ScriptConstantsEditorWindow : MyraControl
             GridColumnInfo.Auto(TazLang.Get("script_constants_column_typechecked"))
         );
 
-        // GridColumnInfo only offers left or right, so these two are centred per widget.
-        CenterHeader(headers, SCOPE_COLUMN);
+        // GridColumnInfo only offers left or right, so this one is centred per widget.
         CenterHeader(headers, POSITION_COLUMN);
+
+        // The glyph alone is a tiny hover target, so the column header carries the explanation too.
+        if (headers.Length > TYPECHECKED_COLUMN)
+            headers[TYPECHECKED_COLUMN].Tooltip = TazLang.Get("script_constants_column_typechecked_tooltip");
+
 
         for (int index = 0; index < rendered; index++)
             AddConstantRow(grid, matches[index], index + 1);
@@ -294,7 +365,7 @@ public class ScriptConstantsEditorWindow : MyraControl
 
         grid.AddWidget(BuildScopeCell(constant), row, SCOPE_COLUMN);
         grid.AddWidget(Centered(MyraLabel.Hint(PositionText(constant))), row, POSITION_COLUMN);
-        grid.AddWidget(BuildNameCell(constant), row, 2);
+        grid.AddWidget(BuildNameCell(constant), row, NAME_COLUMN);
 
         ScriptConstantValueCell valueCell = ScriptConstantEditors.Build(
             entry,
@@ -303,11 +374,11 @@ public class ScriptConstantsEditorWindow : MyraControl
             BuildConstantsGrid
         );
 
-        grid.AddWidget(valueCell.Widget, row, 3);
+        grid.AddWidget(valueCell.Widget, row, VALUE_COLUMN);
         _validators.Add(valueCell.Validate);
 
-        grid.AddWidget(BuildCommentsCell(constant), row, 4);
-        grid.AddWidget(ScriptConstantEditors.BuildTypeCheckedCell(constant), row, 5);
+        grid.AddWidget(BuildCommentsCell(constant), row, COMMENTS_COLUMN);
+        grid.AddWidget(ScriptConstantEditors.BuildTypeCheckedCell(constant), row, TYPECHECKED_COLUMN);
     }
 
     private static MyraLabel BuildScopeCell(ScriptConstantSymbol constant)
@@ -315,8 +386,10 @@ public class ScriptConstantsEditorWindow : MyraControl
         if (constant.Scope.Length == 0)
             return new MyraLabel(string.Empty, MyraLabel.TextStyle.P);
 
-        MyraLabel cell = Centered(MyraLabel.Hint(Truncate(constant.ScopeDisplay(), SCOPE_DISPLAY_MAX_CHARS)));
+        MyraLabel cell = MyraLabel.Hint(Truncate(constant.ScopeDisplay(), SCOPE_DISPLAY_MAX_CHARS));
         cell.Tooltip = constant.FullName;
+        cell.Font = MyraStyle.GetUiFont(MyraStyle.FontSizeOffsetFor(SCOPE_FONT_SCALE));
+        cell.MaxWidth = TEXT_CELL_MAX_WIDTH;
 
         return cell;
     }
@@ -360,10 +433,28 @@ public class ScriptConstantsEditorWindow : MyraControl
         return cell;
     }
 
+    /// <summary>
+    ///     Size of the scope breadcrumb, as a fraction of the UI font. A notch above
+    ///     <see cref="MyraStyle.HINT_FONT_SCALE" />: it is still subordinate to the constant's name,
+    ///     but it is the one hint in the row a user has to read rather than glance at.
+    /// </summary>
+    private const float SCOPE_FONT_SCALE = 0.8f;
+
     private const int SCOPE_COLUMN = 0;
     private const int POSITION_COLUMN = 1;
+    private const int NAME_COLUMN = 2;
+    private const int VALUE_COLUMN = 3;
+    private const int COMMENTS_COLUMN = 4;
+    private const int TYPECHECKED_COLUMN = 5;
     private const int SCOPE_DISPLAY_MAX_CHARS = 24;
     private const int COMMENT_DISPLAY_MAX_CHARS = 32;
+
+    /// <summary>
+    ///     Ceiling on the two columns whose text comes from the script. Character truncation alone
+    ///     does not bound them - a wide glyph run still measures wide - and an Auto column takes its
+    ///     width from its widest cell, which the window then takes as its own.
+    /// </summary>
+    private const int TEXT_CELL_MAX_WIDTH = 180;
 
     private static string FullComments(ScriptConstantSymbol constant) => string.Join(Environment.NewLine, constant.Comments);
 
@@ -399,14 +490,17 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     private void OnEntryChanged()
     {
-        _hasUnsavedChanges = _constants.Any(entry => entry.IsDirty);
-
-        if (_hasUnsavedChanges)
-            ShowStatus(TazLang.Get("script_constants_unsaved"), 0);
-        else if (_statusLabel.Text == TazLang.Get("script_constants_unsaved"))
-            _statusLabel.Visible = false;
-
+        SetDirty(_constants.Any(entry => entry.IsDirty));
         _validationDebounce.Invoke();
+    }
+
+    /// <summary>Puts the Save button and the unsaved marker in step with whether anything was edited.</summary>
+    /// <param name="dirty">Whether any value differs from what was analysed.</param>
+    private void SetDirty(bool dirty)
+    {
+        _hasUnsavedChanges = dirty;
+        _saveButton.Enabled = dirty;
+        _unsavedLabel.Visible = dirty;
     }
 
     private void RunValidation()
@@ -437,11 +531,7 @@ public class ScriptConstantsEditorWindow : MyraControl
         try
         {
             if (!_hasUnsavedChanges)
-            {
-                ShowStatus(TazLang.Get("script_constants_no_changes"), 2);
-
                 return;
-            }
 
             string[] updatedLines = (string[])_script.FileContents.Clone();
 
