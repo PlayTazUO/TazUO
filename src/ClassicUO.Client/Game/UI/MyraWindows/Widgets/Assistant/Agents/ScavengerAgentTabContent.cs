@@ -441,6 +441,49 @@ public static class ScavengerAgentTabContent
         addEntryPanel.Widgets.Add(addFieldsRow);
         addEntryPanel.Widgets.Add(addConfirmRow);
 
+        // Import from character inline panel
+        var importCharPanel = new VerticalStackPanel { Visible = false, Spacing = 4 };
+
+        void BuildImportCharPanel()
+        {
+            importCharPanel.Widgets.Clear();
+            Dictionary<string, List<ScavengerManager.ScavengerEntry>> otherConfigs = ScavengerManager.Instance.GetOtherCharacterConfigs();
+
+            if (otherConfigs.Count == 0)
+            {
+                importCharPanel.Widgets.Add(new MyraLabel(
+                    TazLang.Get("scavenger_importchar_none", "No other character configurations found."),
+                    MyraLabel.TextStyle.P
+                ));
+            }
+            else
+            {
+                importCharPanel.Widgets.Add(new MyraLabel(
+                    TazLang.Get("scavenger_importchar_select", "Select a character to import from:"),
+                    MyraLabel.TextStyle.H3
+                ));
+                foreach (KeyValuePair<string, List<ScavengerManager.ScavengerEntry>> kv in otherConfigs.OrderBy(c => c.Key))
+                {
+                    string characterName = kv.Key;
+                    List<ScavengerManager.ScavengerEntry> entries = kv.Value;
+                    importCharPanel.Widgets.Add(new MyraButton(
+                        TazLang.GetEx("scavenger_importchar_entries", "{0} ({1} items)", [characterName, entries.Count.ToString()]),
+                        () =>
+                        {
+                            ScavengerManager.Instance.ImportFromOtherCharacter(characterName, entries);
+                            BuildEntriesList();
+                            importCharPanel.Visible = false;
+                        }
+                    ));
+                }
+            }
+
+            importCharPanel.Widgets.Add(new MyraButton(
+                TazLang.Get("scavenger_cancel", "Cancel"),
+                () => importCharPanel.Visible = false
+            ));
+        }
+
         // Action buttons
         var actionRow = new HorizontalStackPanel { Spacing = 6 };
         actionRow.Widgets.Add(new MyraButton(TazLang.Get("scavenger_import", "Import"), () =>
@@ -464,6 +507,12 @@ public static class ScavengerAgentTabContent
             GameActions.Print(TazLang.Get("scavenger_export_success", "Exported scavenger list to your clipboard!"), Constants.HUE_SUCCESS);
         }) { Tooltip = TazLang.Get("scavenger_export_tooltip", "Export your list to clipboard.") });
 
+        actionRow.Widgets.Add(new MyraButton(TazLang.Get("scavenger_importfromchar", "Import from Character"), () =>
+        {
+            BuildImportCharPanel();
+            importCharPanel.Visible = !importCharPanel.Visible;
+        }) { Tooltip = TazLang.Get("scavenger_importfromchar_tooltip", "Import scavenger configuration from another character.") });
+
         var addRow = new HorizontalStackPanel { Spacing = 6 };
         addRow.Widgets.Add(new MyraButton(TazLang.Get("scavenger_addmanual", "Add Manual Entry"), () => addEntryPanel.Visible = !addEntryPanel.Visible));
         addRow.Widgets.Add(new MyraButton(TazLang.Get("scavenger_addfromtarget", "Add from Target"), () =>
@@ -481,6 +530,7 @@ public static class ScavengerAgentTabContent
         root.Widgets.Add(actionRow);
         root.Widgets.Add(addRow);
         root.Widgets.Add(addEntryPanel);
+        root.Widgets.Add(importCharPanel);
         root.Widgets.Add(new ScrollViewer { MaxHeight = 300, Content = entriesPanel });
 
         return root;

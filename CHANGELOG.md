@@ -3,6 +3,7 @@ All notable changes to TazUO will be recorded here.
 
 ---
 ## 12/03/26
+* ***Feature:*** Scavenger lists are now per character instead of shared across every character on a server, and the Scavenger tab has an `Import from Character` option to bring another character's entries into the selected list. Existing server-wide lists are copied to every character on the server the first time the client loads them, so nothing is lost
 * ***Feature:*** Grid highlight configs can now match item names and properties with regular expressions - prefix an item name, property, disqualifying property or rarity filter with `$` (for example `$ring of`) to match it as a case-insensitive regex, while entries without the prefix still match literally
 * ***Fix:*** Grid highlight rules with `Allow extra properties` turned off no longer match items carrying skill bonuses that are not in the rule - skill lines (including skills a server adds or renames) are now counted as item properties, can be configured as properties themselves, and appear in the property suggestion list
 

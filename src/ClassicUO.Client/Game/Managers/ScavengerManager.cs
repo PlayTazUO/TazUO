@@ -7,6 +7,7 @@ using ClassicUO.Utility.Logging;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -455,6 +456,7 @@ namespace ClassicUO.Game.Managers
 
             try
             {
+                MigrateLegacyServerScope();
                 _data = ScavengerData.Load();
                 _currentList = null;
                 EnsureAtLeastOneList();
@@ -465,6 +467,101 @@ namespace ClassicUO.Game.Managers
                 Log.Error("There was an error loading your scavenger config file, please check it with a json validator.");
                 _loaded = false;
             }
+        }
+
+        /// <summary>
+        /// Copies the old server-scoped <c>Scavenger.json</c> into every existing character profile on
+        /// this server, then removes the shared file.
+        /// </summary>
+        /// <remarks>
+        /// The lists used to be shared by every character on the server. Now that they are per character,
+        /// each existing character needs its own copy so it keeps the lists it had before the change. The
+        /// shared file is dropped once every copy succeeds, so characters created later start empty. If a
+        /// copy fails, the shared file stays for the next login to retry, which is harmless because
+        /// characters that already have a file are skipped.
+        /// </remarks>
+        private static void MigrateLegacyServerScope()
+        {
+            try
+            {
+                string legacyPath = Path.Combine(
+                    JsonSaveLocationHelper.GetScopeDirectory(SettingsScope.Server),
+                    ScavengerData.ScavengerFileName
+                );
+
+                if (!File.Exists(legacyPath))
+                    return;
+
+                List<string> characterDirectories = GetCharacterDirectoriesForCurrentServer();
+
+                if (characterDirectories.Count == 0)
+                    return;
+
+                bool copiedEveryCharacter = true;
+                int migratedCharacterCount = 0;
+
+                foreach (string characterDirectory in characterDirectories)
+                {
+                    string targetPath = Path.Combine(characterDirectory, ScavengerData.ScavengerFileName);
+
+                    if (File.Exists(targetPath))
+                        continue;
+
+                    try
+                    {
+                        Directory.CreateDirectory(characterDirectory);
+                        File.Copy(legacyPath, targetPath);
+                        migratedCharacterCount++;
+                    }
+                    catch (Exception e)
+                    {
+                        copiedEveryCharacter = false;
+                        Log.Warn($"Failed to migrate scavenger config to '{targetPath}': {e.Message}");
+                    }
+                }
+
+                if (copiedEveryCharacter)
+                {
+                    File.Delete(legacyPath);
+                    Log.Trace($"Migrated scavenger config from '{legacyPath}' to {migratedCharacterCount} character profile(s).");
+                }
+            }
+            catch (Exception e)
+            {
+                Log.Error($"Failed to migrate the server-scoped scavenger config: {e}");
+            }
+        }
+
+        /// <summary>
+        /// The profile folders of every existing character on the current server, discovered through the
+        /// <c>Profiles/Account/Server/Character</c> layout. The current profile is always included so the
+        /// migration cannot miss the character running it.
+        /// </summary>
+        private static List<string> GetCharacterDirectoriesForCurrentServer()
+        {
+            var directories = new List<string>();
+
+            if (!string.IsNullOrEmpty(ProfileManager.ProfilePath))
+                directories.Add(ProfileManager.ProfilePath);
+
+            string root = ProfileManager.RootPath;
+            string serverFolder = JsonSaveLocationHelper.GetServerFolderName();
+
+            if (!Directory.Exists(root) || string.IsNullOrEmpty(serverFolder))
+                return directories;
+
+            foreach (string accountDirectory in Directory.EnumerateDirectories(root))
+            foreach (string serverDirectory in Directory.EnumerateDirectories(accountDirectory))
+            {
+                if (FileSystemHelper.RemoveInvalidChars(Path.GetFileName(serverDirectory)) != serverFolder)
+                    continue;
+
+                foreach (string characterDirectory in Directory.EnumerateDirectories(serverDirectory))
+                    if (!directories.Contains(characterDirectory))
+                        directories.Add(characterDirectory);
+            }
+
+            return directories;
         }
 
         public void Save()
@@ -555,6 +652,84 @@ namespace ClassicUO.Game.Managers
             return false;
         }
 
+        /// <summary>
+        /// Imports every entry from another character's scavenger config into the currently selected
+        /// list, skipping entries that are already present.
+        /// </summary>
+        /// <param name="characterName">Character the entries came from, named in the result message.</param>
+        /// <param name="entries">Entries read from that character's profile.</param>
+        public void ImportFromOtherCharacter(string characterName, List<ScavengerEntry> entries)
+        {
+            try
+            {
+                if (entries != null && entries.Count > 0)
+                    ImportEntries(entries, $"character: {characterName}");
+                else
+                    GameActions.Print($"No scavenger entries found for character: {characterName}", Constants.HUE_ERROR);
+            }
+            catch (Exception e)
+            {
+                GameActions.Print($"Error importing scavenger entries from another character: {e.Message}", Constants.HUE_ERROR);
+            }
+        }
+
+        /// <summary>
+        /// Reads every entry saved for the character profile at <paramref name="characterPath"/>,
+        /// flattened across that character's lists.
+        /// </summary>
+        /// <param name="characterPath">The character's profile folder.</param>
+        /// <returns>The character's scavenger entries, or an empty list when it has none.</returns>
+        public List<ScavengerEntry> LoadOtherCharacterConfig(string characterPath)
+        {
+            try
+            {
+                string configPath = Path.Combine(characterPath, ScavengerData.ScavengerFileName);
+
+                if (!File.Exists(configPath))
+                    return [];
+
+                string json = File.ReadAllText(configPath);
+                ScavengerData other = JsonSerializer.Deserialize(json, ScavengerJsonContext.Default.ScavengerData);
+
+                var flattened = new List<ScavengerEntry>();
+
+                if (other?.Lists != null)
+                    foreach (ScavengerList list in other.Lists)
+                        if (list?.Entries != null)
+                            flattened.AddRange(list.Entries);
+
+                return flattened;
+            }
+            catch (Exception e)
+            {
+                GameActions.Print($"Error loading scavenger config from {characterPath}: {e.Message}", Constants.HUE_ERROR);
+                return [];
+            }
+        }
+
+        /// <summary>
+        /// Scavenger entries of every other character profile that has any, keyed by character name.
+        /// </summary>
+        /// <returns>A name-to-entries map, empty when no other character has a scavenger config.</returns>
+        public Dictionary<string, List<ScavengerEntry>> GetOtherCharacterConfigs()
+        {
+            var otherConfigs = new Dictionary<string, List<ScavengerEntry>>();
+            Dictionary<string, string> characterPaths = Utility.Extensions.GetAllCharacterPaths(ProfileManager.RootPath);
+
+            foreach (KeyValuePair<string, string> kvp in characterPaths)
+            {
+                if (kvp.Value == ProfileManager.ProfilePath)
+                    continue;
+
+                List<ScavengerEntry> entries = LoadOtherCharacterConfig(kvp.Value);
+
+                if (entries.Count > 0)
+                    otherConfigs[kvp.Key] = entries;
+            }
+
+            return otherConfigs;
+        }
+
         public enum ScavengerPriority { Low = 0, Normal = 1, High = 2 }
 
         /// <summary>
@@ -589,8 +764,7 @@ namespace ClassicUO.Game.Managers
 
         /// <summary>
         /// Root persisted object holding every scavenger list. Saving/loading (with rotating
-        /// backups) is handled by <see cref="JsonSave{T}"/>. The selected list UID lives on the
-        /// profile (per character) rather than here.
+        /// backups) is handled by <see cref="JsonSave{T}"/>.
         /// </summary>
         public class ScavengerData : JsonSave<ScavengerData>, INotifyPropertyChanged
         {
@@ -598,8 +772,8 @@ namespace ClassicUO.Game.Managers
 
             public List<ScavengerList> Lists { get; set; } = [];
 
-            /// <summary>Lives in the server folder so it is shared across all characters on a server.</summary>
-            protected override SettingsScope Scope => SettingsScope.Server;
+            /// <summary>Lives in the profile folder so each character has its own lists.</summary>
+            protected override SettingsScope Scope => SettingsScope.Char;
 
             protected override string FileName => ScavengerFileName;
 
