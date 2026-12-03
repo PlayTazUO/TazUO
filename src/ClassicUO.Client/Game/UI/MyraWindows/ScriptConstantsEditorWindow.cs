@@ -1,85 +1,178 @@
 #nullable enable
+
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using ClassicUO.Configuration;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Game.UI.MyraWindows.Theme;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
 using ClassicUO.LegionScripting;
+using ClassicUO.LegionScripting.Analysis;
+using ClassicUO.LegionScripting.Analysis.CSharp;
+using ClassicUO.LegionScripting.Analysis.Python;
+using ClassicUO.Utility.Debounce;
+using FontStashSharp.RichText;
+using Myra.Graphics2D;
 using Myra.Graphics2D.UI;
 
 namespace ClassicUO.Game.UI.MyraWindows;
 
+/// <summary>
+///     Lets a user retune a script's constants without opening the script. Every edit replaces just the
+///     initializer, so declarations keep their type, modifiers and trailing comments.
+/// </summary>
+/// <remarks>
+///     Analysis runs off the UI thread and marshals back through <see cref="MainThreadQueue" />, because
+///     a large script costs tens of milliseconds to parse and the window should open regardless.
+/// </remarks>
 public class ScriptConstantsEditorWindow : MyraControl
 {
+    /// <summary>How long typing has to settle before an edit is checked.</summary>
+    private const int VALIDATION_DEBOUNCE_MS = 250;
+
+    /// <summary>
+    ///     Ceiling on rendered rows. The grid materializes every row it is given, so a pathological
+    ///     script - thousands of locals in ten thousand lines - would otherwise lock the client up.
+    /// </summary>
+    private const int MAX_RENDERED_ROWS = 300;
+
+    private const int ROOT_PADDING_HORIZONTAL = 10;
+    private const int ROOT_PADDING_VERTICAL = 4;
+    private const int CONSTANTS_VIEW_MAX_HEIGHT = 450;
+    private const int CONSTANTS_VIEW_MIN_WIDTH = 560;
+    private const int FILTER_BOX_WIDTH = 175;
+
     private readonly ScriptFile _script;
-    private Dictionary<string, ConstantEntry> _constants = new();
-    private string _filterText = "";
+    private readonly List<ScriptConstantEdit> _constants = [];
+    private readonly List<Action> _validators = [];
+    private readonly VerticalStackPanel _constantsPanel = new() { Spacing = 2 };
+    private readonly Debounce _validationDebounce;
+
+    private ScriptAnalyzer? _analyzer;
+    private string _filterText = string.Empty;
+    private bool _includeCallableScope;
     private bool _hasUnsavedChanges;
     private DateTime _statusUntil = DateTime.MinValue;
 
-    private readonly VerticalStackPanel _constantsPanel = new() { Spacing = 2 };
     private MyraLabel _statusLabel = null!;
     private MyraLabel _countLabel = null!;
+    private HorizontalStackPanel _runningNotice = null!;
 
-    public ScriptConstantsEditorWindow(ScriptFile script) : base(script.FileName + " Constants")
+    /// <param name="script">Script whose constants to edit. Its in-memory contents are the source of truth.</param>
+    public ScriptConstantsEditorWindow(ScriptFile script) : base(script.FileName + " " + TazLang.Get("script_constants_title_suffix", "Constants"))
     {
         _script = script;
-        ParseConstants();
+        _validationDebounce = new Debounce(() => MainThreadQueue.EnqueueAction(RunValidation), VALIDATION_DEBOUNCE_MS);
+
         Build();
         CenterInViewPort();
         UIManager.Add(this);
         BringOnTop();
+        BeginAnalysis();
     }
 
+    /// <inheritdoc />
     public override void Update()
     {
         base.Update();
+
         if (_statusLabel.Visible && _statusUntil != DateTime.MaxValue && DateTime.Now > _statusUntil)
             _statusLabel.Visible = false;
     }
 
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        _validationDebounce.Cancel();
+        _validationDebounce.Dispose();
+        base.Dispose();
+    }
+
     private void Build()
     {
-        var root = new VerticalStackPanel { Spacing = MyraStyle.STANDARD_SPACING };
+        var root = new VerticalStackPanel
+        {
+            Spacing = MyraStyle.STANDARD_SPACING,
+            Padding = new Thickness(ROOT_PADDING_HORIZONTAL, ROOT_PADDING_VERTICAL),
+        };
         root.Widgets.Add(BuildToolbar());
-        BuildConstantsGrid();
-        root.Widgets.Add(new ScrollViewer { MaxHeight = 450, MinWidth = 500, Content = _constantsPanel });
+        root.Widgets.Add(BuildRunningNotice());
+        root.Widgets.Add(new ScrollViewer { MaxHeight = CONSTANTS_VIEW_MAX_HEIGHT, MinWidth = CONSTANTS_VIEW_MIN_WIDTH, Content = _constantsPanel });
+
         SetRootContent(root);
     }
 
-    private Widget BuildToolbar()
+    private HorizontalStackPanel BuildToolbar()
     {
         var toolbar = new HorizontalStackPanel { Spacing = 4 };
 
-        var filterBox = new MyraInputBox { HintText = "Filter constants...", Width = 175, Text = _filterText };
+        var filterBox = new MyraInputBox { HintText = TazLang.Get("script_constants_filter_hint"), Width = FILTER_BOX_WIDTH, Text = _filterText };
+
         filterBox.TextChangedByUser += (_, _) =>
         {
-            _filterText = filterBox.Text ?? "";
+            _filterText = filterBox.Text ?? string.Empty;
             BuildConstantsGrid();
         };
+
         toolbar.Widgets.Add(filterBox);
+        toolbar.Widgets.Add(new MyraButton(TazLang.Get("script_constants_refresh"), RefreshConstants)
+        {
+            Tooltip = TazLang.Get("script_constants_refresh_tooltip"),
+        });
 
-        toolbar.Widgets.Add(new MyraButton("Refresh", RefreshConstants));
-        toolbar.Widgets.Add(new MyraButton("Save", SaveConstants));
+        toolbar.Widgets.Add(new MyraButton(TazLang.Get("script_constants_save"), SaveConstants)
+        {
+            Tooltip = TazLang.Get("script_constants_save_tooltip"),
+        });
 
-        _statusLabel = new MyraLabel("", MyraLabel.TextStyle.P) { Visible = false };
+        var includeLocals = new MyraCheckButton(TazLang.Get("script_constants_include_locals"), _includeCallableScope)
+        {
+            Tooltip = TazLang.Get("script_constants_include_locals_tooltip")
+        };
+
+        includeLocals.IsCheckedChanged += (_, _) =>
+        {
+            _includeCallableScope = includeLocals.IsChecked;
+            BeginAnalysis();
+        };
+
+        toolbar.Widgets.Add(includeLocals);
+
+        _statusLabel = new MyraLabel(string.Empty, MyraLabel.TextStyle.P) { Visible = false };
         toolbar.Widgets.Add(_statusLabel);
 
-        _countLabel = new MyraLabel("", MyraLabel.TextStyle.P);
+        _countLabel = MyraLabel.Hint(string.Empty);
         toolbar.Widgets.Add(_countLabel);
         UpdateCountLabel();
 
         return toolbar;
     }
 
-    private void UpdateCountLabel()
+    /// <summary>
+    ///     Says that a running script keeps the values it started with. Editing while a script runs is
+    ///     legitimate, it just will not take effect until the script is restarted.
+    /// </summary>
+    private HorizontalStackPanel BuildRunningNotice()
     {
-        int n = _constants.Count;
-        _countLabel.Text = $"({n} constant{(n != 1 ? "s" : "")})";
+        _runningNotice = new HorizontalStackPanel { Spacing = 4, Visible = false };
+        _runningNotice.Widgets.Add(new WarningChip(null));
+        _runningNotice.Widgets.Add(MyraLabel.Hint(
+            TazLang.Get("script_constants_running_notice"),
+            MyraTheme.Current.Notice
+        ));
+
+        return _runningNotice;
     }
+
+    private void UpdateCountLabel() =>
+        _countLabel.Text = TazLang.GetEx(
+            "script_constants_count",
+            "({0} constants)",
+            [_constants.Count.ToString()]
+        );
 
     private void ShowStatus(string text, float seconds)
     {
@@ -88,265 +181,292 @@ public class ScriptConstantsEditorWindow : MyraControl
         _statusUntil = seconds <= 0 ? DateTime.MaxValue : DateTime.Now.AddSeconds(seconds);
     }
 
-    private void BuildConstantsGrid()
+    /// <summary>
+    ///     Analyses the script on a worker and rebuilds the grid when it lands. The lines are snapshotted
+    ///     first so the worker never reads a field the UI thread may replace under it.
+    /// </summary>
+    private void BeginAnalysis()
     {
+        _constants.Clear();
+        _validators.Clear();
         _constantsPanel.Widgets.Clear();
+        _constantsPanel.Widgets.Add(new MyraLabel(TazLang.Get("script_constants_analyzing"), MyraLabel.TextStyle.P));
+        _runningNotice.Visible = _script.IsPlaying;
 
-        IEnumerable<ConstantEntry> filtered = _constants.Values;
-        if (!string.IsNullOrWhiteSpace(_filterText))
-            filtered = filtered.Where(c =>
-                c.Name.Contains(_filterText, StringComparison.OrdinalIgnoreCase) ||
-                c.EditValue.Contains(_filterText, StringComparison.OrdinalIgnoreCase));
+        string[] lines = ReadCurrentLines();
+        bool isCSharp = _script.Type == ScriptFile.ScriptType.CSharp;
+        ScriptConstantScopes scopes = _includeCallableScope ? ScriptConstantScopes.All : ScriptConstantScopes.Default;
 
-        var list = filtered.OrderBy(c => c.LineNumber).ToList();
-
-        if (list.Count == 0)
+        Task.Run(() =>
         {
-            if (string.IsNullOrWhiteSpace(_filterText))
-            {
-                _constantsPanel.Widgets.Add(new MyraLabel("No constants found in script.\nConstants must be top-level assignments with UPPERCASE names.\nExample:  MAX_DISTANCE = 10", MyraLabel.TextStyle.P));
-            }
-            else
-            {
-                _constantsPanel.Widgets.Add(new MyraLabel("No constants match the filter.", MyraLabel.TextStyle.P));
-            }
-            return;
-        }
+            // Deliberately the broad type: the analyzer is the seam between the two languages.
+            ScriptAnalyzer analyzer = isCSharp ? new CSharpScriptAnalyzer(lines) : new PythonScriptAnalyzer(lines);
+            ScriptConstantSymbol[] symbols = analyzer.GetConstants(scopes);
 
-        var grid = new MyraGrid();
-        grid.SetupWithHeaders(
-            GridColumnInfo.Auto("Constant"),
-            GridColumnInfo.Fill("Value"),
-            GridColumnInfo.Auto("Line")
-        );
-
-        int row = 1;
-        foreach (ConstantEntry c in list)
-        {
-            ConstantEntry captured = c;
-            grid.AddWidget(new MyraLabel(c.Name, MyraLabel.TextStyle.P), row, 0);
-
-            if (IsBooleanValue(c.EditValue))
-                grid.AddWidget(BuildBooleanEditor(captured), row, 1);
-            else if (TryParseArray(c.EditValue, out _))
-                grid.AddWidget(BuildArrayRow(captured), row, 1);
-            else
-                grid.AddWidget(BuildTextEditor(captured), row, 1);
-
-            grid.AddWidget(new MyraLabel($"{c.LineNumber + 1}", MyraLabel.TextStyle.P), row, 2);
-            row++;
-        }
-
-        _constantsPanel.Widgets.Add(grid);
-    }
-
-    private Widget BuildTextEditor(ConstantEntry constant)
-    {
-        string original = constant.OriginalValue;
-        var box = new MyraInputBox { Text = constant.EditValue };
-        box.TextChangedByUser += (_, _) =>
-        {
-            constant.EditValue = box.Text ?? "";
-            box.Tooltip = constant.OriginalValue != constant.EditValue ? $"Original: {original}" : null;
-            CheckForChanges();
-        };
-        if (constant.OriginalValue != constant.EditValue)
-            box.Tooltip = $"Original: {original}";
-        return box;
-    }
-
-    private Widget BuildBooleanEditor(ConstantEntry constant)
-    {
-        string original = constant.OriginalValue;
-#pragma warning disable CS0612, CS0618
-        var combo = new ComboBox();
-        combo.Items.Add(new ListItem("True"));
-        combo.Items.Add(new ListItem("False"));
-        combo.SelectedIndex = constant.EditValue.Trim().Equals("True", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
-        combo.SelectedIndexChanged += (_, _) =>
-        {
-            if (combo.SelectedIndex == null) return;
-            constant.EditValue = combo.SelectedIndex == 0 ? "True" : "False";
-            combo.Tooltip = constant.OriginalValue != constant.EditValue ? $"Original: {original}" : null;
-            CheckForChanges();
-        };
-#pragma warning restore CS0612, CS0618
-        if (constant.OriginalValue != constant.EditValue)
-            combo.Tooltip = $"Original: {original}";
-        return combo;
-    }
-
-    private Widget BuildArrayRow(ConstantEntry constant)
-    {
-        string original = constant.OriginalValue;
-        var row = new HorizontalStackPanel { Spacing = 4 };
-        var readonlyBox = new MyraInputBox { Text = constant.EditValue, Enabled = false };
-        if (constant.OriginalValue != constant.EditValue)
-            readonlyBox.Tooltip = $"Original: {original}";
-        row.Widgets.Add(readonlyBox);
-        row.Widgets.Add(new MyraButton("Edit", () => ShowArrayEditor(constant)));
-        return row;
-    }
-
-    private void ShowArrayEditor(ConstantEntry constant)
-    {
-        TryParseArray(constant.EditValue, out List<string>? elements);
-        var elementsCopy = new List<string>(elements ?? []);
-
-        var elementsPanel = new VerticalStackPanel { Spacing = 2 };
-
-        void BuildElements()
-        {
-            elementsPanel.Widgets.Clear();
-            for (int i = 0; i < elementsCopy.Count; i++)
-            {
-                int idx = i;
-                var eRow = new HorizontalStackPanel { Spacing = 4 };
-                eRow.Widgets.Add(new MyraLabel($"[{idx}]", MyraLabel.TextStyle.P));
-                var eBox = new MyraInputBox { Text = elementsCopy[idx], MinWidth = 180 };
-                eBox.TextChangedByUser += (_, _) => elementsCopy[idx] = eBox.Text ?? "";
-                eRow.Widgets.Add(eBox);
-                eRow.Widgets.Add(MyraStyle.ApplyButtonDangerStyle(new MyraButton("X", () =>
-                {
-                    elementsCopy.RemoveAt(idx);
-                    BuildElements();
-                }) { Tooltip = "Remove this element" }));
-                elementsPanel.Widgets.Add(eRow);
-            }
-            elementsPanel.Widgets.Add(new MyraButton("Add Element", () =>
-            {
-                elementsCopy.Add("0");
-                BuildElements();
-            }));
-        }
-
-        BuildElements();
-
-        var content = new VerticalStackPanel { Spacing = 4 };
-        content.Widgets.Add(new MyraLabel($"Editing: {constant.Name}", MyraLabel.TextStyle.H3));
-        content.Widgets.Add(new ScrollViewer { MaxHeight = 300, Content = elementsPanel });
-
-        new MyraDialog($"Array Editor: {constant.Name}", content, ok =>
-        {
-            if (!ok) return;
-            constant.EditValue = "[" + string.Join(", ", elementsCopy) + "]";
-            CheckForChanges();
-            BuildConstantsGrid();
+            MainThreadQueue.EnqueueAction(() => OnAnalysisComplete(analyzer, symbols));
         });
     }
 
-    private void CheckForChanges()
+    /// <summary>
+    /// The script's lines as they are on disk right now.
+    /// </summary>
+    /// <returns>The current lines, or the last known ones if the file has gone.</returns>
+    /// <remarks>
+    /// Re-read rather than trusting the cached array, so the window cannot open on contents someone
+    /// else has since replaced - the script editor, another constants window, or an external editor.
+    /// </remarks>
+    private string[] ReadCurrentLines()
     {
-        _hasUnsavedChanges = _constants.Values.Any(c => c.OriginalValue != c.EditValue);
+        if (_script.FileExists())
+            _script.FileContents = _script.ReadFromFile();
+
+        return _script.FileContents ?? [];
+    }
+
+    private void OnAnalysisComplete(ScriptAnalyzer analyzer, ScriptConstantSymbol[] symbols)
+    {
+        if (IsDisposed)
+            return;
+
+        _analyzer = analyzer;
+        _constants.Clear();
+        _constants.AddRange(symbols.Select(symbol => new ScriptConstantEdit(symbol)));
+        _hasUnsavedChanges = false;
+
+        UpdateCountLabel();
+        BuildConstantsGrid();
+    }
+
+    private void BuildConstantsGrid()
+    {
+        _constantsPanel.Widgets.Clear();
+        _validators.Clear();
+
+        if (_analyzer is null)
+            return;
+
+        var matches = Filtered().ToList();
+
+        if (matches.Count == 0)
+        {
+            _constantsPanel.Widgets.Add(new MyraLabel(
+                string.IsNullOrWhiteSpace(_filterText) ? EmptyStateText() : TazLang.Get("script_constants_no_matches"),
+                MyraLabel.TextStyle.P
+            ));
+
+            return;
+        }
+
+        int rendered = Math.Min(matches.Count, MAX_RENDERED_ROWS);
+        var grid = new MyraGrid();
+
+        Widget[] headers = grid.SetupWithHeaders(
+            GridColumnInfo.Auto(TazLang.Get("script_constants_column_scope")),
+            GridColumnInfo.Auto(TazLang.Get("script_constants_column_position")),
+            GridColumnInfo.Auto(TazLang.Get("script_constants_column_name")),
+            GridColumnInfo.Fill(TazLang.Get("script_constants_column_value")),
+            GridColumnInfo.Auto(TazLang.Get("script_constants_column_comments")),
+            GridColumnInfo.Auto(TazLang.Get("script_constants_column_typechecked"))
+        );
+
+        // GridColumnInfo only offers left or right, so these two are centred per widget.
+        CenterHeader(headers, SCOPE_COLUMN);
+        CenterHeader(headers, POSITION_COLUMN);
+
+        for (int index = 0; index < rendered; index++)
+            AddConstantRow(grid, matches[index], index + 1);
+
+        _constantsPanel.Widgets.Add(grid);
+
+        if (rendered < matches.Count)
+            _constantsPanel.Widgets.Add(MyraLabel.Hint(TazLang.GetEx(
+                "script_constants_truncated",
+                "Showing the first {0} of {1} - refine the filter to see the rest.",
+                [rendered.ToString(), matches.Count.ToString()]
+            )));
+
+        RunValidation();
+    }
+
+    private void AddConstantRow(MyraGrid grid, ScriptConstantEdit entry, int row)
+    {
+        ScriptConstantSymbol constant = entry.Constant;
+
+        grid.AddWidget(BuildScopeCell(constant), row, SCOPE_COLUMN);
+        grid.AddWidget(Centered(MyraLabel.Hint(PositionText(constant))), row, POSITION_COLUMN);
+        grid.AddWidget(BuildNameCell(constant), row, 2);
+
+        ScriptConstantValueCell valueCell = ScriptConstantEditors.Build(
+            entry,
+            _analyzer!,
+            OnEntryChanged,
+            BuildConstantsGrid
+        );
+
+        grid.AddWidget(valueCell.Widget, row, 3);
+        _validators.Add(valueCell.Validate);
+
+        grid.AddWidget(BuildCommentsCell(constant), row, 4);
+        grid.AddWidget(ScriptConstantEditors.BuildTypeCheckedCell(constant), row, 5);
+    }
+
+    private static MyraLabel BuildScopeCell(ScriptConstantSymbol constant)
+    {
+        if (constant.Scope.Length == 0)
+            return new MyraLabel(string.Empty, MyraLabel.TextStyle.P);
+
+        MyraLabel cell = Centered(MyraLabel.Hint(Truncate(constant.ScopeDisplay(), SCOPE_DISPLAY_MAX_CHARS)));
+        cell.Tooltip = constant.FullName;
+
+        return cell;
+    }
+
+    /// <summary>
+    /// Centres a label's text as well as the label itself.
+    /// </summary>
+    /// <param name="label">Label to centre; returned for chaining.</param>
+    /// <remarks>
+    /// Widget alignment alone is not enough. An <c>Auto</c> column is sized by its widest row, so
+    /// every shorter label in it gets a cell wider than itself and its text stays against the left
+    /// edge until <c>TextAlign</c> says otherwise.
+    /// </remarks>
+    private static MyraLabel Centered(MyraLabel label)
+    {
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.TextAlign = TextHorizontalAlignment.Center;
+        return label;
+    }
+
+    /// <summary>Centres one header cell, if the grid produced one for that column.</summary>
+    /// <param name="headers">Header widgets in column order.</param>
+    /// <param name="column">Column whose header to centre.</param>
+    private static void CenterHeader(Widget[] headers, int column)
+    {
+        if (headers.Length > column && headers[column] is MyraLabel header)
+            Centered(header);
+    }
+
+    private static MyraLabel BuildNameCell(ScriptConstantSymbol constant) => new(constant.Name, MyraLabel.TextStyle.P) { Tooltip = TypeTooltip(constant) };
+
+    private static MyraLabel BuildCommentsCell(ScriptConstantSymbol constant)
+    {
+        if (constant.Comments.Length == 0)
+            return new MyraLabel(string.Empty, MyraLabel.TextStyle.P);
+
+        string joined = string.Join(" · ", constant.Comments);
+        var cell = MyraLabel.Hint(Truncate(joined, COMMENT_DISPLAY_MAX_CHARS));
+        cell.Tooltip = FullComments(constant);
+
+        return cell;
+    }
+
+    private const int SCOPE_COLUMN = 0;
+    private const int POSITION_COLUMN = 1;
+    private const int SCOPE_DISPLAY_MAX_CHARS = 24;
+    private const int COMMENT_DISPLAY_MAX_CHARS = 32;
+
+    private static string FullComments(ScriptConstantSymbol constant) => string.Join(Environment.NewLine, constant.Comments);
+
+    private static string PositionText(ScriptConstantSymbol constant) =>
+        $"{constant.Value.Range.Start.Line + 1}:{constant.Value.Range.Start.Column + 1}";
+
+    private static string? TypeTooltip(ScriptConstantSymbol constant) =>
+        string.IsNullOrEmpty(constant.DeclaredType)
+            ? null
+            : TazLang.Get("script_constants_declared_type", [constant.DeclaredType]);
+
+    /// <summary>
+    ///     Shortens display text and leaves the full value to the tooltip. Measured in characters rather
+    ///     than pixels, which is crude at narrow widths but keeps the tooltip authoritative either way.
+    /// </summary>
+    private static string Truncate(string text, int maxChars) =>
+        text.Length <= maxChars ? text : text.Substring(0, maxChars - 1) + "…";
+
+    private IEnumerable<ScriptConstantEdit> Filtered()
+    {
+        if (string.IsNullOrWhiteSpace(_filterText))
+            return _constants;
+
+        return _constants.Where(entry => entry.Constant.FullName.Contains(_filterText, StringComparison.OrdinalIgnoreCase) ||
+                                         entry.EditValue.Contains(_filterText, StringComparison.OrdinalIgnoreCase) ||
+                                         entry.Constant.Comments.Any(comment => comment.Contains(_filterText, StringComparison.OrdinalIgnoreCase))
+        );
+    }
+
+    private string EmptyStateText() => _script.Type == ScriptFile.ScriptType.CSharp
+        ? TazLang.Get("script_constants_empty_csharp")
+        : TazLang.Get("script_constants_empty_python");
+
+    private void OnEntryChanged()
+    {
+        _hasUnsavedChanges = _constants.Any(entry => entry.IsDirty);
+
         if (_hasUnsavedChanges)
-            ShowStatus("• Unsaved changes", 0);
-        else if (_statusLabel.Text == "• Unsaved changes")
+            ShowStatus(TazLang.Get("script_constants_unsaved"), 0);
+        else if (_statusLabel.Text == TazLang.Get("script_constants_unsaved"))
             _statusLabel.Visible = false;
+
+        _validationDebounce.Invoke();
+    }
+
+    private void RunValidation()
+    {
+        if (IsDisposed)
+            return;
+
+        foreach (Action validate in _validators)
+            validate();
     }
 
     private void RefreshConstants()
     {
-        if (!_script.FileExists()) return;
-        _script.FileContents = _script.ReadFromFile();
-        _script.FileContentsJoined = string.Join("\n", _script.FileContents);
-        ParseConstants();
-        _hasUnsavedChanges = false;
-        UpdateCountLabel();
-        BuildConstantsGrid();
-        ShowStatus("Refreshed from file", 3);
+        if (!_script.FileExists())
+            return;
+
+        BeginAnalysis();
+        ShowStatus(TazLang.Get("script_constants_refreshed"), 3);
     }
 
+    /// <summary>
+    ///     Writes every edited value back by replacing just its initializer span. Aborts before touching
+    ///     the file if any span no longer matches what was analysed - the file changed underneath the
+    ///     window, and blind offsets would corrupt it.
+    /// </summary>
     private void SaveConstants()
     {
         try
         {
             if (!_hasUnsavedChanges)
             {
-                ShowStatus("No changes to save", 2);
+                ShowStatus(TazLang.Get("script_constants_no_changes"), 2);
+
                 return;
             }
 
-            string[] updatedLines = new string[_script.FileContents.Length];
-            Array.Copy(_script.FileContents, updatedLines, _script.FileContents.Length);
+            string[] updatedLines = (string[])_script.FileContents.Clone();
 
-            foreach (ConstantEntry c in _constants.Values.Where(c => c.OriginalValue != c.EditValue))
-                updatedLines[c.LineNumber] = $"{c.Name} = {c.EditValue}";
+            // Right to left, so an earlier write cannot shift the offsets of a span to its right.
+            IEnumerable<ScriptConstantEdit> edited = _constants
+                .Where(entry => entry.IsDirty)
+                .OrderByDescending(entry => entry.Constant.Value.Range.Start.Column);
 
+            foreach (ScriptConstantEdit entry in edited)
+                if (!ScriptSpanWriter.TryWrite(updatedLines, entry.Constant.Value, entry.EditValue))
+                {
+                    ShowStatus(TazLang.Get("script_constants_stale"), 5);
+
+                    return;
+                }
+
+            // Writing refreshes the script's own contents, and re-analysing picks the spans up from
+            // there - they moved, and only a fresh analysis knows where to.
             _script.OverrideFileContents(string.Join("\n", updatedLines));
-
-            _script.FileContents = updatedLines;
-            _script.FileContentsJoined = string.Join("\n", updatedLines);
-
-            foreach (ConstantEntry c in _constants.Values)
-            {
-                c.OriginalValue = c.EditValue;
-                c.FullLine = updatedLines[c.LineNumber];
-            }
-
-            _hasUnsavedChanges = false;
-            ShowStatus("Saved successfully!", 3);
-            BuildConstantsGrid();
+            BeginAnalysis();
+            ShowStatus(TazLang.Get("script_constants_saved"), 3);
         }
         catch (Exception ex)
         {
-            ShowStatus($"Error: {ex.Message}", 5);
+            ShowStatus(TazLang.GetEx("script_constants_error", "Error: {0}", [ex.Message]), 5);
         }
-    }
-
-    private void ParseConstants()
-    {
-        _constants.Clear();
-        if (_script.FileContents is not { Length: > 0 }) return;
-
-        var pattern = new Regex(@"^([A-Z][A-Z0-9_]*)\s*=\s*(.+?)(?:\s*#.*)?$", RegexOptions.Compiled);
-
-        for (int i = 0; i < _script.FileContents.Length; i++)
-        {
-            string line = _script.FileContents[i].TrimEnd();
-
-            if (string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith("#"))
-                continue;
-            if (line.Length > 0 && char.IsWhiteSpace(line[0]))
-                continue;
-
-            Match m = pattern.Match(line);
-            if (!m.Success) continue;
-
-            string name  = m.Groups[1].Value;
-            string value = m.Groups[2].Value.Trim();
-
-            _constants[name] = new ConstantEntry
-            {
-                Name = name, OriginalValue = value, EditValue = value,
-                LineNumber = i, FullLine = line
-            };
-        }
-    }
-
-    private static bool IsBooleanValue(string value)
-    {
-        string t = value.Trim();
-        return t.Equals("True",  StringComparison.OrdinalIgnoreCase) ||
-               t.Equals("False", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool TryParseArray(string value, out List<string>? elements)
-    {
-        elements = null;
-        if (string.IsNullOrWhiteSpace(value)) return false;
-        string t = value.Trim();
-        if (!t.StartsWith("[") || !t.EndsWith("]")) return false;
-        string inner = t.Substring(1, t.Length - 2);
-        elements = inner.Split(',').Select(s => s.Trim()).ToList();
-        return elements.Count > 0;
-    }
-
-    private class ConstantEntry
-    {
-        public string Name { get; set; } = "";
-        public string OriginalValue { get; set; } = "";
-        public string EditValue = "";
-        public int LineNumber { get; set; }
-        public string FullLine { get; set; } = "";
     }
 }
