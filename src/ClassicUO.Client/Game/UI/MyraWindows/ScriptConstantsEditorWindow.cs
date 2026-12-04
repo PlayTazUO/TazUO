@@ -211,7 +211,7 @@ public class ScriptConstantsEditorWindow : MyraControl
     /// <returns>The label, hidden until something has to be said.</returns>
     private static MyraLabel NoticeLabel(string text, Color? color)
     {
-        MyraLabel label = MyraLabel.Hint(text, color);
+        var label = MyraLabel.Hint(text, color);
         label.Font = MyraStyle.GetUiFont(MyraStyle.FontSizeOffsetFor(NOTICE_FONT_SCALE));
         label.Visible = false;
 
@@ -386,7 +386,7 @@ public class ScriptConstantsEditorWindow : MyraControl
         if (constant.Scope.Length == 0)
             return new MyraLabel(string.Empty, MyraLabel.TextStyle.P);
 
-        MyraLabel cell = MyraLabel.Hint(Truncate(constant.ScopeDisplay(), SCOPE_DISPLAY_MAX_CHARS));
+        var cell = MyraLabel.Hint(Truncate(constant.ScopeDisplay(), SCOPE_DISPLAY_MAX_CHARS));
         cell.Tooltip = constant.FullName;
         cell.Font = MyraStyle.GetUiFont(MyraStyle.FontSizeOffsetFor(SCOPE_FONT_SCALE));
         cell.MaxWidth = TEXT_CELL_MAX_WIDTH;

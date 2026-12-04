@@ -8,9 +8,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace ClassicUO.LegionScripting.Analysis.CSharp;
 
 /// <summary>
-/// A C# constant declaration as the Roslyn syntax tree describes it, before reduction. Holds the
-/// initializer node itself, so a consumer that needs more than the reduced symbol can keep working
-/// against the tree.
+///     A C# constant declaration as the Roslyn syntax tree describes it, before reduction. Holds the
+///     initializer node itself, so a consumer that needs more than the reduced symbol can keep working
+///     against the tree.
 /// </summary>
 internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptConstantSymbol>
 {
@@ -67,15 +67,15 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
             Elements = kind == ScriptValueKind.Collection ? ReduceElements(context) : [],
             DeclaredType = DeclaredType,
             ValidationKind = ResolveValidationKind(kind, DeclaredType),
-            Comments = BuildComments(),
+            Comments = BuildComments()
         };
     }
 
     /// <summary>The shape of an initializer, as far as the syntax alone settles it.</summary>
     /// <remarks>
-    /// Anything that is not a literal reduces to <see cref="ScriptValueKind.Unknown" />, even when the
-    /// declared type says otherwise: <c>const bool B = flagA &amp;&amp; flagB;</c> must not be offered
-    /// as a two-state toggle that would destroy the expression.
+    ///     Anything that is not a literal reduces to <see cref="ScriptValueKind.Unknown" />, even when the
+    ///     declared type says otherwise: <c>const bool B = flagA &amp;&amp; flagB;</c> must not be offered
+    ///     as a two-state toggle that would destroy the expression.
     /// </remarks>
     internal static ScriptValueKind KindOf(ExpressionSyntax expression)
     {
@@ -88,7 +88,7 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
                     double or float or decimal => ScriptValueKind.Float,
                     bool => ScriptValueKind.Boolean,
                     string or char => ScriptValueKind.String,
-                    _ => ScriptValueKind.Unknown,
+                    _ => ScriptValueKind.Unknown
                 };
 
             case InterpolatedStringExpressionSyntax:
@@ -111,8 +111,8 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
     }
 
     /// <summary>
-    /// The primitive an edited value must parse as. The declared type wins when it names one, because
-    /// <c>const double RATE = 10;</c> has an integer literal but has to keep accepting <c>1.5</c>.
+    ///     The primitive an edited value must parse as. The declared type wins when it names one, because
+    ///     <c>const double RATE = 10;</c> has an integer literal but has to keep accepting <c>1.5</c>.
     /// </summary>
     private static ScriptValueKind? ResolveValidationKind(ScriptValueKind kind, string declaredType)
     {
@@ -123,8 +123,8 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
     }
 
     /// <summary>
-    /// Maps a C# type name onto a primitive. Enumerated rather than derived because the set is closed
-    /// by the language; resolving anything beyond it would need a semantic model.
+    ///     Maps a C# type name onto a primitive. Enumerated rather than derived because the set is closed
+    ///     by the language; resolving anything beyond it would need a semantic model.
     /// </summary>
     private static ScriptValueKind? PrimitiveOf(string declaredType) => declaredType switch
     {
@@ -133,7 +133,7 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         "double" or "Double" or "float" or "Single" or "decimal" or "Decimal" => ScriptValueKind.Float,
         "bool" or "Boolean" => ScriptValueKind.Boolean,
         "string" or "String" or "char" or "Char" => ScriptValueKind.String,
-        _ => null,
+        _ => null
     };
 
     /// <summary>Element spans of a collection initializer, dropping any the line array rejects.</summary>
@@ -165,7 +165,7 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
             .Select(element => element.Expression),
         ImplicitArrayCreationExpressionSyntax implicitArray => implicitArray.Initializer.Expressions,
         ArrayCreationExpressionSyntax array => array.Initializer?.Expressions ?? Enumerable.Empty<ExpressionSyntax>(),
-        _ => [],
+        _ => []
     };
 
     private string[] BuildComments()

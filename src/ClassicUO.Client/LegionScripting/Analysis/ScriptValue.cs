@@ -3,13 +3,13 @@
 namespace ClassicUO.LegionScripting.Analysis;
 
 /// <summary>
-/// A rewritable piece of a script: where it sits, and the delimiters that have to go back around it.
+///     A rewritable piece of a script: where it sits, and the delimiters that have to go back around it.
 /// </summary>
 /// <remarks>
-/// <see cref="Text" /> is what a user edits, so a string literal's quotes are peeled off into
-/// <see cref="Prefix" />/<see cref="Suffix" /> and restored by <see cref="Render" />. The text
-/// between them stays verbatim source - escapes stay escaped - which is what makes the round trip
-/// lossless.
+///     <see cref="Text" /> is what a user edits, so a string literal's quotes are peeled off into
+///     <see cref="Prefix" />/<see cref="Suffix" /> and restored by <see cref="Render" />. The text
+///     between them stays verbatim source - escapes stay escaped - which is what makes the round trip
+///     lossless.
 /// </remarks>
 public sealed class ScriptValue
 {

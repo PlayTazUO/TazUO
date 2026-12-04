@@ -3,12 +3,12 @@
 namespace ClassicUO.LegionScripting.Analysis;
 
 /// <summary>
-/// Common ground for a symbol as its parser sees it: identity, where it lives, and where it sits in
-/// the file. Subclasses add the language-specific detail and the raw AST node.
+///     Common ground for a symbol as its parser sees it: identity, where it lives, and where it sits in
+///     the file. Subclasses add the language-specific detail and the raw AST node.
 /// </summary>
 /// <remarks>
-/// This is the semantic half of the analysis layer and is internal to it. Consumers get the reduced
-/// form instead - see <see cref="IReducible{TSymbol}" />.
+///     This is the semantic half of the analysis layer and is internal to it. Consumers get the reduced
+///     form instead - see <see cref="IReducible{TSymbol}" />.
 /// </remarks>
 public abstract class ScriptSymbolMeta
 {

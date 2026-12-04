@@ -1,18 +1,19 @@
 #nullable enable
+
 using System;
 
 namespace ClassicUO.LegionScripting.Analysis;
 
 /// <summary>
-/// Reads and rewrites a recorded span in a script's line array. The single place that reconciles a
-/// parser's idea of where something is with the lines that actually get written, so a parser whose
-/// column convention does not match fails here instead of corrupting a line.
+///     Reads and rewrites a recorded span in a script's line array. The single place that reconciles a
+///     parser's idea of where something is with the lines that actually get written, so a parser whose
+///     column convention does not match fails here instead of corrupting a line.
 /// </summary>
 public static class ScriptSpanWriter
 {
     /// <summary>
-    /// Whether <paramref name="lines" /> still holds exactly what the parser recorded at
-    /// <paramref name="value" />'s position.
+    ///     Whether <paramref name="lines" /> still holds exactly what the parser recorded at
+    ///     <paramref name="value" />'s position.
     /// </summary>
     /// <param name="lines">The script's lines.</param>
     /// <param name="value">Span to verify.</param>
@@ -25,6 +26,7 @@ public static class ScriptSpanWriter
         int line = value.Range.Start.Line;
         int column = value.Range.Start.Column;
 
+        // The guard here is not truly necessary (#nullable takes care of this) but left in just in case.
         if (lines is null || line < 0 || line >= lines.Length || column < 0)
             return false;
 
@@ -38,15 +40,15 @@ public static class ScriptSpanWriter
     }
 
     /// <summary>
-    /// Swaps a new value into its span, restoring whatever delimiters the original had.
+    ///     Swaps a new value into its span, restoring whatever delimiters the original had.
     /// </summary>
     /// <param name="lines">Lines to edit, modified in place.</param>
     /// <param name="value">Span to overwrite.</param>
     /// <param name="replacement">Replacement text, without delimiters.</param>
     /// <returns>False if the span no longer holds what was parsed, in which case nothing is written.</returns>
     /// <remarks>
-    /// Several spans on one line must be written in descending column order, otherwise an earlier
-    /// write shifts the offsets of every span to its right.
+    ///     Several spans on one line must be written in descending column order, otherwise an earlier
+    ///     write shifts the offsets of every span to its right.
     /// </remarks>
     public static bool TryWrite(string[] lines, ScriptValue value, string replacement)
     {

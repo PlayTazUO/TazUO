@@ -1,5 +1,3 @@
-#nullable enable
-
 namespace ClassicUO.LegionScripting.Analysis;
 
 /// <summary>What is wrong with a value a user typed, if anything.</summary>
@@ -12,5 +10,5 @@ public enum ScriptValueProblem
     Syntax,
 
     /// <summary>It parses, but not as the type the declaration states.</summary>
-    Type,
+    Type
 }

@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace ClassicUO.LegionScripting.Analysis.CSharp;
 
 /// <summary>
-/// Pulls the comments attached to a C# declaration out of its surrounding trivia.
+///     Pulls the comments attached to a C# declaration out of its surrounding trivia.
 /// </summary>
 internal static partial class CSharpTriviaReader
 {
@@ -17,24 +17,22 @@ internal static partial class CSharpTriviaReader
     public static string? ReadTrailingComment(SyntaxNode declaration)
     {
         foreach (SyntaxTrivia trivia in declaration.GetTrailingTrivia())
-        {
             if (IsComment(trivia))
                 return Normalize(trivia.ToString());
-        }
 
         return null;
     }
 
     /// <summary>
-    /// The contiguous comment block immediately above a declaration, in reading order.
+    ///     The contiguous comment block immediately above a declaration, in reading order.
     /// </summary>
     /// <param name="declaration">Node whose leading trivia to read.</param>
     /// <param name="docComment">The documentation comment found in that block, or null.</param>
     /// <returns>The plain comments in the block, documentation excluded.</returns>
     /// <remarks>
-    /// Leading trivia reaches back past anything that happens to precede the declaration, so a blank
-    /// line is treated as the boundary - two consecutive end-of-line trivia with no comment between
-    /// them. Without that cutoff a comment describing something far above gets attributed here.
+    ///     Leading trivia reaches back past anything that happens to precede the declaration, so a blank
+    ///     line is treated as the boundary - two consecutive end-of-line trivia with no comment between
+    ///     them. Without that cutoff a comment describing something far above gets attributed here.
     /// </remarks>
     public static string[] ReadLeadingComments(SyntaxNode declaration, out string? docComment)
     {
@@ -102,8 +100,8 @@ internal static partial class CSharpTriviaReader
     }
 
     /// <summary>
-    /// Flattens a documentation comment's XML so a tooltip shows prose rather than markup. Crude by
-    /// design: the markup is only ever displayed, never round-tripped.
+    ///     Flattens a documentation comment's XML so a tooltip shows prose rather than markup. Crude by
+    ///     design: the markup is only ever displayed, never round-tripped.
     /// </summary>
     private static string StripXmlTags(string text) => XmlTagRegex().Replace(text, string.Empty).Trim();
 

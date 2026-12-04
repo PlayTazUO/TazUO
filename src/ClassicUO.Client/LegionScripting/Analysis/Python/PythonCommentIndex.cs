@@ -1,21 +1,21 @@
 #nullable enable
 using System.Collections.Generic;
 using IronPython.Compiler;
-using IronPython.Runtime;
 using Microsoft.Scripting;
 using Microsoft.Scripting.Hosting;
 using Microsoft.Scripting.Hosting.Providers;
+using TokenKind = IronPython.Compiler.TokenKind;
 
 namespace ClassicUO.LegionScripting.Analysis.Python;
 
 /// <summary>
-/// Where every comment in a Python module sits, keyed by line.
+///     Where every comment in a Python module sits, keyed by line.
 /// </summary>
 /// <remarks>
-/// The IronPython AST discards comments entirely, so they come from a second pass over the same
-/// source with a tokenizer in verbatim mode - the only mode that emits comment tokens. Using the
-/// tokenizer rather than scanning for <c>#</c> is what keeps a <c>#</c> inside a string literal from
-/// being mistaken for a comment.
+///     The IronPython AST discards comments entirely, so they come from a second pass over the same
+///     source with a tokenizer in verbatim mode - the only mode that emits comment tokens. Using the
+///     tokenizer rather than scanning for <c>#</c> is what keeps a <c>#</c> inside a string literal from
+///     being mistaken for a comment.
 /// </remarks>
 internal sealed class PythonCommentIndex
 {
@@ -42,7 +42,7 @@ internal sealed class PythonCommentIndex
         {
             Token token = tokenizer.GetNextToken();
 
-            if (token.Kind == IronPython.Compiler.TokenKind.EndOfFile)
+            if (token.Kind == TokenKind.EndOfFile)
                 break;
 
             if (token is not CommentToken comment)
@@ -71,8 +71,8 @@ internal sealed class PythonCommentIndex
     public string? TrailingOn(int line) => _trailing.GetValueOrDefault(line);
 
     /// <summary>
-    /// The unbroken run of comment-only lines directly above a line, in reading order. A blank line
-    /// ends the run, so a comment describing something further up is not attributed here.
+    ///     The unbroken run of comment-only lines directly above a line, in reading order. A blank line
+    ///     ends the run, so a comment describing something further up is not attributed here.
     /// </summary>
     /// <param name="line">Zero-based line index of the declaration.</param>
     /// <returns>The comments above it; empty if the line above is not a comment.</returns>

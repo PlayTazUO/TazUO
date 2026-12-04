@@ -15,7 +15,7 @@ public enum ScriptScopeKind
     Method,
 
     /// <summary>A free function, not attached to a type.</summary>
-    Function,
+    Function
 }
 
 /// <summary>One link in the chain of constructs enclosing a declaration.</summary>

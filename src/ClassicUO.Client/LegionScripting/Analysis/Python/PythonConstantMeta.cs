@@ -7,14 +7,14 @@ using IronPython.Compiler.Ast;
 namespace ClassicUO.LegionScripting.Analysis.Python;
 
 /// <summary>
-/// A Python constant assignment as the IronPython AST describes it, before reduction. Holds the
-/// value expression itself, so a consumer that needs more than the reduced symbol can keep working
-/// against the tree.
+///     A Python constant assignment as the IronPython AST describes it, before reduction. Holds the
+///     value expression itself, so a consumer that needs more than the reduced symbol can keep working
+///     against the tree.
 /// </summary>
 /// <remarks>
-/// Carries <see cref="Source" /> because IronPython nodes report positions as indices into the
-/// source string and do not carry a reference to it - unlike Roslyn nodes, which reach their own
-/// tree.
+///     Carries <see cref="Source" /> because IronPython nodes report positions as indices into the
+///     source string and do not carry a reference to it - unlike Roslyn nodes, which reach their own
+///     tree.
 /// </remarks>
 internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptConstantSymbol>
 {
@@ -59,7 +59,7 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
             Elements = kind == ScriptValueKind.Collection ? ReduceElements(context.Lines) : [],
             DeclaredType = Annotation,
             ValidationKind = ResolveValidationKind(kind, Annotation),
-            Comments = BuildComments(),
+            Comments = BuildComments()
         };
     }
 
@@ -75,7 +75,7 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
                     int or long or BigInteger => ScriptValueKind.Integer,
                     double or float or decimal => ScriptValueKind.Float,
                     string => ScriptValueKind.String,
-                    _ => ScriptValueKind.Unknown,
+                    _ => ScriptValueKind.Unknown
                 };
 
             case JoinedStringExpression:
@@ -99,8 +99,8 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
     }
 
     /// <summary>
-    /// The primitive an edited value must parse as. The annotation wins when it names one, because
-    /// <c>RATE: float = 10</c> has an integer literal but has to keep accepting <c>1.5</c>.
+    ///     The primitive an edited value must parse as. The annotation wins when it names one, because
+    ///     <c>RATE: float = 10</c> has an integer literal but has to keep accepting <c>1.5</c>.
     /// </summary>
     private static ScriptValueKind? ResolveValidationKind(ScriptValueKind kind, string? annotation)
     {
@@ -117,7 +117,7 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         "float" => ScriptValueKind.Float,
         "bool" => ScriptValueKind.Boolean,
         "str" => ScriptValueKind.String,
-        _ => null,
+        _ => null
     };
 
     /// <summary>Element spans of a list, tuple or set, dropping any the line array rejects.</summary>
@@ -141,7 +141,7 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         ListExpression list => list.Items,
         TupleExpression tuple => tuple.Items,
         SetExpression set => set.Items,
-        _ => [],
+        _ => []
     };
 
     /// <summary>Locates an expression in the raw lines and peels any string delimiters off it.</summary>

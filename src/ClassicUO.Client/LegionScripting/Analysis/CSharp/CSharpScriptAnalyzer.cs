@@ -1,4 +1,5 @@
 #nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -10,13 +11,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace ClassicUO.LegionScripting.Analysis.CSharp;
 
 /// <summary>
-/// Analyses a C# script through the Roslyn syntax tree. Parsed in
-/// <see cref="SourceCodeKind.Script" /> mode to match how the script is actually compiled, so
-/// top-level declarations are legal.
+///     Analyzes a C# script through the Roslyn syntax tree.
+///     Parsed in <see cref="SourceCodeKind.Script" /> mode to match how the script is actually compiled, so top-level
+///     declarations are legal.
 /// </summary>
 /// <remarks>
-/// Syntax only - no compilation, no semantic model, no references. A half-edited script still yields
-/// a usable tree for the parts the parser understood, and nothing here can execute user code.
+///     Syntax only - no compilation, no semantic model, no references. A half-edited script still yields
+///     a usable tree for the parts the parser understood, and nothing here can execute user code.
 /// </remarks>
 public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
 {
@@ -38,17 +39,7 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         try
         {
             ScriptReductionContext context = ReductionContext;
-            var symbols = new List<ScriptConstantSymbol>();
-
-            foreach (CSharpConstantMeta meta in GetConstantMeta(scopes))
-            {
-                ScriptConstantSymbol? symbol = meta.Reduce(context);
-
-                if (symbol is not null)
-                    symbols.Add(symbol);
-            }
-
-            return symbols.ToArray();
+            return GetConstantMeta(scopes).Select(meta => meta.Reduce(context)).OfType<ScriptConstantSymbol>().ToArray();
         }
         catch (Exception ex)
         {
@@ -91,8 +82,8 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
     }
 
     /// <summary>
-    /// Every constant declaration in the requested scopes, in source order, with its full syntactic
-    /// detail intact.
+    ///     Every constant declaration in the requested scopes, in source order, with its full syntactic
+    ///     detail intact.
     /// </summary>
     /// <param name="scopes">Which declaration scopes to descend into.</param>
     /// <returns>The declarations found.</returns>
@@ -101,7 +92,6 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         var declarations = new List<CSharpConstantMeta>();
 
         foreach (SyntaxNode node in Tree.GetRoot().DescendantNodes(child => DescendInto(child, scopes)))
-        {
             // In script mode a top-level declaration is a field of the implicit script class, so both
             // arms are reachable: fields cover top level and type members, locals cover method bodies.
             switch (node)
@@ -114,14 +104,13 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
                     Collect(declarations, local, local.Declaration, local.Modifiers, scopes);
                     break;
             }
-        }
 
         return declarations.ToArray();
     }
 
     /// <summary>
-    /// Whether a node's children can hold a declaration the request asked for. Pruning here is what
-    /// makes an excluded scope free rather than merely hidden.
+    ///     Whether a node's children can hold a declaration the request asked for. Pruning here is what
+    ///     makes an excluded scope free rather than merely hidden.
     /// </summary>
     private static bool DescendInto(SyntaxNode node, ScriptConstantScopes scopes) => node switch
     {
@@ -131,13 +120,13 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         BaseTypeDeclarationSyntax => scopes.HasFlag(ScriptConstantScopes.Type)
                                      || scopes.HasFlag(ScriptConstantScopes.Callable),
 
-        _ => true,
+        _ => true
     };
 
     /// <summary>
-    /// Records one declaration's initialized declarators. <c>const</c> admits any name - the keyword
-    /// is the language declaring immutability. Everything else has to look like a constant, which is
-    /// how arrays, illegal as <c>const</c>, get included.
+    ///     Records one declaration's initialized declarators. <c>const</c> admits any name - the keyword
+    ///     is the language declaring immutability. Everything else has to look like a constant, which is
+    ///     how arrays, illegal as <c>const</c>, get included.
     /// </summary>
     private static void Collect(
         List<CSharpConstantMeta> output,
@@ -154,7 +143,7 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         string[] leadingComments = CSharpTriviaReader.ReadLeadingComments(owner, out string? docComment);
         string? trailingComment = CSharpTriviaReader.ReadTrailingComment(owner);
         ScriptScope[] scope = ScopePath(owner);
-        ScriptRange declarationRange = owner.ToScriptRange();
+        var declarationRange = owner.ToScriptRange();
 
         foreach (VariableDeclaratorSyntax declarator in declaration.Variables)
         {
@@ -180,7 +169,7 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
                 IsReadOnly = modifiers.Any(SyntaxKind.ReadOnlyKeyword),
                 DocComment = docComment,
                 LeadingComments = leadingComments,
-                TrailingComment = trailingComment,
+                TrailingComment = trailingComment
             });
         }
     }
@@ -189,7 +178,6 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
     private static ScriptConstantScopes ScopeOf(SyntaxNode declaration)
     {
         foreach (SyntaxNode ancestor in declaration.Ancestors())
-        {
             switch (ancestor)
             {
                 case BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax or AccessorDeclarationSyntax
@@ -199,7 +187,6 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
                 case BaseTypeDeclarationSyntax:
                     return ScriptConstantScopes.Type;
             }
-        }
 
         return ScriptConstantScopes.TopLevel;
     }
@@ -210,7 +197,6 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         var segments = new List<ScriptScope>();
 
         foreach (SyntaxNode ancestor in node.Ancestors())
-        {
             switch (ancestor)
             {
                 case BaseTypeDeclarationSyntax type:
@@ -241,7 +227,6 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
                         .Select(part => new ScriptScope(part, ScriptScopeKind.Namespace)));
                     break;
             }
-        }
 
         if (segments.Count == 0)
             return [];

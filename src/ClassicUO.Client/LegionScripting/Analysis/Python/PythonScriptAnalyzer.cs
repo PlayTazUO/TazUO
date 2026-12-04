@@ -5,7 +5,6 @@ using System.Linq;
 using ClassicUO.Utility.Logging;
 using IronPython.Compiler;
 using IronPython.Compiler.Ast;
-using IronPython.Hosting;
 using IronPython.Runtime;
 using Microsoft.Scripting;
 using Microsoft.Scripting.Hosting;
@@ -15,23 +14,23 @@ using Microsoft.Scripting.Runtime;
 namespace ClassicUO.LegionScripting.Analysis.Python;
 
 /// <summary>
-/// Analyses a Python script through the IronPython AST, with a second tokenizer pass for comments.
+///     Analyzes a Python script through the IronPython AST, with a second tokenizer pass for comments.
 /// </summary>
 /// <remarks>
-/// Syntax only - no module is imported and no code runs, so this is safe on a script that was never
-/// started. Parse errors are swallowed: a script being edited is broken most of the time, and the
-/// parser still yields a usable tree for the parts it understood.
-/// <para>
-/// Python has no <c>const</c>, so the UPPER_SNAKE naming convention is the only available signal.
-/// </para>
+///     Syntax only - no module is imported and no code runs, so this is safe on a script that was never
+///     started. Parse errors are swallowed: a script being edited is broken most of the time, and the
+///     parser still yields a usable tree for the parts it understood.
+///     <para>
+///         Python has no <c>const</c>, so the UPPER_SNAKE naming convention is the only available signal.
+///     </para>
 /// </remarks>
 public sealed class PythonScriptAnalyzer : ScriptAnalyzer
 {
     /// <summary>
-    /// Engine used only to obtain a parser and a tokenizer. Shared because creating one is costly,
-    /// and kept apart from the per-script engines so analysing cannot touch a running script's state.
+    ///     Engine used only to obtain a parser and a tokenizer. Shared because creating one is costly,
+    ///     and kept apart from the per-script engines so analysing cannot touch a running script's state.
     /// </summary>
-    private static readonly Lazy<ScriptEngine> ParseEngine = new(() => global::IronPython.Hosting.Python.CreateEngine());
+    private static readonly Lazy<ScriptEngine> _parseEngine = new(IronPython.Hosting.Python.CreateEngine);
 
     private PythonAst? _ast;
     private PythonCommentIndex? _comments;
@@ -43,7 +42,7 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
 
     private PythonAst? Ast => _ast ??= ParseModule(Source, ErrorSink.Null);
 
-    private PythonCommentIndex Comments => _comments ??= PythonCommentIndex.Build(ParseEngine.Value, Source, Lines);
+    private PythonCommentIndex Comments => _comments ??= PythonCommentIndex.Build(_parseEngine.Value, Source, Lines);
 
     /// <inheritdoc />
     public override ScriptConstantSymbol[] GetConstants(ScriptConstantScopes scopes)
@@ -51,17 +50,10 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         try
         {
             ScriptReductionContext context = ReductionContext;
-            var symbols = new List<ScriptConstantSymbol>();
-
-            foreach (PythonConstantMeta meta in GetConstantMeta(scopes))
-            {
-                ScriptConstantSymbol? symbol = meta.Reduce(context);
-
-                if (symbol is not null)
-                    symbols.Add(symbol);
-            }
-
-            return symbols.ToArray();
+            return GetConstantMeta(scopes)
+                .Select(meta => meta.Reduce(context))
+                .OfType<ScriptConstantSymbol>()
+                .ToArray();
         }
         catch (Exception ex)
         {
@@ -96,8 +88,8 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
     }
 
     /// <summary>
-    /// Every constant assignment in the requested scopes, in source order, with its full syntactic
-    /// detail intact.
+    ///     Every constant assignment in the requested scopes, in source order, with its full syntactic
+    ///     detail intact.
     /// </summary>
     /// <param name="scopes">Which declaration scopes to descend into.</param>
     /// <returns>The assignments found; empty if the module could not be parsed.</returns>
@@ -111,7 +103,7 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         var collector = new ConstantCollector(Source, Comments, scopes);
         ast.Walk(collector);
 
-        return collector.Declarations.ToArray();
+        return collector.Collected();
     }
 
     /// <summary>Parses source into a module AST.</summary>
@@ -120,29 +112,40 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
     /// <returns>The AST, or null if the parser could not produce one.</returns>
     private static PythonAst? ParseModule(string source, ErrorSink errors)
     {
-        ScriptEngine engine = ParseEngine.Value;
+        ScriptEngine engine = _parseEngine.Value;
         SourceUnit unit = HostingHelpers.GetSourceUnit(engine.CreateScriptSourceFromString(source, SourceCodeKind.File));
         LanguageContext language = HostingHelpers.GetLanguageContext(engine);
         var context = new CompilerContext(unit, language.GetCompilerOptions(), errors);
 
-        using Parser parser = Parser.CreateParser(context, (PythonOptions)language.Options);
-
+        using var parser = Parser.CreateParser(context, (PythonOptions)language.Options);
         return parser.ParseFile(false);
     }
 
     /// <summary>
-    /// Walks a module collecting constant assignments, tracking the enclosing class and function
-    /// chain as it goes.
+    ///     Walks a module collecting constant assignments, tracking the enclosing class and function
+    ///     chain as it goes.
     /// </summary>
+    /// <remarks>
+    ///     Everything is collected first and judged afterwards, which is what makes
+    ///     <c>global</c>/<c>nonlocal</c> fall out for free: those statements may sit after the assignment
+    ///     they govern, or inside a conditional, so no decision taken mid-walk could account for them.
+    /// </remarks>
     private sealed class ConstantCollector : PythonWalker
     {
-        public List<PythonConstantMeta> Declarations { get; } = [];
+        private readonly List<PythonConstantMeta> _candidates = [];
+        private readonly PythonCommentIndex _comments;
+        private readonly Dictionary<Statement, string> _docstrings = [];
+
+        /// <summary>
+        ///     Names a function declared belong to an outer scope, keyed by the scope that said so.
+        ///     Assignments to these are writes to someone else's variable, not declarations.
+        /// </summary>
+        private readonly HashSet<(string Scope, string Name)> _namesOwnedByOuterScope = [];
+
+        private readonly Stack<ScriptScope> _scope = new();
+        private readonly ScriptConstantScopes _scopes;
 
         private readonly string _source;
-        private readonly PythonCommentIndex _comments;
-        private readonly ScriptConstantScopes _scopes;
-        private readonly Stack<ScriptScope> _scope = new();
-        private readonly Dictionary<Statement, string> _docstrings = [];
 
         public ConstantCollector(string source, PythonCommentIndex comments, ScriptConstantScopes scopes)
         {
@@ -152,8 +155,8 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         }
 
         /// <summary>
-        /// Pairs each statement with the string literal that follows it, which is how Python attaches
-        /// documentation to an attribute. Siblings are only visible here, not from the assignment.
+        ///     Pairs each statement with the string literal that follows it, which is how Python attaches
+        ///     documentation to an attribute. Siblings are only visible here, not from the assignment.
         /// </summary>
         public override bool Walk(SuiteStatement node)
         {
@@ -170,6 +173,15 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
 
             return true;
         }
+
+        /// <summary>
+        ///     The constants found, with the assignments that only write to an outer scope's variable
+        ///     removed. Call once the walk has finished.
+        /// </summary>
+        /// <returns>The surviving declarations, in source order.</returns>
+        public PythonConstantMeta[] Collected() => _candidates
+            .Where(candidate => !_namesOwnedByOuterScope.Contains((PathOf(candidate.Scope), candidate.Name)))
+            .ToArray();
 
         /// <summary>Enters a class scope so its constants carry it as their path.</summary>
         /// <returns>False when neither class members nor anything nested inside them was asked for.</returns>
@@ -196,11 +208,48 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         /// <inheritdoc />
         public override void PostWalk(FunctionDefinition node) => _scope.Pop();
 
+        /// <summary>
+        ///     Notes a <c>global</c> declaration, which hands the named variables to module scope.
+        /// </summary>
+        public override bool Walk(GlobalStatement node)
+        {
+            NoteNamesOwnedByOuterScope(node.Names);
+            return false;
+        }
+
+        /// <summary>
+        ///     Notes a <c>nonlocal</c> declaration, which hands the named variables to an enclosing
+        ///     function. Such a variable is written from an inner scope by design, so it is never a
+        ///     constant wherever it is bound.
+        /// </summary>
+        public override bool Walk(NonlocalStatement node)
+        {
+            NoteNamesOwnedByOuterScope(node.Names);
+            return false;
+        }
+
+        /// <summary>Records that the current function does not own the given names.</summary>
+        /// <param name="names">Names the declaration covers; one statement may list several.</param>
+        /// <remarks>
+        ///     Ignored outside a function, where both statements are a no-op Python accepts silently -
+        ///     recording a module-level <c>global FOO</c> would suppress the very <c>FOO = 5</c> beneath it.
+        /// </remarks>
+        private void NoteNamesOwnedByOuterScope(IList<string> names)
+        {
+            if (CurrentScope() != ScriptConstantScopes.Callable)
+                return;
+
+            string scope = PathOf(_scope.Reverse().ToArray());
+
+            foreach (string name in names)
+                _namesOwnedByOuterScope.Add((scope, name));
+        }
+
         /// <summary>Takes <c>NAME = value</c>. Chained and tuple targets are not single constants.</summary>
         public override bool Walk(AssignmentStatement node)
         {
             if (node.Left.Count == 1 && node.Left[0] is NameExpression target)
-                TryAdd(node, target, node.Right, annotation: null);
+                TryAdd(node, target, node.Right, null);
 
             return false;
         }
@@ -222,7 +271,7 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
 
             int line = value.Start.Line - 1;
 
-            Declarations.Add(new PythonConstantMeta
+            _candidates.Add(new PythonConstantMeta
             {
                 Name = target.Name,
                 SymbolKind = ScriptSymbolKind.Constant,
@@ -234,9 +283,14 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
                 Annotation = annotation is null ? null : SourceOf(annotation),
                 LeadingComments = _comments.BlockAbove(line),
                 TrailingComment = _comments.TrailingOn(line),
-                Docstring = _docstrings.GetValueOrDefault(statement),
+                Docstring = _docstrings.GetValueOrDefault(statement)
             });
         }
+
+        /// <summary>The dotted scope path used to key a name against the scope that declared it.</summary>
+        /// <param name="scope">Scope chain, outermost first.</param>
+        /// <returns>The dotted path; empty for module scope.</returns>
+        private static string PathOf(ScriptScope[] scope) => string.Join('.', scope.Select(segment => segment.Name));
 
         /// <summary>Which single scope the walker is currently inside.</summary>
         private ScriptConstantScopes CurrentScope() => _scope.Count == 0
@@ -244,7 +298,7 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             : _scope.Peek().Kind switch
             {
                 ScriptScopeKind.Method or ScriptScopeKind.Function => ScriptConstantScopes.Callable,
-                _ => ScriptConstantScopes.Type,
+                _ => ScriptConstantScopes.Type
             };
 
         private string? SourceOf(Expression expression)

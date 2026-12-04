@@ -4,8 +4,8 @@ using System;
 namespace ClassicUO.LegionScripting.Analysis;
 
 /// <summary>
-/// Which declaration scopes an analysis request should descend into. Honoured by pruning the walk,
-/// not by filtering its results, so excluding a scope also saves the cost of walking it.
+///     Which declaration scopes an analysis request should descend into. Honoured by pruning the walk,
+///     not by filtering its results, so excluding a scope also saves the cost of walking it.
 /// </summary>
 [Flags]
 public enum ScriptConstantScopes
@@ -20,11 +20,11 @@ public enum ScriptConstantScopes
     Callable = 1 << 2,
 
     /// <summary>
-    /// Everything that reads as configuration. Excludes <see cref="Callable" />, which on a large
-    /// script yields thousands of locals nobody is looking for.
+    ///     Everything that reads as configuration. Excludes <see cref="Callable" />, which on a large
+    ///     script yields thousands of locals nobody is looking for.
     /// </summary>
     Default = TopLevel | Type,
 
     /// <summary>Every scope, locals included.</summary>
-    All = TopLevel | Type | Callable,
+    All = TopLevel | Type | Callable
 }

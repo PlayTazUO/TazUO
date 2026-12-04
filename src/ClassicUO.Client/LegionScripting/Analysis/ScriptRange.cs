@@ -3,11 +3,11 @@
 namespace ClassicUO.LegionScripting.Analysis;
 
 /// <summary>
-/// A point in a script, zero-based on both axes, LSP-style.
+///     A point in a script, zero-based on both axes, LSP-style.
 /// </summary>
 /// <remarks>
-/// Lines index the script's raw line array - the file as it sits on disk - not the source handed to
-/// a compiler, which may carry a prelude and relocated directives.
+///     Lines index the script's raw line array - the file as it sits on disk - not the source handed to
+///     a compiler, which may carry a prelude and relocated directives.
 /// </remarks>
 /// <param name="Line">Zero-based line index.</param>
 /// <param name="Column">Zero-based column on that line.</param>

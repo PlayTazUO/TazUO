@@ -539,6 +539,129 @@ public class ScriptConstantAnalysisTests
 
     #endregion
 
+    #region Python global and nonlocal
+
+    [Fact]
+    public void Python_ModuleLevelGlobal_IsANoOpAndHidesNothing()
+    {
+        // Legal Python and legal to IronPython, but it declares nothing - the assignment below it is
+        // still a module-level constant.
+        Py("FOO = 0", "global FOO").Select(c => c.FullName).Should().Equal("FOO");
+    }
+
+    [Fact]
+    public void Python_ClassBodyGlobal_IsANoOpAndHidesNothing()
+    {
+        PyAll("class A:", "    global FOO", "    FOO = 5")
+            .Select(c => c.FullName).Should().Equal("A.FOO");
+    }
+
+    [Fact]
+    public void Python_ModuleConstant_SurvivesAFunctionDeclaringItGlobal()
+    {
+        ScriptConstantSymbol[] constants = PyAll(
+            "FOO = 5",
+            "def run():",
+            "    global FOO",
+            "    FOO = 1"
+        );
+
+        constants.Select(c => c.FullName).Should().Equal("FOO");
+        constants[0].Value.Range.Start.Line.Should().Be(0);
+    }
+
+    [Fact]
+    public void Python_GlobalAssignmentInsideAFunction_IsNotAConstant()
+    {
+        PyAll("def f():", "    global FOO", "    FOO = 5").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Python_GlobalDeclaredAfterTheAssignment_StillSuppressesIt()
+    {
+        // IronPython accepts this ordering where CPython rejects it, so it has to be handled rather
+        // than assumed away. Collecting everything before judging is what makes it work.
+        PyAll("def f():", "    FOO = 1", "    global FOO").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Python_GlobalDeclaredInALaterBranch_StillSuppressesTheAssignment()
+    {
+        PyAll("def f():", "    FOO = 1", "    if True:", "        global FOO").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Python_GlobalCoveringSeveralNames_SuppressesAllOfThem()
+    {
+        PyAll("def f():", "    global A_ONE, A_TWO", "    A_ONE = 1", "    A_TWO = 2").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Python_AnnotatedAssignmentUnderGlobal_IsAlsoSuppressed()
+    {
+        PyAll("def f():", "    global FOO", "    FOO: int = 5").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Python_GlobalInOneScope_DoesNotSuppressTheSameNameInAnother()
+    {
+        // The declaration is keyed to the scope that made it, so a nested function keeps its own local.
+        PyAll(
+            "def f():",
+            "    global FOO",
+            "    FOO = 1",
+            "    def g():",
+            "        FOO = 2"
+        ).Select(c => c.FullName).Should().Equal("f.g.FOO");
+
+        PyAll(
+            "def f():",
+            "    FOO = 1",
+            "    def g():",
+            "        global FOO",
+            "        FOO = 2"
+        ).Select(c => c.FullName).Should().Equal("f.FOO");
+    }
+
+    [Fact]
+    public void Python_Nonlocal_SuppressesTheInnerWriteAndKeepsTheOuterBinding()
+    {
+        ScriptConstantSymbol[] constants = PyAll(
+            "def f():",
+            "    BAR = None",
+            "    def g():",
+            "        nonlocal BAR",
+            "        BAR = 2"
+        );
+
+        constants.Select(c => c.FullName).Should().Equal("f.BAR");
+    }
+
+    [Fact]
+    public void Python_PlainFunctionLocal_IsUntouchedByTheRule()
+    {
+        PyAll("def f():", "    BAR = None").Select(c => c.FullName).Should().Equal("f.BAR");
+    }
+
+    [Fact]
+    public void Python_GlobalAndNonlocalTogether_LeaveOnlyTheGenuineLocal()
+    {
+        ScriptConstantSymbol[] constants = PyAll(
+            "def uhoh():",
+            "    global FOO",
+            "    FOO = 5",
+            "    BAR = None",
+            "    def woo():",
+            "        nonlocal BAR",
+            "        BAR = FOO + 10",
+            "    woo()"
+        );
+
+        constants.Select(c => c.FullName).Should().Equal("uhoh.BAR");
+    }
+
+    #endregion
+
     #region Validation
 
     [Theory]
