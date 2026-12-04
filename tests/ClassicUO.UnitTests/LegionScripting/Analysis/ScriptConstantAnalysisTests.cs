@@ -271,6 +271,82 @@ public class ScriptConstantAnalysisTests
         Cs("const int SomeTimeout = 5;").Should().ContainSingle().Which.Name.Should().Be("SomeTimeout");
     }
 
+    [Fact]
+    public void CSharp_NestedTypes_CarryTheirScopePath()
+    {
+        ScriptConstantSymbol constant = Cs("class A { class B { class C { public const int MY_CONST = 5; } } }")
+            .Should().ContainSingle().Subject;
+
+        constant.Scope.Select(scope => scope.Name).Should().Equal("A", "B", "C");
+        constant.Scope.Should().AllSatisfy(scope => scope.Kind.Should().Be(ScriptScopeKind.Type));
+        constant.FullName.Should().Be("A.B.C.MY_CONST");
+    }
+
+    [Fact]
+    public void CSharp_IndentedTypeMember_ReportsColumnOnItsOwnLine()
+    {
+        string[] lines = ["class A {", "        public const int TIMEOUT = 250;", "}"];
+
+        ScriptConstantSymbol constant = Cs(lines).Should().ContainSingle().Subject;
+
+        constant.Value.Range.Start.Line.Should().Be(1);
+        constant.Value.Range.Start.Column.Should().Be(lines[1].IndexOf("250"));
+    }
+
+    [Fact]
+    public void CSharp_LineIndices_SurviveBlankAndCommentLines()
+    {
+        ScriptConstantSymbol[] constants = Cs(
+            "// header",
+            "",
+            "const int FIRST = 1;",
+            "",
+            "const int SECOND = 2;"
+        );
+
+        constants.Select(c => c.Value.Range.Start.Line).Should().Equal(2, 4);
+    }
+
+    [Fact]
+    public void CSharp_MultiLineValue_IsSurfacedReadOnly()
+    {
+        ScriptConstantSymbol[] constants = Cs("int[] SPREAD = [", "    1,", "];", "int[] FLAT = [1];");
+
+        constants.Select(c => c.FullName).Should().Equal("SPREAD", "FLAT");
+        constants[0].IsEditableInPlace.Should().BeFalse();
+        constants[1].IsEditableInPlace.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CSharp_CommaInsideAStringElement_DoesNotSplitIt()
+    {
+        ScriptConstantSymbol constant = Cs("string[] NAMES = [\"a,b\", \"c\"];").Should().ContainSingle().Subject;
+
+        constant.Elements.Select(e => e.Text).Should().Equal("a,b", "c");
+        constant.Elements.Select(e => e.Prefix).Should().AllBe("\"");
+    }
+
+    [Fact]
+    public void CSharp_SlashesInsideAStringLiteral_AreNotAComment()
+    {
+        ScriptConstantSymbol constant = Cs("const string URL = \"http://x/y\";").Should().ContainSingle().Subject;
+
+        constant.Value.Text.Should().Be("http://x/y");
+        constant.Comments.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void CSharp_SameNameInTwoScopes_YieldsTwoSymbols()
+    {
+        ScriptConstantSymbol[] constants = Cs(
+            "class A { public const int MAX = 1; }",
+            "class B { public const int MAX = 2; }"
+        );
+
+        constants.Select(c => c.FullName).Should().Equal("A.MAX", "B.MAX");
+        constants.Select(c => c.Value.Text).Should().Equal("1", "2");
+    }
+
     #endregion
 
     #region Comments
