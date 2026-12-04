@@ -25,9 +25,17 @@ public class ScriptConstantEditTests
         new CSharpScriptAnalyzer([line]).GetConstants(ScriptConstantScopes.Default).Single()
     );
 
+    /// <summary>Commits an element list the way the dialog does, and returns the resulting source.</summary>
+    private static string Committed(ScriptConstantEdit edit, IReadOnlyList<ScriptConstantElementEdit> elements)
+    {
+        edit.CommitElements(elements);
+
+        return edit.EditValue;
+    }
+
     private static List<ScriptConstantElementEdit> Replaced(ScriptConstantEdit edit, int index, string text)
     {
-        List<ScriptConstantElementEdit> elements = edit.SnapshotElements();
+        List<ScriptConstantElementEdit> elements = [..edit.Elements];
         elements[index] = elements[index] with { Text = text };
 
         return elements;
@@ -38,7 +46,7 @@ public class ScriptConstantEditTests
     {
         ScriptConstantEdit edit = PyEdit("IDS = [1, 2]");
 
-        edit.RenderElements(Replaced(edit, 1, "9")).Should().Be("[1, 9]");
+        Committed(edit, Replaced(edit, 1, "9")).Should().Be("[1, 9]");
     }
 
     [Fact]
@@ -46,7 +54,7 @@ public class ScriptConstantEditTests
     {
         ScriptConstantEdit edit = PyEdit("IDS = (1, 2)");
 
-        edit.RenderElements(Replaced(edit, 0, "9")).Should().Be("(9, 2)");
+        Committed(edit, Replaced(edit, 0, "9")).Should().Be("(9, 2)");
     }
 
     [Fact]
@@ -54,8 +62,7 @@ public class ScriptConstantEditTests
     {
         ScriptConstantEdit edit = PyEdit("IDS = [1,2]");
 
-        edit.RenderElements(edit.SnapshotElements().Append(new ScriptConstantElementEdit("", "3", "")).ToList())
-            .Should().Be("[1,2,3]");
+        Committed(edit, [..edit.Elements, new ScriptConstantElementEdit("", "3", "")]).Should().Be("[1,2,3]");
     }
 
     [Fact]
@@ -63,7 +70,7 @@ public class ScriptConstantEditTests
     {
         ScriptConstantEdit edit = CsEdit("var IDS = new[] { 1, 2 };");
 
-        edit.RenderElements(Replaced(edit, 1, "9")).Should().Be("new[] { 1, 9 }");
+        Committed(edit, Replaced(edit, 1, "9")).Should().Be("new[] { 1, 9 }");
     }
 
     [Fact]
@@ -71,7 +78,7 @@ public class ScriptConstantEditTests
     {
         ScriptConstantEdit edit = CsEdit("var IDS = new int[] { 1, 2 };");
 
-        edit.RenderElements(Replaced(edit, 0, "9")).Should().Be("new int[] { 9, 2 }");
+        Committed(edit, Replaced(edit, 0, "9")).Should().Be("new int[] { 9, 2 }");
     }
 
     [Fact]
@@ -79,7 +86,7 @@ public class ScriptConstantEditTests
     {
         ScriptConstantEdit edit = CsEdit("int[] IDS = [1, 2];");
 
-        edit.RenderElements(Replaced(edit, 1, "9")).Should().Be("[1, 9]");
+        Committed(edit, Replaced(edit, 1, "9")).Should().Be("[1, 9]");
     }
 
     [Fact]
@@ -87,18 +94,18 @@ public class ScriptConstantEditTests
     {
         ScriptConstantEdit edit = PyEdit("NAMES = [\"a\", \"b\"]");
 
-        edit.SnapshotElements().Select(e => e.Text).Should().Equal("a", "b");
-        edit.RenderElements(Replaced(edit, 0, "x,y")).Should().Be("[\"x,y\", \"b\"]");
+        edit.Elements.Select(e => e.Text).Should().Equal("a", "b");
+        Committed(edit, Replaced(edit, 0, "x,y")).Should().Be("[\"x,y\", \"b\"]");
     }
 
     [Fact]
     public void AddedElement_InheritsTheDelimitersOfTheLastOne()
     {
         ScriptConstantEdit edit = PyEdit("NAMES = [\"a\"]");
-        List<ScriptConstantElementEdit> elements = edit.SnapshotElements();
+        List<ScriptConstantElementEdit> elements = [..edit.Elements];
         elements.Add(elements[^1] with { Text = "b" });
 
-        edit.RenderElements(elements).Should().Be("[\"a\", \"b\"]");
+        Committed(edit, elements).Should().Be("[\"a\", \"b\"]");
     }
 
     [Fact]
@@ -106,7 +113,106 @@ public class ScriptConstantEditTests
     {
         ScriptConstantEdit edit = CsEdit("var IDS = new[] { 1, 2 };");
 
-        edit.RenderElements([]).Should().Be("new[] {  }");
+        Committed(edit, []).Should().Be("new[] {  }");
+    }
+
+    [Fact]
+    public void Python_SingleTuple_KeepsItsTrailingComma()
+    {
+        // Without the comma `(1,)` becomes the integer 1, which is a different value entirely.
+        ScriptConstantEdit edit = PyEdit("ONE = (1,)");
+
+        Committed(edit, Replaced(edit, 0, "5")).Should().Be("(5,)");
+    }
+
+    [Fact]
+    public void CSharp_TrailingComma_IsPreserved()
+    {
+        ScriptConstantEdit edit = CsEdit("var IDS = new[] { 1, 2, };");
+
+        Committed(edit, Replaced(edit, 1, "9")).Should().Be("new[] { 1, 9, }");
+    }
+
+    [Theory]
+    [InlineData("IDS = []", "[1]")]
+    [InlineData("IDS = ()", "[1]")]
+    public void Python_EmptyCollection_CanBeFilled(string line, string expectedDisplay)
+    {
+        ScriptConstantEdit edit = PyEdit(line);
+
+        edit.CanEditElements.Should().BeTrue();
+        edit.CommitElements([new ScriptConstantElementEdit("", "1", "")]);
+        edit.DisplayValue.Should().Be(expectedDisplay);
+    }
+
+    [Fact]
+    public void CSharp_EmptyBraces_CanBeFilledAndKeepTheirPadding()
+    {
+        ScriptConstantEdit edit = CsEdit("var IDS = new int[] { };");
+
+        edit.CanEditElements.Should().BeTrue();
+        Committed(edit, [new ScriptConstantElementEdit("", "1", "")]).Should().Be("new int[] { 1 }");
+    }
+
+    [Theory]
+    [InlineData("var IDS = new[] { 1, 2 };", "[1, 2]")]
+    [InlineData("var IDS = new int[] { 1, 2 };", "[1, 2]")]
+    [InlineData("int[] IDS = [1, 2];", "[1, 2]")]
+    [InlineData("string[] N = [\"a\", \"b\"];", "[\"a\", \"b\"]")]
+    [InlineData("int[] IDS = [];", "[]")]
+    public void CSharp_Display_NormalisesCollectionSyntax(string line, string expected)
+    {
+        ScriptConstantEdit edit = CsEdit(line);
+
+        edit.ShowsElementList.Should().BeTrue();
+        edit.DisplayValue.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("IDS = [1, 2]", "[1, 2]")]
+    [InlineData("IDS = (1, 2)", "[1, 2]")]
+    [InlineData("IDS = {1, 2}", "[1, 2]")]
+    [InlineData("IDS = []", "[]")]
+    public void Python_Display_NormalisesCollectionSyntax(string line, string expected)
+    {
+        PyEdit(line).DisplayValue.Should().Be(expected);
+    }
+
+    [Fact]
+    public void MultiLineCollection_IsNormalisedForDisplayButNotEditable()
+    {
+        ScriptConstantEdit edit = new(
+            new PythonScriptAnalyzer(["SPREAD = [", "    1,", "    2,", "    3", "]"])
+                .GetConstants(ScriptConstantScopes.Default)
+                .Single()
+        );
+
+        edit.Constant.IsEditableInPlace.Should().BeFalse();
+        edit.CanEditElements.Should().BeFalse();
+        edit.ShowsElementList.Should().BeTrue();
+        edit.DisplayValue.Should().Be("[1, 2, 3]");
+    }
+
+    [Theory]
+    [InlineData("var IDS = new int[3];")]
+    [InlineData("const int MAX = 10;")]
+    public void WithoutAnElementList_DisplayIsTheSourceAndTheListEditorIsRefused(string line)
+    {
+        ScriptConstantEdit edit = CsEdit(line);
+
+        edit.ShowsElementList.Should().BeFalse();
+        edit.CanEditElements.Should().BeFalse();
+        edit.DisplayValue.Should().Be(edit.Constant.Value.Text);
+    }
+
+    [Fact]
+    public void PythonBareTuple_HasNoElementListToEdit()
+    {
+        // `PAIR = 1, 2` is a tuple with no brackets, so there is nowhere to write a new list.
+        ScriptConstantEdit edit = PyEdit("PAIR = 1, 2");
+
+        edit.CanEditElements.Should().BeFalse();
+        edit.DisplayValue.Should().Be("1, 2");
     }
 
     [Fact]

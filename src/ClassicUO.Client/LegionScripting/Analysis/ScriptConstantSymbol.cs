@@ -44,6 +44,17 @@ public sealed class ScriptConstantSymbol
     public ScriptValue[] Elements { get; init; } = [];
 
     /// <summary>
+    ///     The region between a collection's brackets - where an edited element list gets written.
+    ///     Null when there is nothing to write into: a non-collection, a bare Python tuple with no
+    ///     parentheses, or a C# array sized but never initialised (<c>new int[3]</c>).
+    /// </summary>
+    /// <remarks>
+    ///     Independent of <see cref="IsEditableInPlace" />. A multi-line collection may still have a
+    ///     range; it just cannot be written through, and callers must check both.
+    /// </remarks>
+    public ScriptRange? ElementsRange { get; init; }
+
+    /// <summary>
     ///     Declared type as written - a C# type name, a Python annotation. Null when the language did not
     ///     state one. Syntactic, so C# <c>var</c> stays <c>"var"</c>.
     /// </summary>

@@ -57,6 +57,7 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
             Value = value,
             Kind = kind,
             Elements = kind == ScriptValueKind.Collection ? ReduceElements(context.Lines) : [],
+            ElementsRange = kind == ScriptValueKind.Collection ? ElementsRangeOf(Value) : null,
             DeclaredType = Annotation,
             ValidationKind = ResolveValidationKind(kind, Annotation),
             Comments = BuildComments()
@@ -135,6 +136,40 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
 
         return elements.ToArray();
     }
+
+    /// <summary>
+    ///     The region between a collection's brackets. Null when there is nothing to write into: a bare
+    ///     tuple (<c>PAIR = 1, 2</c>) has no brackets at all, and a collection spread over several lines
+    ///     cannot be rewritten by line and column anyway.
+    /// </summary>
+    private ScriptRange? ElementsRangeOf(Expression collection)
+    {
+        if (collection is not (ListExpression or TupleExpression or SetExpression))
+            return null;
+
+        if (collection.Start.Line != collection.End.Line)
+            return null;
+
+        int start = collection.StartIndex;
+        int end = collection.EndIndex;
+
+        if (start < 0 || end > Source.Length || end - start < 2)
+            return null;
+
+        if (!IsBracketPair(Source[start], Source[end - 1]))
+            return null;
+
+        // IronPython columns are 1-based; step inside the brackets on both ends.
+        int line = collection.Start.Line - 1;
+
+        return new ScriptRange(
+            new ScriptPosition(line, collection.Start.Column),
+            new ScriptPosition(line, collection.End.Column - 2)
+        );
+    }
+
+    private static bool IsBracketPair(char open, char close) =>
+        (open, close) is ('[', ']') or ('(', ')') or ('{', '}');
 
     private static IReadOnlyList<Expression> ElementExpressions(Expression collection) => collection switch
     {

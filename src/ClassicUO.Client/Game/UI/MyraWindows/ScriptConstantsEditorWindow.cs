@@ -9,6 +9,7 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.MyraWindows.Theme;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
+using ClassicUO.Game.UI.MyraWindows.Widgets.Search;
 using ClassicUO.LegionScripting;
 using ClassicUO.LegionScripting.Analysis;
 using ClassicUO.LegionScripting.Analysis.CSharp;
@@ -42,6 +43,7 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     private const int ROOT_PADDING_HORIZONTAL = 10;
     private const int ROOT_PADDING_VERTICAL = 4;
+
     /// <summary>
     ///     Size of the window's own messages, as a fraction of the UI font. Smaller than body text so
     ///     they read as commentary, but above <see cref="MyraStyle.HINT_FONT_SCALE" /> because a warning
@@ -55,20 +57,48 @@ public class ScriptConstantsEditorWindow : MyraControl
     /// </summary>
     private const int STATUS_LABEL_MAX_WIDTH = 240;
 
-    private const int CONSTANTS_VIEW_MAX_HEIGHT = 450;
     /// <summary>
-    ///     Floor on the constants view. This is what keeps the window still: so long as the floor is
-    ///     wider than the grid asks for, nothing typed into a cell can change the window's size, and
-    ///     the columns absorb the slack instead.
+    ///     Floor on the window's width. This is what keeps it still: so long as the floor is wider
+    ///     than the grid asks for, nothing typed into a cell can change the window's size, and the
+    ///     columns absorb the slack instead.
     /// </summary>
-    private const int CONSTANTS_VIEW_MIN_WIDTH = 760;
+    private const int WINDOW_MIN_WIDTH = 760;
+
+    /// <summary>
+    ///     Ceiling on the window's height, so a script with hundreds of constants does not open taller
+    ///     than the screen. Also the ceiling a manual resize can reach.
+    /// </summary>
+    private const int WINDOW_MAX_HEIGHT = 700;
+
+    /// <summary>
+    ///     How long a resize has to settle before the grid is reflowed. A drag raises SizeChanged every
+    ///     mouse-move tick, and re-measuring hundreds of cells per frame is not affordable.
+    /// </summary>
+    private const int RESIZE_DEBOUNCE_MS = 300;
+
+    /// <summary>
+    ///     Gap between items on the toolbar and action rows.
+    /// </summary>
+    /// <remarks>
+    ///     The only knob for it: every item carries a matching <see cref="ITEM_INSET" /> so no widget's
+    ///     own margin makes one gap wider than its neighbour.
+    /// </remarks>
+    private const int ROW_SPACING = 8;
+
+    /// <summary>
+    ///     Inset each row item carries, matching what <see cref="MyraButton" /> applies to itself. A
+    ///     widget without it sits closer to its neighbour than the buttons do.
+    /// </summary>
+    private const int ITEM_INSET = 2;
+
     private const int FILTER_BOX_WIDTH = 175;
 
     private readonly ScriptFile _script;
     private readonly List<ScriptConstantEdit> _constants = [];
     private readonly List<Action> _validators = [];
-    private readonly VerticalStackPanel _constantsPanel = new() { Spacing = 2 };
+    private readonly FreezableStackPanel _constantsPanel = new() { Spacing = 2 };
     private readonly Debounce _validationDebounce;
+    private readonly Debounce _resizeThaw;
 
     private ScriptAnalyzer? _analyzer;
     private string _filterText = string.Empty;
@@ -78,8 +108,11 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     private MyraLabel _statusLabel = null!;
     private MyraLabel _unsavedLabel = null!;
+    private MyraLabel _truncatedLabel = null!;
+    private SearchBar _searchBar = null!;
     private MyraLabel _countLabel = null!;
     private MyraButton _saveButton = null!;
+
     private HorizontalStackPanel _runningNotice = null!;
 
     /// <param name="script">Script whose constants to edit. Its in-memory contents are the source of truth.</param>
@@ -87,6 +120,7 @@ public class ScriptConstantsEditorWindow : MyraControl
     {
         _script = script;
         _validationDebounce = new Debounce(() => MainThreadQueue.EnqueueAction(RunValidation), VALIDATION_DEBOUNCE_MS);
+        _resizeThaw = new Debounce(() => MainThreadQueue.EnqueueAction(ThawGrid), RESIZE_DEBOUNCE_MS);
 
         Build();
         CenterInViewPort();
@@ -109,51 +143,64 @@ public class ScriptConstantsEditorWindow : MyraControl
     {
         _validationDebounce.Cancel();
         _validationDebounce.Dispose();
+        _resizeThaw.Cancel();
+        _resizeThaw.Dispose();
         base.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     private void Build()
     {
-        var root = new VerticalStackPanel
-        {
-            Spacing = MyraStyle.STANDARD_SPACING,
-            Padding = new Thickness(ROOT_PADDING_HORIZONTAL, ROOT_PADDING_VERTICAL),
-        };
+        var root = new VerticalStackPanel { Spacing = MyraStyle.STANDARD_SPACING, Padding = new Thickness(ROOT_PADDING_HORIZONTAL, ROOT_PADDING_VERTICAL) };
         root.Widgets.Add(BuildToolbar());
         root.Widgets.Add(BuildActionBar());
         root.Widgets.Add(BuildRunningNotice());
-        root.Widgets.Add(new ScrollViewer
-        {
-            MaxHeight = CONSTANTS_VIEW_MAX_HEIGHT,
-            MinWidth = CONSTANTS_VIEW_MIN_WIDTH,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Content = _constantsPanel,
-        });
+
+        // No scroll viewer of our own: ResizableWindow already wraps its content in one, so adding
+        // another would nest two scrollers and pin the grid to the inner one's height instead of
+        // letting it use the window.
+        root.Widgets.Add(_constantsPanel);
 
         SetRootContent(root);
+
+        // The window's own size is what bounds the grid now. A floor keeps the columns from being
+        // squeezed, and a ceiling stops a script with hundreds of constants opening taller than the
+        // screen; past that the window's scroller takes over and the user can resize.
+        _rootWindow.MinWidth = WINDOW_MIN_WIDTH;
+        _rootWindow.MaxHeight = WINDOW_MAX_HEIGHT;
+
+        // Frozen on the leading edge so the very first frame of a drag is already cheap, thawed once
+        // the drag goes quiet.
+        _rootWindow.SizeChanged += (_, _) =>
+        {
+            _constantsPanel.IsLayoutFrozen = true;
+            _resizeThaw.Invoke();
+        };
     }
 
     private HorizontalStackPanel BuildToolbar()
     {
-        var toolbar = new HorizontalStackPanel { Spacing = 4 };
+        var toolbar = new HorizontalStackPanel { Spacing = ROW_SPACING };
 
-        var filterBox = new MyraInputBox { HintText = TazLang.Get("script_constants_filter_hint"), Width = FILTER_BOX_WIDTH, Text = _filterText };
+        // The bar's own result count would sit immediately after the field and shove the rest of the
+        // row along as it grows, so the count is kept separate and pinned to the row's right edge.
+        _searchBar = new SearchBar(new SearchBarProps { HintText = TazLang.Get("script_constants_filter_hint"), ShowResultCount = false });
 
-        filterBox.TextChangedByUser += (_, _) =>
-        {
-            _filterText = filterBox.Text ?? string.Empty;
-            BuildConstantsGrid();
-        };
+        // A fixed width, because the box reports its text's width to the layout and the window sizes
+        // itself to its content - without this, typing a filter resizes the window.
+        _searchBar.Input.Width = FILTER_BOX_WIDTH;
+        _searchBar.Margin = new Thickness(ITEM_INSET);
+        _searchBar.QueryChanged += (_, query) => ApplyFilter(query);
 
-        toolbar.Widgets.Add(filterBox);
-        toolbar.Widgets.Add(new MyraButton(TazLang.Get("script_constants_refresh"), RefreshConstants)
-        {
-            Tooltip = TazLang.Get("script_constants_refresh_tooltip"),
-        });
+        // Clearing is not a keystroke, so it raises Cleared rather than QueryChanged.
+        _searchBar.Cleared += (_, _) => ApplyFilter(string.Empty);
+
+        toolbar.Widgets.Add(_searchBar);
+        toolbar.Widgets.Add(new MyraButton(TazLang.Get("script_constants_refresh"), RefreshConstants) { Tooltip = TazLang.Get("script_constants_refresh_tooltip") });
 
         var includeLocals = new MyraCheckButton(TazLang.Get("script_constants_include_locals"), _includeCallableScope)
         {
-            Tooltip = TazLang.Get("script_constants_include_locals_tooltip")
+            Tooltip = TazLang.Get("script_constants_include_locals_tooltip"), Margin = new Thickness(ITEM_INSET)
         };
 
         includeLocals.IsCheckedChanged += (_, _) =>
@@ -164,9 +211,13 @@ public class ScriptConstantsEditorWindow : MyraControl
 
         toolbar.Widgets.Add(includeLocals);
 
+        // Last, taking the leftover width with its text against the right edge, so growing from
+        // "(400 constants)" to "(400 constants, 16 match)" cannot move anything before it.
         _countLabel = MyraLabel.Hint(string.Empty);
+        _countLabel.Margin = new Thickness(ITEM_INSET);
+        _countLabel.HorizontalAlignment = HorizontalAlignment.Right;
+        StackPanel.SetProportionType(_countLabel, ProportionType.Fill);
         toolbar.Widgets.Add(_countLabel);
-        UpdateCountLabel();
 
         return toolbar;
     }
@@ -180,18 +231,18 @@ public class ScriptConstantsEditorWindow : MyraControl
     /// </remarks>
     private HorizontalStackPanel BuildActionBar()
     {
-        var bar = new HorizontalStackPanel { Spacing = 4 };
+        var bar = new HorizontalStackPanel { Spacing = ROW_SPACING };
 
         _saveButton = new MyraButton(TazLang.Get("script_constants_save"), SaveConstants)
         {
-            Tooltip = TazLang.Get("script_constants_save_tooltip"),
-            Enabled = false,
+            Tooltip = TazLang.Get("script_constants_save_tooltip"), Enabled = false
         };
 
         bar.Widgets.Add(_saveButton);
 
         // Fixed text, so this one cannot move the layout however often it is toggled.
         _unsavedLabel = NoticeLabel(TazLang.Get("script_constants_unsaved"), MyraTheme.Current.Notice);
+        _unsavedLabel.Margin = new Thickness(ITEM_INSET);
         bar.Widgets.Add(_unsavedLabel);
 
         // Fixed width and wrapping: a message's length must not be able to resize the window, and an
@@ -200,7 +251,16 @@ public class ScriptConstantsEditorWindow : MyraControl
         _statusLabel.MaxWidth = STATUS_LABEL_MAX_WIDTH;
         _statusLabel.Wrap = true;
         _statusLabel.SingleLine = false;
+        _statusLabel.Margin = new Thickness(ITEM_INSET);
         bar.Widgets.Add(_statusLabel);
+
+        // Last, taking the leftover width with its text against the right edge. That keeps it on one
+        // line and pins it to the row's end, so the labels before it can come and go without moving it.
+        _truncatedLabel = NoticeLabel(string.Empty, MyraTheme.Current.Notice);
+        _truncatedLabel.Margin = new Thickness(ITEM_INSET);
+        _truncatedLabel.HorizontalAlignment = HorizontalAlignment.Right;
+        StackPanel.SetProportionType(_truncatedLabel, ProportionType.Fill);
+        bar.Widgets.Add(_truncatedLabel);
 
         return bar;
     }
@@ -234,12 +294,28 @@ public class ScriptConstantsEditorWindow : MyraControl
         return _runningNotice;
     }
 
-    private void UpdateCountLabel() =>
-        _countLabel.Text = TazLang.GetEx(
-            "script_constants_count",
-            "({0} constants)",
-            [_constants.Count.ToString()]
-        );
+    /// <summary>
+    ///     Applies a new filter and rebuilds, which also refreshes the count beside the box.
+    /// </summary>
+    /// <param name="query">What the user typed, or empty when the box was cleared.</param>
+    private void ApplyFilter(string query)
+    {
+        _filterText = query;
+        BuildConstantsGrid();
+    }
+
+    /// <summary>
+    ///     Reports how many constants the script has, and how many of them the filter lets through.
+    /// </summary>
+    /// <param name="matched">Constants the filter allowed, which equals the total when there is no filter.</param>
+    private void UpdateCountText(int matched) =>
+        _countLabel.Text = string.IsNullOrWhiteSpace(_filterText)
+            ? TazLang.GetEx("script_constants_count", "({0} constants)", [_constants.Count.ToString()])
+            : TazLang.GetEx(
+                "script_constants_count_filtered",
+                "({0} constants, {1} match)",
+                [_constants.Count.ToString(), matched.ToString()]
+            );
 
     private void ShowStatus(string text, float seconds)
     {
@@ -275,12 +351,12 @@ public class ScriptConstantsEditorWindow : MyraControl
     }
 
     /// <summary>
-    /// The script's lines as they are on disk right now.
+    ///     The script's lines as they are on disk right now.
     /// </summary>
     /// <returns>The current lines, or the last known ones if the file has gone.</returns>
     /// <remarks>
-    /// Re-read rather than trusting the cached array, so the window cannot open on contents someone
-    /// else has since replaced - the script editor, another constants window, or an external editor.
+    ///     Re-read rather than trusting the cached array, so the window cannot open on contents someone
+    ///     else has since replaced - the script editor, another constants window, or an external editor.
     /// </remarks>
     private string[] ReadCurrentLines()
     {
@@ -300,7 +376,6 @@ public class ScriptConstantsEditorWindow : MyraControl
         _constants.AddRange(symbols.Select(symbol => new ScriptConstantEdit(symbol)));
         SetDirty(false);
 
-        UpdateCountLabel();
         BuildConstantsGrid();
     }
 
@@ -313,6 +388,7 @@ public class ScriptConstantsEditorWindow : MyraControl
             return;
 
         var matches = Filtered().ToList();
+        UpdateCountText(matches.Count);
 
         if (matches.Count == 0)
         {
@@ -323,6 +399,7 @@ public class ScriptConstantsEditorWindow : MyraControl
 
             return;
         }
+
 
         int rendered = Math.Min(matches.Count, MAX_RENDERED_ROWS);
         var grid = new MyraGrid { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -336,25 +413,21 @@ public class ScriptConstantsEditorWindow : MyraControl
             GridColumnInfo.Auto(TazLang.Get("script_constants_column_typechecked"))
         );
 
-        // GridColumnInfo only offers left or right, so this one is centred per widget.
-        CenterHeader(headers, POSITION_COLUMN);
+        // GridColumnInfo only offers left or right, so the headers are centred per widget. Cells keep
+        // their own alignment - only the column labels are centred.
+        foreach (Widget header in headers)
+            if (header is MyraLabel label)
+                Centered(label);
 
         // The glyph alone is a tiny hover target, so the column header carries the explanation too.
         if (headers.Length > TYPECHECKED_COLUMN)
             headers[TYPECHECKED_COLUMN].Tooltip = TazLang.Get("script_constants_column_typechecked_tooltip");
 
-
         for (int index = 0; index < rendered; index++)
             AddConstantRow(grid, matches[index], index + 1);
 
         _constantsPanel.Widgets.Add(grid);
-
-        if (rendered < matches.Count)
-            _constantsPanel.Widgets.Add(MyraLabel.Hint(TazLang.GetEx(
-                "script_constants_truncated",
-                "Showing the first {0} of {1} - refine the filter to see the rest.",
-                [rendered.ToString(), matches.Count.ToString()]
-            )));
+        ShowTruncationNotice(rendered, matches.Count);
 
         RunValidation();
     }
@@ -363,7 +436,11 @@ public class ScriptConstantsEditorWindow : MyraControl
     {
         ScriptConstantSymbol constant = entry.Constant;
 
-        grid.AddWidget(BuildScopeCell(constant), row, SCOPE_COLUMN);
+        // A cell with nothing in it is simply not added - the grid only positions what it is given,
+        // and most rows have neither a scope nor a comment.
+        if (constant.Scope.Length > 0)
+            grid.AddWidget(BuildScopeCell(constant), row, SCOPE_COLUMN);
+
         grid.AddWidget(Centered(MyraLabel.Hint(PositionText(constant))), row, POSITION_COLUMN);
         grid.AddWidget(BuildNameCell(constant), row, NAME_COLUMN);
 
@@ -377,15 +454,14 @@ public class ScriptConstantsEditorWindow : MyraControl
         grid.AddWidget(valueCell.Widget, row, VALUE_COLUMN);
         _validators.Add(valueCell.Validate);
 
-        grid.AddWidget(BuildCommentsCell(constant), row, COMMENTS_COLUMN);
+        if (constant.Comments.Length > 0)
+            grid.AddWidget(BuildCommentsCell(constant), row, COMMENTS_COLUMN);
+
         grid.AddWidget(ScriptConstantEditors.BuildTypeCheckedCell(constant), row, TYPECHECKED_COLUMN);
     }
 
     private static MyraLabel BuildScopeCell(ScriptConstantSymbol constant)
     {
-        if (constant.Scope.Length == 0)
-            return new MyraLabel(string.Empty, MyraLabel.TextStyle.P);
-
         var cell = MyraLabel.Hint(Truncate(constant.ScopeDisplay(), SCOPE_DISPLAY_MAX_CHARS));
         cell.Tooltip = constant.FullName;
         cell.Font = MyraStyle.GetUiFont(MyraStyle.FontSizeOffsetFor(SCOPE_FONT_SCALE));
@@ -395,13 +471,13 @@ public class ScriptConstantsEditorWindow : MyraControl
     }
 
     /// <summary>
-    /// Centres a label's text as well as the label itself.
+    ///     Centres a label's text as well as the label itself.
     /// </summary>
     /// <param name="label">Label to centre; returned for chaining.</param>
     /// <remarks>
-    /// Widget alignment alone is not enough. An <c>Auto</c> column is sized by its widest row, so
-    /// every shorter label in it gets a cell wider than itself and its text stays against the left
-    /// edge until <c>TextAlign</c> says otherwise.
+    ///     Widget alignment alone is not enough. An <c>Auto</c> column is sized by its widest row, so
+    ///     every shorter label in it gets a cell wider than itself and its text stays against the left
+    ///     edge until <c>TextAlign</c> says otherwise.
     /// </remarks>
     private static MyraLabel Centered(MyraLabel label)
     {
@@ -410,22 +486,12 @@ public class ScriptConstantsEditorWindow : MyraControl
         return label;
     }
 
-    /// <summary>Centres one header cell, if the grid produced one for that column.</summary>
-    /// <param name="headers">Header widgets in column order.</param>
-    /// <param name="column">Column whose header to centre.</param>
-    private static void CenterHeader(Widget[] headers, int column)
-    {
-        if (headers.Length > column && headers[column] is MyraLabel header)
-            Centered(header);
-    }
 
-    private static MyraLabel BuildNameCell(ScriptConstantSymbol constant) => new(constant.Name, MyraLabel.TextStyle.P) { Tooltip = TypeTooltip(constant) };
+    private static MyraLabel BuildNameCell(ScriptConstantSymbol constant) =>
+        new(constant.Name, MyraLabel.TextStyle.P) { Tooltip = TypeTooltip(constant) };
 
     private static MyraLabel BuildCommentsCell(ScriptConstantSymbol constant)
     {
-        if (constant.Comments.Length == 0)
-            return new MyraLabel(string.Empty, MyraLabel.TextStyle.P);
-
         string joined = string.Join(" · ", constant.Comments);
         var cell = MyraLabel.Hint(Truncate(joined, COMMENT_DISPLAY_MAX_CHARS));
         cell.Tooltip = FullComments(constant);
@@ -501,6 +567,34 @@ public class ScriptConstantsEditorWindow : MyraControl
         _hasUnsavedChanges = dirty;
         _saveButton.Enabled = dirty;
         _unsavedLabel.Visible = dirty;
+    }
+
+    /// <summary>
+    ///     Says so when the grid is showing fewer rows than were found.
+    /// </summary>
+    /// <param name="rendered">Rows actually built.</param>
+    /// <param name="matched">Rows the filter allowed through.</param>
+    private void ShowTruncationNotice(int rendered, int matched)
+    {
+        _truncatedLabel.Visible = rendered < matched;
+
+        if (!_truncatedLabel.Visible)
+            return;
+
+        _truncatedLabel.Text = TazLang.GetEx(
+            "script_constants_truncated",
+            "Showing {0} of {1}",
+            [rendered.ToString(), matched.ToString()]
+        );
+
+        _truncatedLabel.Tooltip = TazLang.Get("script_constants_truncated_tooltip");
+    }
+
+    /// <summary>Lets the grid reflow once a resize has settled.</summary>
+    private void ThawGrid()
+    {
+        if (!IsDisposed)
+            _constantsPanel.IsLayoutFrozen = false;
     }
 
     private void RunValidation()

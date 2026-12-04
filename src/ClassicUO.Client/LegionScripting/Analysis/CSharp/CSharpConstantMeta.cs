@@ -65,6 +65,7 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
             Value = value,
             Kind = kind,
             Elements = kind == ScriptValueKind.Collection ? ReduceElements(context) : [],
+            ElementsRange = kind == ScriptValueKind.Collection ? ElementsRangeOf(Initializer) : null,
             DeclaredType = DeclaredType,
             ValidationKind = ResolveValidationKind(kind, DeclaredType),
             Comments = BuildComments()
@@ -156,6 +157,21 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
 
         return elements.ToArray();
     }
+
+    /// <summary>
+    ///     The region between a collection's brackets or braces. Null for a form that has no initializer
+    ///     to write into - <c>new int[3]</c> declares a length and nothing else.
+    /// </summary>
+    private static ScriptRange? ElementsRangeOf(ExpressionSyntax collection) => collection switch
+    {
+        CollectionExpressionSyntax expression =>
+            CSharpSyntaxExtensions.RangeBetween(expression.OpenBracketToken, expression.CloseBracketToken),
+        ImplicitArrayCreationExpressionSyntax implicitArray =>
+            CSharpSyntaxExtensions.RangeBetween(implicitArray.Initializer.OpenBraceToken, implicitArray.Initializer.CloseBraceToken),
+        ArrayCreationExpressionSyntax { Initializer: not null } array =>
+            CSharpSyntaxExtensions.RangeBetween(array.Initializer.OpenBraceToken, array.Initializer.CloseBraceToken),
+        _ => null
+    };
 
     /// <summary>The element expressions of any collection form C# offers.</summary>
     private static IEnumerable<ExpressionSyntax> ElementExpressions(ExpressionSyntax collection) => collection switch

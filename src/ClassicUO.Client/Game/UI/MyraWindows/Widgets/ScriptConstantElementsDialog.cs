@@ -25,7 +25,7 @@ internal static class ScriptConstantElementsDialog
     /// <param name="onValueReplaced">Raised after the edit is accepted, so the row can be rebuilt.</param>
     public static void Show(ScriptConstantEdit entry, Action onChanged, Action onValueReplaced)
     {
-        List<ScriptConstantElementEdit> elements = entry.SnapshotElements();
+        List<ScriptConstantElementEdit> elements = [..entry.Elements];
         var elementsPanel = new VerticalStackPanel { Spacing = 2 };
 
         void Rebuild()
@@ -57,7 +57,7 @@ internal static class ScriptConstantElementsDialog
             if (!accepted)
                 return;
 
-            entry.EditValue = entry.RenderElements(elements);
+            entry.CommitElements(elements);
             onChanged();
             onValueReplaced();
         });

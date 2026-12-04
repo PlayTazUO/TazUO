@@ -3,6 +3,8 @@ using System;
 using ClassicUO.Configuration;
 using ClassicUO.Game.UI.MyraWindows.Theme;
 using ClassicUO.LegionScripting.Analysis;
+using Microsoft.Xna.Framework;
+using Myra.Graphics2D;
 using Myra.Graphics2D.UI;
 
 namespace ClassicUO.Game.UI.MyraWindows.Widgets;
@@ -35,21 +37,43 @@ internal static class ScriptConstantEditors
         Action onValueReplaced
     )
     {
-        MyraLabel problem = BuildProblemGlyph();
         Widget editor = BuildEditor(entry, onChanged, onValueReplaced);
 
         var cell = new HorizontalStackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Stretch };
-
-        // The editor takes whatever the column gives it; the glyph keeps its own size.
         StackPanel.SetProportionType(editor, ProportionType.Fill);
-        StackPanel.SetProportionType(problem, ProportionType.Auto);
         cell.Widgets.Add(editor);
-        cell.Widgets.Add(problem);
+
+        // The marker slot holds at most one of a padlock or a warning, and the two are mutually
+        // exclusive - a row that cannot be edited can never have an invalid edit. Built on demand so
+        // the overwhelmingly common case, a row with neither, costs no widget at all.
+        if (!entry.Constant.IsEditableInPlace)
+            cell.Widgets.Add(Marker(LOCK_GLYPH, MyraTheme.Current.DisabledText, TazLang.Get("script_constants_locked")));
+
+        MyraLabel? warning = null;
 
         void Validate()
         {
-            entry.Problem = entry.IsDirty ? analyzer.ValidateValue(entry.Constant, entry.EditValue) : ScriptValueProblem.None;
-            ApplyProblem(problem, entry);
+            entry.Problem = entry.IsDirty
+                ? analyzer.ValidateValue(entry.Constant, entry.EditValue)
+                : ScriptValueProblem.None;
+
+            if (entry.Problem == ScriptValueProblem.None)
+            {
+                if (warning is not null)
+                    warning.Visible = false;
+
+                return;
+            }
+
+            if (warning is null)
+            {
+                warning = Marker(StyleConstantsDefaults.WarningLabelIconText, MyraTheme.Current.Notice, null);
+                StackPanel.SetProportionType(warning, ProportionType.Auto);
+                cell.Widgets.Add(warning);
+            }
+
+            warning.Visible = true;
+            warning.Tooltip = ProblemTooltip(entry);
         }
 
         return new ScriptConstantValueCell(cell, Validate);
@@ -77,6 +101,9 @@ internal static class ScriptConstantEditors
 
     private const int GLYPH_SIZE = 20;
 
+    /// <summary>Padlock, from the symbol font - the body font carries no such glyph.</summary>
+    private const string LOCK_GLYPH = "\U0001F512";
+
     /// <summary>
     /// Bounds on how much room a value editor asks for. A floor so a short value still gets a usable
     /// box, and a ceiling so a long one cannot widen the window - the grid column takes its width from
@@ -87,14 +114,18 @@ internal static class ScriptConstantEditors
 
     private const int EDITOR_MAX_WIDTH = 260;
 
+    /// <summary>
+    /// Breathing room either side of an editor. It stretches to fill its column, so without this it
+    /// sits flush against the cell borders.
+    /// </summary>
+    private const int EDITOR_MARGIN_HORIZONTAL = 3;
+
     private static Widget BuildEditor(ScriptConstantEdit entry, Action onChanged, Action onValueReplaced)
     {
         if (!entry.Constant.IsEditableInPlace)
             return BuildReadOnlyEditor(entry);
 
-        // An element editor needs element spans to rewrite, so an empty collection falls back to the
-        // text box rather than offering a dialog whose result could not be placed.
-        if (entry.Constant.Kind == ScriptValueKind.Collection && entry.Constant.Elements.Length > 0)
+        if (entry.CanEditElements)
             return BuildCollectionEditor(entry, onChanged, onValueReplaced);
 
         return entry.Constant.Kind == ScriptValueKind.Boolean
@@ -106,18 +137,24 @@ internal static class ScriptConstantEditors
     /// A value spread over several lines cannot be rewritten by line and column, so it is shown
     /// rather than hidden - the user can still see what it is set to.
     /// </summary>
-    private static MyraInputBox BuildReadOnlyEditor(ScriptConstantEdit entry) => Bounded(new MyraInputBox
+    /// <summary>
+    /// A value that cannot be rewritten by line and column. Shown as a label rather than a disabled
+    /// input, because a greyed-out box still reads as something you could type into.
+    /// </summary>
+    private static MyraLabel BuildReadOnlyEditor(ScriptConstantEdit entry)
     {
-        Text = entry.EditValue.ReplaceLineEndings(" "),
-        Enabled = false,
-        Tooltip = TazLang.Get("script_constants_multiline_readonly"),
-    });
+        var label = MyraLabel.Hint(Display(entry).ReplaceLineEndings(" "));
+        label.Tooltip = ValueTooltip(entry);
+        label.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+        return label;
+    }
 
     private static MyraInputBox BuildTextEditor(ScriptConstantEdit entry, Action onChanged)
     {
         MyraInputBox box = Bounded(new MyraInputBox
         {
-            Text = entry.EditValue,
+            Text = Display(entry),
             Tooltip = ValueTooltip(entry),
         });
 
@@ -170,7 +207,7 @@ internal static class ScriptConstantEditors
 
         MyraInputBox preview = Bounded(new MyraInputBox
         {
-            Text = entry.EditValue,
+            Text = Display(entry),
             Enabled = false,
             Tooltip = ValueTooltip(entry),
         });
@@ -191,24 +228,6 @@ internal static class ScriptConstantEditors
         return row;
     }
 
-    private static MyraLabel BuildProblemGlyph() =>
-        MyraLabel.Symbol(StyleConstantsDefaults.WarningLabelIconText, GLYPH_SIZE, MyraTheme.Current.Notice)
-            .With(label => label.Visible = false);
-
-    private static void ApplyProblem(MyraLabel glyph, ScriptConstantEdit entry)
-    {
-        glyph.Visible = entry.Problem != ScriptValueProblem.None;
-        glyph.Tooltip = entry.Problem switch
-        {
-            ScriptValueProblem.Syntax => TazLang.Get("script_constants_problem_syntax"),
-            ScriptValueProblem.Type => TazLang.Get(
-                "script_constants_problem_type",
-                [KindWord(entry.Constant.ValidationKind)]
-            ),
-            _ => null,
-        };
-    }
-
     /// <summary>
     /// A constant's expected kind in plain words. The enum names are the wrong register for a
     /// tooltip a non-programmer reads.
@@ -222,9 +241,31 @@ internal static class ScriptConstantEditors
         _ => string.Empty,
     };
 
+    /// <summary>What the cell shows, which for a collection is a normalised element list.</summary>
+    private static string Display(ScriptConstantEdit entry) => entry.DisplayValue;
+
+    /// <summary>A marker glyph for the slot beside an editor.</summary>
+    /// <param name="glyph">Character to draw, from the symbol font.</param>
+    /// <param name="color">Glyph colour.</param>
+    /// <param name="tooltip">Why the marker is there.</param>
+    /// <returns>The glyph label.</returns>
+    private static MyraLabel Marker(string glyph, Color color, string? tooltip)
+    {
+        var label = MyraLabel.Symbol(glyph, GLYPH_SIZE, color);
+        label.Tooltip = tooltip;
+        return label;
+    }
+
+    private static string? ProblemTooltip(ScriptConstantEdit entry) => entry.Problem switch
+    {
+        ScriptValueProblem.Syntax => TazLang.Get("script_constants_problem_syntax"),
+        ScriptValueProblem.Type => TazLang.Get("script_constants_problem_type", [KindWord(entry.Constant.ValidationKind)]),
+        _ => null,
+    };
+
     /// <summary>
-    /// The full value, and what it used to be once edited. The value column is fixed-width, so a long
-    /// value is only legible on hover.
+    /// The verbatim source, and what it used to be once edited. The cell shows a normalised form for
+    /// collections and is width-bounded besides, so the real text is only legible on hover.
     /// </summary>
     /// <param name="entry">Entry being described.</param>
     /// <returns>The tooltip text, or null when there is nothing to show.</returns>
@@ -248,6 +289,7 @@ internal static class ScriptConstantEditors
     {
         editor.MinWidth = EDITOR_MIN_WIDTH;
         editor.MaxWidth = EDITOR_MAX_WIDTH;
+        editor.Margin = new Thickness(EDITOR_MARGIN_HORIZONTAL, 0);
         editor.HorizontalAlignment = HorizontalAlignment.Stretch;
 
         return editor;
