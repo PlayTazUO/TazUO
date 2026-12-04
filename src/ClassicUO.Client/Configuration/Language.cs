@@ -299,6 +299,8 @@ namespace ClassicUO.Configuration
             public string ChatEnterActivation { get; set; } = "Activate chat by pressing Enter";
             public string ChatEnterSpecial { get; set; } = "Also activate with common keys( ! ; : / \\ \\ , . [ | ~ )";
             public string ShiftEnterChat { get; set; } = "Use Shift + Enter to send message without closing chat";
+            public string SentenceAutocomplete { get; set; } = "Enable sentence autocomplete";
+            public string SentenceAutocompleteHotkey { get; set; } = "Sentence autocomplete hotkey";
             public string ChatGradient { get; set; } = "Hide chat gradient";
             public string HideGuildChat { get; set; } = "Hide guild chat";
             public string HideAllianceChat { get; set; } = "Hide alliance chat";

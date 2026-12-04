@@ -550,8 +550,51 @@ namespace ClassicUO.Game.UI.Gumps
             return base.Draw(batcher, x, y);
         }
 
+        private static bool HasSameAutocompleteModifiers(SDL.SDL_Keymod actual, SDL.SDL_Keymod configured)
+        {
+            return HasModifier(actual, SDL.SDL_Keymod.KMOD_CTRL) == HasModifier(configured, SDL.SDL_Keymod.KMOD_CTRL)
+                && HasModifier(actual, SDL.SDL_Keymod.KMOD_ALT) == HasModifier(configured, SDL.SDL_Keymod.KMOD_ALT)
+                && HasModifier(actual, SDL.SDL_Keymod.KMOD_SHIFT) == HasModifier(configured, SDL.SDL_Keymod.KMOD_SHIFT);
+        }
+
+        private static bool HasModifier(SDL.SDL_Keymod modifiers, SDL.SDL_Keymod modifier)
+        {
+            return (modifiers & modifier) != SDL.SDL_Keymod.KMOD_NONE;
+        }
+
         protected override void OnKeyDown(SDL.SDL_Keycode key, SDL.SDL_Keymod mod)
         {
+            Profile profile = ProfileManager.CurrentProfile;
+
+            if (_mode == ChatMode.Default
+                && profile.SentenceAutocompleteEnabled
+                && key == profile.SentenceAutocompleteKey
+                && HasSameAutocompleteModifiers(mod, profile.SentenceAutocompleteModifiers))
+            {
+                List<string> autoComplete = TextHistoryManager.GetAutocompleteSuggestions(TextBoxControl.Text, 5);
+                if (autoComplete != null && autoComplete.Count > 0)
+                {
+                    autoComplete.Insert(0, TextBoxControl.Text);
+                    void selected(string s)
+                    {
+                        TextBoxControl?.SetText(s);
+                    }
+
+                    SelectableItemListGump listGump = new SelectableItemListGump(autoComplete, selected, selected);
+                    GameScene scene = Client.Game.GetScene<GameScene>();
+                    if (scene != null)
+                    {
+                        var viewport = scene.Camera.GetViewport();
+                        listGump.X = viewport.X + 10;
+                        listGump.Y = viewport.Height - listGump.Height + viewport.Y - 20;
+                        UIManager.Add(listGump);
+                        listGump.SetKeyboardFocus();
+                    }
+                }
+
+                return;
+            }
+
             switch (key)
             {
                 case SDL.SDL_Keycode.SDLK_q when Keyboard.Ctrl && _messageHistoryIndex > -1 && !ProfileManager.CurrentProfile.DisableCtrlQWBtn:
@@ -638,24 +681,6 @@ namespace ClassicUO.Game.UI.Gumps
 
                     break;
 
-                case SDL.SDL_Keycode.SDLK_TAB when _mode == ChatMode.Default:
-                    List<string> autoComplete = TextHistoryManager.GetAutocompleteSuggestions(TextBoxControl.Text, 5);
-                    if (autoComplete != null && autoComplete.Count > 0)
-                    {
-                        autoComplete.Insert(0, TextBoxControl.Text);
-                        void selected(string s)
-                        {
-                            TextBoxControl?.SetText(s);
-                        }
-
-                        SelectableItemListGump listGump = new SelectableItemListGump(autoComplete, selected, selected);
-                        var viewport = Client.Game.GetScene<GameScene>().Camera.GetViewport();
-                        listGump.X = viewport.X + 10;
-                        listGump.Y = viewport.Height - listGump.Height + viewport.Y - 20;
-                        UIManager.Add(listGump);
-                        listGump.SetKeyboardFocus();
-                    }
-                    break;
             }
         }
 
