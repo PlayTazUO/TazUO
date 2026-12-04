@@ -36,6 +36,43 @@ public class ApiEntity : ApiGameObject
     public override string ToString() => $"<{__class__} Serial=0x{Serial:X8} Graphic=0x{Graphic:X4} Hue=0x{Hue:X4} Pos=({X},{Y},{Z})>";
 
     /// <summary>
+    /// Determines whether this wrapper refers to the same in-world entity as <paramref name="other"/>.
+    /// Comparison is by <see cref="Serial"/>, so independently created wrappers for the same entity are equal.
+    /// </summary>
+    /// <param name="other">The entity wrapper to compare against.</param>
+    /// <returns><c>true</c> if both wrappers refer to the same serial; otherwise <c>false</c>.</returns>
+    public bool Equals(ApiEntity other)
+    {
+        if (other is null) return false;
+        if (ReferenceEquals(this, other)) return true;
+
+        // Serial 0 means the backing entity is unavailable; distinct invalid wrappers are not the same object.
+        return Serial != 0 && Serial == other.Serial;
+    }
+
+    /// <inheritdoc/>
+    public override bool Equals(object obj) => obj is ApiEntity other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => (int)Serial;
+
+    /// <summary>
+    /// Compares two entity wrappers by <see cref="Serial"/>.
+    /// </summary>
+    /// <param name="left">The left wrapper.</param>
+    /// <param name="right">The right wrapper.</param>
+    /// <returns><c>true</c> if both refer to the same serial; otherwise <c>false</c>.</returns>
+    public static bool operator ==(ApiEntity left, ApiEntity right) => left is null ? right is null : left.Equals(right);
+
+    /// <summary>
+    /// Compares two entity wrappers by <see cref="Serial"/>.
+    /// </summary>
+    /// <param name="left">The left wrapper.</param>
+    /// <param name="right">The right wrapper.</param>
+    /// <returns><c>true</c> if they refer to different serials; otherwise <c>false</c>.</returns>
+    public static bool operator !=(ApiEntity left, ApiEntity right) => !(left == right);
+
+    /// <summary>
     /// Implicitly converts a <see cref="ApiEntity"/> to its underlying <see cref="uint"/> serial.
     /// </summary>
     /// <param name="entity">The <see cref="ApiEntity"/> instance to convert.</param>
