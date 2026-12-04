@@ -2,6 +2,9 @@
 All notable changes to TazUO will be recorded here.
 
 ---
+## 12/04/26
+* ***Legion:*** Item and mobile wrappers now compare by serial, so `item1 == item2` is true when they refer to the same in-world object even if the two were obtained from separate API calls, and they can be used as set/dict keys - `is` still checks whether they are the same Python object
+
 ## 12/03/26
 * ***Feature:*** Scavenger lists are now per character instead of shared across every character on a server, and the Scavenger tab has an `Import from Character` option to bring another character's entries into the selected list. Existing server-wide lists are copied to every character on the server the first time the client loads them, so nothing is lost
 * ***Feature:*** Grid highlight configs can now match item names and properties with regular expressions - prefix an item name, property, disqualifying property or rarity filter with `$` (for example `$ring of`) to match it as a case-insensitive regex, while entries without the prefix still match literally
