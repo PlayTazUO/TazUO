@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,10 +26,40 @@ namespace ClassicUO.Game.Managers
             SqliteColumn.Int("serial", primaryKey: true),
             SqliteColumn.Str("name", notNull: true));
 
+        // Synchronous view over the persisted names. Callers that need a name right now (party chat,
+        // overheads) must not wait on disk, so writes update this before the DB round-trip and the
+        // full table is loaded once at construction.
+        private readonly ConcurrentDictionary<uint, string> _nameCache = new();
+
         // The schema constructor ensures the table; only the index creation remains.
         public FriendliesSQLManager() : base(FriendliesSchema, DB_FILE)
         {
             InitializeAsync().ConfigureAwait(false).GetAwaiter().GetResult();
+            LoadNameCache();
+        }
+
+        private void LoadNameCache()
+        {
+            foreach (KeyValuePair<uint, string> entry in GetAllAsync().ConfigureAwait(false).GetAwaiter().GetResult())
+            {
+                if (!string.IsNullOrEmpty(entry.Value))
+                    _nameCache[entry.Key] = entry.Value;
+            }
+        }
+
+        /// <summary>
+        /// Retrieves a friendly name without touching the database.
+        /// </summary>
+        /// <param name="serial">The serial to look up.</param>
+        /// <param name="name">The cached name when found; otherwise <c>null</c>.</param>
+        /// <returns><c>true</c> if a non-empty name is cached for <paramref name="serial"/>.</returns>
+        public bool TryGetName(uint serial, out string name)
+        {
+            if (_nameCache.TryGetValue(serial, out name) && !string.IsNullOrEmpty(name))
+                return true;
+
+            name = null;
+            return false;
         }
 
         // Index creation cannot be expressed through the generic row helpers, so it runs as a raw
@@ -58,6 +89,9 @@ namespace ClassicUO.Game.Managers
         /// <exception cref="ObjectDisposedException">Thrown if the manager has been disposed</exception>
         public async Task AddAsync(uint serial, string name)
         {
+            if (!string.IsNullOrEmpty(name))
+                _nameCache[serial] = name;
+
             try
             {
                 await AddOrUpdateAsync(new SqliteRow { ["serial"] = serial, ["name"] = name ?? string.Empty }).ConfigureAwait(false);
@@ -76,6 +110,8 @@ namespace ClassicUO.Game.Managers
         /// <exception cref="ObjectDisposedException">Thrown if the manager has been disposed</exception>
         public async Task RemoveAsync(uint serial)
         {
+            _nameCache.TryRemove(serial, out _);
+
             try
             {
                 await DeleteAsync(new SqliteRow { ["serial"] = serial }).ConfigureAwait(false);
@@ -113,10 +149,18 @@ namespace ClassicUO.Game.Managers
         /// <exception cref="ObjectDisposedException">Thrown if the manager has been disposed</exception>
         public async Task<string> GetNameAsync(uint serial)
         {
+            if (TryGetName(serial, out string cached))
+                return cached;
+
             try
             {
                 SqliteRow? row = await GetFirstAsync(new SqliteRow { ["serial"] = serial }).ConfigureAwait(false);
-                return row?.Get<string>("name");
+                string name = row?.Get<string>("name");
+
+                if (!string.IsNullOrEmpty(name))
+                    _nameCache[serial] = name;
+
+                return name;
             }
             catch (Exception ex)
             {
@@ -151,6 +195,8 @@ namespace ClassicUO.Game.Managers
         /// <exception cref="ObjectDisposedException">Thrown if the manager has been disposed</exception>
         public async Task ClearAsync()
         {
+            _nameCache.Clear();
+
             try
             {
                 // A full-table delete has no filter for DeleteAsync, so it runs as a raw statement.
