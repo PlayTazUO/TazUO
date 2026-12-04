@@ -393,6 +393,7 @@ namespace ClassicUO.Configuration
         public bool UseGridLayoutContainerGumps { get; set; } = true;
         public bool GridContainersDefaultToOldStyleView { get; set; } = false;
         public int GridContainerSearchMode { get; set; } = 1;
+        public int GridContainerSlotLimit { get; set; } = 1000;
         public bool EnableGridContainerAnchor { get; set; } = false;
         public byte GridBorderAlpha { get; set; } = 75;
         public ushort GridBorderHue { get; set; } = 0;
