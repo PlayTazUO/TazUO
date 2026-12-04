@@ -158,7 +158,7 @@ namespace ClassicUO.Game.Managers
                 string name = row?.Get<string>("name");
 
                 if (!string.IsNullOrEmpty(name))
-                    _nameCache[serial] = name;
+                    _nameCache.TryAdd(serial, name);
 
                 return name;
             }
