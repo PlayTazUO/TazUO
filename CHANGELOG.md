@@ -3,6 +3,10 @@ All notable changes to TazUO will be recorded here.
 
 ---
 ## 12/04/26
+* ***Feature:*** Auto loot and Scavenger's `Add Manual Entry` now opens in its own dialog instead of expanding a row inside the assistant window, keeping that window uncluttered
+* ***Fix:*** Labeled inputs in quick options windows are now aligned to a common label width, so rows with wider input boxes no longer start further right than the others
+* ***Feature:*** Auto loot and Scavenger now ask for confirmation before adding an entry that filters nothing (any graphic, any hue, no regex), since such an entry matches every item the agent sees - cancelling leaves the add form filled in so the filters can be narrowed
+* ***Feature:*** Auto loot and Scavenger's `Import from Character` control is now a searchable dropdown in the action row, listing each character with their entry count - picking one imports that character's list immediately
 * ***Legion:*** Item and mobile wrappers now compare by serial, so `item1 == item2` is true when they refer to the same in-world object even if the two were obtained from separate API calls, and they can be used as set/dict keys - `is` still checks whether they are the same Python object
 * ***Fix:*** Party chat now shows the sender's name when the member is out of range or on another facet, including after they relog - the name is remembered from when they were last seen and refreshed from the party status packets the server sends for members that are not loaded
 
