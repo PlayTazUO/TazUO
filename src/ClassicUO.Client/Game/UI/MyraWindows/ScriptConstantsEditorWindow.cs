@@ -4,9 +4,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using ClassicUO.Common;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Game.UI.Controls.ResizableComponents;
 using ClassicUO.Game.UI.MyraWindows.Theme;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
 using ClassicUO.Game.UI.MyraWindows.Widgets.Search;
@@ -58,20 +60,55 @@ public class ScriptConstantsEditorWindow : MyraControl
     private const int STATUS_LABEL_MAX_WIDTH = 240;
 
     /// <summary>
-    ///     Bounds on the window's size, matching <see cref="Options.OptionsWindow" />. The floor is
-    ///     deliberately small enough to fit a phone-sized viewport rather than sized to the grid: the
-    ///     columns are individually bounded, so the window no longer needs a wide floor to stop a
-    ///     keystroke resizing it.
+    ///     How far a resize may go, matching <see cref="Options.OptionsWindow" />. The floor is small
+    ///     enough to fit a phone-sized viewport: the columns are individually bounded, so the window
+    ///     does not need a wide floor to stop a keystroke resizing it.
     /// </summary>
     /// <remarks>
-    ///     The window opens at its content's natural size clamped between these, so a wide display
-    ///     still gets a grid-width window; the floor only decides how far a user may shrink it.
+    ///     These bound a drag, not the opening size - see <see cref="ApplyInitialSize" /> for that. The
+    ///     layout limit and the resize clamp are both set to each value, because the former bounds what
+    ///     the window measures itself to and a drag past it would be silently undone.
     /// </remarks>
     private const int WINDOW_MIN_WIDTH = 350;
 
     private const int WINDOW_MIN_HEIGHT = 250;
     private const int WINDOW_MAX_WIDTH = 1200;
-    private const int WINDOW_MAX_HEIGHT = 1050;
+    private const int WINDOW_MAX_HEIGHT = 1200;
+
+    /// <summary>
+    ///     Share of the viewport the window opens at, when nothing has been resized yet.
+    /// </summary>
+    /// <remarks>
+    ///     The width fraction is set so that any viewport from 1280 wide up clears the roughly 880px
+    ///     the six columns need, which is what keeps a horizontal scroller off the window at the sizes
+    ///     people actually run. Below that the scroller is the right answer anyway - better than a
+    ///     window sized past its own screen.
+    ///     <para>
+    ///         Wider than it is tall as a share of the screen: the columns want the width, while the
+    ///         grid's scroller handles any number of rows.
+    ///     </para>
+    /// </remarks>
+    private const float WINDOW_INITIAL_WIDTH_FRACTION = 0.48f;
+
+    private const float WINDOW_INITIAL_HEIGHT_FRACTION = 0.5f;
+
+    /// <summary>
+    ///     Smallest size worth opening at. Only reached on a viewport too small for the fractions
+    ///     above, where it stays well inside the screen rather than claiming all of it.
+    /// </summary>
+    private static readonly Point _initialSizeFloor = new(350, 240);
+
+    private static readonly Point _initialSizeCeiling = new(950, 580);
+
+    /// <summary>
+    ///     Size the window was last dragged to, for the rest of the session.
+    /// </summary>
+    /// <remarks>
+    ///     Static and deliberately not persisted: reopening the window should respect the size just
+    ///     chosen, but a one-off look at a script's constants is not worth a profile entry. Cleared by
+    ///     the title bar's reset-size button, which puts the viewport default back.
+    /// </remarks>
+    private static Point? _sessionSize;
 
     /// <summary>
     ///     How long a resize has to settle before the grid is reflowed. A drag raises SizeChanged every
@@ -227,7 +264,9 @@ public class ScriptConstantsEditorWindow : MyraControl
         _rootWindow.Props.Resize.MaxWidth = WINDOW_MAX_WIDTH;
         _rootWindow.Props.Resize.MaxHeight = WINDOW_MAX_HEIGHT;
 
-        // Frozen on the leading edge so the very first frame of a drag is already cheap, thawed once
+        ApplyInitialSize();
+
+        // Frozen on the leading edge, so the very first frame of a drag is already cheap, thawed once
         // the drag goes quiet.
         _rootWindow.SizeChanged += (_, _) =>
         {
@@ -236,18 +275,50 @@ public class ScriptConstantsEditorWindow : MyraControl
         };
     }
 
+    /// <summary>
+    ///     Gives the window its opening size and lets a resize stick for the session.
+    /// </summary>
+    /// <remarks>
+    ///     Order matters. The viewport default goes on first; wiring
+    ///     <see cref="ResizableWindowProps.InitialSizeStore" /> afterwards makes the window re-read the
+    ///     store and overwrite that default with a size already chosen, if there is one. Reversing the
+    ///     two would have the default win over the user's choice.
+    /// </remarks>
+    private void ApplyInitialSize()
+    {
+        ScaleHelper.SizeToViewportFraction(
+            _rootWindow,
+            WINDOW_INITIAL_WIDTH_FRACTION,
+            WINDOW_INITIAL_HEIGHT_FRACTION,
+            _initialSizeFloor,
+            _initialSizeCeiling
+        );
+
+        // Written by every resize and cleared by the title bar's reset-size button, which is what
+        // makes that button mean "back to the viewport default".
+        _rootWindow.Props.InitialSizeStore = new Accessor<Point?>(
+            () => _sessionSize,
+            value => _sessionSize = value
+        );
+    }
+
     private HorizontalStackPanel BuildToolbar()
     {
         var toolbar = new HorizontalStackPanel { Spacing = ROW_SPACING };
 
         // The bar's own result count would sit immediately after the field and shove the rest of the
         // row along as it grows, so the count is kept separate and pinned to the row's right edge.
-        _searchBar = new SearchBar(new SearchBarProps { HintText = TazLang.Get("script_constants_filter_hint"), ShowResultCount = false });
+        _searchBar = new SearchBar(new SearchBarProps { HintText = TazLang.Get("script_constants_filter_hint"), ShowResultCount = false })
+        {
+            Input =
+            {
+                // A fixed width, because the box reports its text's width to the layout and the window sizes
+                // itself to its content - without this, typing a filter resizes the window.
+                Width = FILTER_BOX_WIDTH
+            },
+            Margin = new Thickness(ITEM_INSET)
+        };
 
-        // A fixed width, because the box reports its text's width to the layout and the window sizes
-        // itself to its content - without this, typing a filter resizes the window.
-        _searchBar.Input.Width = FILTER_BOX_WIDTH;
-        _searchBar.Margin = new Thickness(ITEM_INSET);
         _searchBar.QueryChanged += (_, query) => ApplyFilter(query);
 
         // Clearing is not a keystroke, so it raises Cleared rather than QueryChanged.
@@ -397,7 +468,7 @@ public class ScriptConstantsEditorWindow : MyraControl
     }
 
     /// <summary>
-    ///     Analyses the script on a worker and rebuilds the grid when it lands. The lines are snapshotted
+    ///     Analyzes the script on a worker and rebuilds the grid when it lands. The lines are snapshotted
     ///     first so the worker never reads a field the UI thread may replace under it.
     /// </summary>
     /// <remarks>
@@ -407,6 +478,7 @@ public class ScriptConstantsEditorWindow : MyraControl
     private void BeginAnalysis()
     {
         int generation = ++_analysisGeneration;
+        bool isFirstAnalysis = _constants.Count == 0;
 
         // Nulled with the list: a filter can rebuild while a parse is in flight, and a stale analyzer
         // beside an empty list would render the empty state over the "analysing" message.
@@ -414,8 +486,16 @@ public class ScriptConstantsEditorWindow : MyraControl
         _constants.Clear();
         _validators.Clear();
         _filterDebounce.Cancel();
-        _constantsPanel.Widgets.Clear();
-        _constantsPanel.Widgets.Add(new MyraLabel(TazLang.Get("script_constants_analyzing"), MyraLabel.TextStyle.P));
+
+        // A re-analysis keeps the rows that are already up until the new ones replace them. Clearing
+        // first collapses the grid and then regrows it, which for a parse measured in milliseconds is
+        // a flicker and nothing else. Only a cold open has nothing to leave in place.
+        if (isFirstAnalysis)
+        {
+            _constantsPanel.Widgets.Clear();
+            _constantsPanel.Widgets.Add(new MyraLabel(TazLang.Get("script_constants_analyzing"), MyraLabel.TextStyle.P));
+        }
+
         _runningNotice.Visible = _script.IsPlaying;
 
         string[] lines = ReadCurrentLines();

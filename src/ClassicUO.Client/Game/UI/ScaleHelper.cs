@@ -58,5 +58,94 @@ namespace ClassicUO.Game.UI
 
         /// <summary>The game window height in logical UI space (physical height with RenderScale removed).</summary>
         public static int LogicalWindowHeight => (int)(Client.Game.Window.ClientBounds.Height / RenderScale);
+
+        // --- Viewport-relative window sizing ------------------------------------------------------
+
+        /// <summary>
+        /// A share of the logical viewport, bounded and then capped by the viewport itself.
+        /// </summary>
+        /// <param name="widthFraction">Share of the viewport width, 0-1.</param>
+        /// <param name="heightFraction">Share of the viewport height, 0-1.</param>
+        /// <param name="floor">Smallest size worth opening at, or null for none.</param>
+        /// <param name="ceiling">
+        /// Largest size worth opening at, or null for none. Separate from a window's resize limit, for
+        /// the common case where a window may be dragged larger than it should ever open.
+        /// </param>
+        /// <returns>The size, in logical UI space.</returns>
+        /// <remarks>
+        /// Precedence, widest to narrowest: the viewport beats everything, then
+        /// <paramref name="floor"/>, then <paramref name="ceiling"/>. So a window never opens larger
+        /// than the screen - one that does cannot be dragged back, while one that opens with a
+        /// scroller can - and a <paramref name="ceiling"/> below <paramref name="floor"/> is ignored
+        /// rather than throwing.
+        /// </remarks>
+        public static Point ViewportFraction(
+            float widthFraction,
+            float heightFraction,
+            Point? floor = null,
+            Point? ceiling = null
+        )
+        {
+            int viewportWidth = LogicalWindowWidth;
+            int viewportHeight = LogicalWindowHeight;
+
+            int width = (int)(viewportWidth * widthFraction);
+            int height = (int)(viewportHeight * heightFraction);
+
+            if (ceiling.HasValue)
+            {
+                width = System.Math.Min(width, ceiling.Value.X);
+                height = System.Math.Min(height, ceiling.Value.Y);
+            }
+
+            if (floor.HasValue)
+            {
+                width = System.Math.Max(width, floor.Value.X);
+                height = System.Math.Max(height, floor.Value.Y);
+            }
+
+            return new Point(
+                System.Math.Min(width, viewportWidth),
+                System.Math.Min(height, viewportHeight)
+            );
+        }
+
+        /// <summary>
+        /// Opens a resizable window at a share of the viewport, so one window is neither a sliver on a
+        /// 4K display nor wider than a small one.
+        /// </summary>
+        /// <param name="window">Window to size. Its <c>Width</c>/<c>Height</c> are assigned.</param>
+        /// <param name="widthFraction">Share of the viewport width, 0-1.</param>
+        /// <param name="heightFraction">Share of the viewport height, 0-1.</param>
+        /// <param name="floor">Smallest size worth opening at, or null for none.</param>
+        /// <param name="ceiling">
+        /// Largest size worth opening at, or null to let the window's resize limit be the only cap.
+        /// Pass this to open smaller than the window may be dragged - a list that can be pulled out to
+        /// fill a 4K display still wants a sane first impression.
+        /// </param>
+        /// <remarks>
+        /// The window's own <c>Props.Resize</c> limits are read rather than passed in again, so a
+        /// caller cannot hand out an opening size its own resize clamp would refuse. Set those limits
+        /// before calling.
+        /// <para>
+        /// Assigns <c>Width</c>/<c>Height</c> because those are what a resize drag writes to, which
+        /// means a later drag continues from this size instead of fighting it. Call before wiring
+        /// <c>Props.InitialSizeStore</c>: that assignment re-reads the store and a remembered size
+        /// should win over this default.
+        /// </para>
+        /// </remarks>
+        public static void SizeToViewportFraction(
+            Controls.ResizableComponents.ResizableWindow window,
+            float widthFraction,
+            float heightFraction,
+            Point? floor = null,
+            Point? ceiling = null
+        )
+        {
+            Point size = ViewportFraction(widthFraction, heightFraction, floor, ceiling);
+
+            window.Width = System.Math.Clamp(size.X, window.Props.Resize.MinWidth, window.Props.Resize.MaxWidth);
+            window.Height = System.Math.Clamp(size.Y, window.Props.Resize.MinHeight, window.Props.Resize.MaxHeight);
+        }
     }
 }
