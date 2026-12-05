@@ -365,92 +365,50 @@ public static class ScavengerAgentTabContent
         BuildEntriesList();
         RefreshListCombo();
 
-        // Add entry inline panel
-        var addEntryPanel = new VerticalStackPanel { Visible = false, Spacing = 4 };
-        var newNameBox = new MyraInputBox { HintText = TazLang.Get("scavenger_entry_namehint", "Name"), Width = 100 };
-        var newGraphicBox = new MyraInputBox
+        // Add entry dialog (own QuickOptionsWindow so the assistant window stays uncluttered)
+        void ShowAddEntryDialog()
         {
-            HintText = TazLang.Get("scavenger_add_graphichint", "Graphic ID"),
-            Width = 100,
-            Tooltip = TazLang.Get("scavenger_add_graphic_tooltip", "Graphic (-1 = any)"),
-        };
-        var newHueBox = MyraInputBox.Hue(ushort.MaxValue, 100, TazLang.Get("scavenger_add_huehint", "Hue (-1 = any)"));
-        var newRegexBox = new MyraInputBox { HintText = TazLang.Get("scavenger_add_regexhint", "Regex (optional)"), Width = 200 };
-        var newMaxBox = new MyraInputBox
-        {
-            HintText = TazLang.Get("scavenger_add_maxhint", "Max (0 = no limit)"),
-            Width = 100,
-            Tooltip = TazLang.Get("scavenger_add_max_tooltip", "Max matching items to keep in the destination container. 0 = no limit."),
-        };
-
-        var addFieldsRow = new HorizontalStackPanel { Spacing = 4 };
-        addFieldsRow.Widgets.Add(new MyraLabel(TazLang.Get("scavenger_label_name", "Name:"), MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newNameBox);
-        addFieldsRow.Widgets.Add(new MyraLabel(TazLang.Get("scavenger_label_graphic", "Graphic:"), MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newGraphicBox);
-        addFieldsRow.Widgets.Add(new MyraLabel(TazLang.Get("scavenger_label_hue", "Hue:"), MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newHueBox);
-        addFieldsRow.Widgets.Add(new MyraLabel(TazLang.Get("scavenger_label_regex", "Regex:"), MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newRegexBox);
-        addFieldsRow.Widgets.Add(new MyraLabel(TazLang.Get("scavenger_label_max", "Max:"), MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newMaxBox);
-
-        void AddNewEntry()
-        {
-            if (!StringHelper.TryParseInt(newGraphicBox.Text, out int graphic))
-                return;
-
-            if (graphic > ushort.MaxValue)
-                return;
-
-            if (!MyraInputBox.TryParseHue(newHueBox.Text, out ushort hue))
-                hue = ushort.MaxValue;
-
-            if (!RegexHelper.IsValid(newRegexBox.Text))
-            {
-                GameActions.Print(invalidRegexMessage, Constants.HUE_ERROR);
-                newRegexBox.Text = "";
-
-                return;
-            }
-
-            string regex = newRegexBox.Text;
-            int maxAmount = int.TryParse(newMaxBox.Text, out int parsedMax) && parsedMax >= 0 ? parsedMax : 0;
-
-            AgentEntryWarning.ConfirmIfMatchesAllItems(
-                ScavengerManager.ScavengerEntry.MatchesAllItems(graphic, hue, regex),
-                () =>
+            AgentEntryDialog.Show(
+                TazLang.Get("scavenger_add_title", "Add New Entry:"),
+                new AgentEntryDialogLabels
                 {
-                    ScavengerManager.ScavengerEntry? entry = ScavengerManager.Instance.AddScavengerEntry(graphic, hue, newNameBox.Text);
-                    if (entry == null) return;
+                    Name = TazLang.Get("scavenger_label_name", "Name:"),
+                    NameTooltip = TazLang.Get("scavenger_entry_name_tooltip", "Display name for this entry."),
+                    Graphic = TazLang.Get("scavenger_label_graphic", "Graphic:"),
+                    GraphicTooltip = TazLang.Get("scavenger_add_graphic_tooltip", "Graphic (-1 = any)"),
+                    Hue = TazLang.Get("scavenger_label_hue", "Hue:"),
+                    HueTooltip = TazLang.Get("scavenger_add_huehint", "Hue (-1 = any)"),
+                    Regex = TazLang.Get("scavenger_label_regex", "Regex:"),
+                    RegexTooltip = TazLang.Get("scavenger_entry_regex_tooltip", "Regex to match against item name and properties."),
+                    Max = TazLang.Get("scavenger_label_max", "Max:"),
+                    MaxTooltip = TazLang.Get("scavenger_add_max_tooltip", "Max matching items to keep in the destination container. 0 = no limit."),
+                    Add = TazLang.Get("scavenger_add", "Add"),
+                    Cancel = TazLang.Get("scavenger_cancel", "Cancel"),
+                },
+                ushort.MaxValue,
+                invalidRegexMessage,
+                (values, closeDialog) =>
+                {
+                    AgentEntryWarning.ConfirmIfMatchesAllItems(
+                        ScavengerManager.ScavengerEntry.MatchesAllItems(values.Graphic, values.Hue, values.Regex),
+                        () =>
+                        {
+                            ScavengerManager.ScavengerEntry? entry = ScavengerManager.Instance.AddScavengerEntry(
+                                values.Graphic,
+                                values.Hue,
+                                values.Name
+                            );
+                            if (entry == null) return;
 
-                    entry.RegexSearch = regex;
-                    entry.MaxAmount = maxAmount;
-
-                    newNameBox.Text = "";
-                    newGraphicBox.Text = "";
-                    newHueBox.Text = "";
-                    newRegexBox.Text = "";
-                    newMaxBox.Text = "";
-                    addEntryPanel.Visible = false;
-                    BuildEntriesList();
+                            entry.RegexSearch = values.Regex;
+                            entry.MaxAmount = values.MaxAmount;
+                            closeDialog();
+                            BuildEntriesList();
+                        }
+                    );
                 }
             );
         }
-
-        var addConfirmRow = new HorizontalStackPanel { Spacing = 4 };
-        addConfirmRow.Widgets.Add(new MyraButton(TazLang.Get("scavenger_add", "Add"), AddNewEntry));
-        addConfirmRow.Widgets.Add(new MyraButton(TazLang.Get("scavenger_cancel", "Cancel"), () =>
-        {
-            addEntryPanel.Visible = false;
-            newGraphicBox.Text = "";
-            newHueBox.Text = "";
-            newRegexBox.Text = "";
-        }));
-
-        addEntryPanel.Widgets.Add(new MyraLabel(TazLang.Get("scavenger_add_title", "Add New Entry:"), MyraLabel.TextStyle.H3));
-        addEntryPanel.Widgets.Add(addFieldsRow);
-        addEntryPanel.Widgets.Add(addConfirmRow);
 
         // Import from character combo
         Dictionary<string, List<ScavengerManager.ScavengerEntry>> otherConfigs = ScavengerManager.Instance.GetOtherCharacterConfigs();
@@ -512,7 +470,7 @@ public static class ScavengerAgentTabContent
         actionRow.Widgets.Add(importCharCombo);
 
         var addRow = new HorizontalStackPanel { Spacing = 6 };
-        addRow.Widgets.Add(new MyraButton(TazLang.Get("scavenger_addmanual", "Add Manual Entry"), () => addEntryPanel.Visible = !addEntryPanel.Visible));
+        addRow.Widgets.Add(new MyraButton(TazLang.Get("scavenger_addmanual", "Add Manual Entry"), ShowAddEntryDialog));
         addRow.Widgets.Add(new MyraButton(TazLang.Get("scavenger_addfromtarget", "Add from Target"), () =>
         {
             World.Instance.TargetManager.SetTargeting(targeted =>
@@ -533,7 +491,6 @@ public static class ScavengerAgentTabContent
 
         root.Widgets.Add(actionRow);
         root.Widgets.Add(addRow);
-        root.Widgets.Add(addEntryPanel);
         root.Widgets.Add(new ScrollViewer { MaxHeight = 300, Content = entriesPanel });
 
         return root;

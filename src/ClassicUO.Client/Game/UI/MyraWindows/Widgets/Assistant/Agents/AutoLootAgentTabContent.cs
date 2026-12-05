@@ -436,85 +436,38 @@ public static class AutoLootAgentTabContent
         BuildEntriesList();
         RefreshListCombo();
 
-        // Add entry inline panel
-        var addEntryPanel = new VerticalStackPanel { Visible = false, Spacing = 4 };
-        var newNameBox = new MyraInputBox { HintText = "Name", Width = 100 };
-        var newGraphicBox = new MyraInputBox { HintText = "Graphic ID", Width = 100, Tooltip = "Graphic (-1 = any)" };
-        var newHueBox = MyraInputBox.Hue(ushort.MaxValue, 100, "Hue (-1 = any)");
-        var newRegexBox = new MyraInputBox { HintText = "Regex (optional)", Width = 200 };
-        var newMaxBox = new MyraInputBox { HintText = "Max (0 = no limit)", Width = 100, Tooltip = "Max matching items to keep in the destination container. 0 = no limit." };
-
-        var addFieldsRow = new HorizontalStackPanel { Spacing = 4 };
-        addFieldsRow.Widgets.Add(new MyraLabel("Name:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newNameBox);
-        addFieldsRow.Widgets.Add(new MyraLabel("Graphic:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newGraphicBox);
-        addFieldsRow.Widgets.Add(new MyraLabel("Hue:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newHueBox);
-        addFieldsRow.Widgets.Add(new MyraLabel("Regex:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newRegexBox);
-        addFieldsRow.Widgets.Add(new MyraLabel("Max:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newMaxBox);
-
-        void AddNewEntry()
+        // Add entry dialog (own QuickOptionsWindow so the assistant window stays uncluttered)
+        void ShowAddEntryDialog()
         {
-            if (!StringHelper.TryParseInt(newGraphicBox.Text, out int graphic))
-                return;
-
-            if (graphic > ushort.MaxValue)
-                return;
-
-            if (graphic == -1)
-                graphic = ushort.MaxValue;
-
-            if (!MyraInputBox.TryParseHue(newHueBox.Text, out ushort hue))
-                hue = ushort.MaxValue;
-
-            if (!RegexHelper.IsValid(newRegexBox.Text))
-            {
-                GameActions.Print(invalidRegexMessage, Constants.HUE_ERROR);
-                newRegexBox.Text = "";
-
-                return;
-            }
-
-            string regex = newRegexBox.Text;
-            int maxAmount = int.TryParse(newMaxBox.Text, out int parsedMax) ? parsedMax : 0;
-
-            AgentEntryWarning.ConfirmIfMatchesAllItems(
-                AutoLootManager.AutoLootConfigEntry.MatchesAllItems(graphic, hue, regex),
-                () =>
+            AgentEntryDialog.Show(
+                "Add Loot Entry",
+                new AgentEntryDialogLabels(),
+                ushort.MaxValue,
+                invalidRegexMessage,
+                (values, closeDialog) =>
                 {
-                    AutoLootManager.AutoLootConfigEntry? entry = AutoLootManager.Instance.AddAutoLootEntry((ushort)graphic, hue, newNameBox.Text);
-                    if (entry == null) return;
+                    ushort graphic = values.Graphic == -1 ? ushort.MaxValue : (ushort)values.Graphic;
 
-                    entry.RegexSearch = regex;
-                    entry.MaxAmount = maxAmount;
+                    AgentEntryWarning.ConfirmIfMatchesAllItems(
+                        AutoLootManager.AutoLootConfigEntry.MatchesAllItems(graphic, values.Hue, values.Regex),
+                        () =>
+                        {
+                            AutoLootManager.AutoLootConfigEntry? entry = AutoLootManager.Instance.AddAutoLootEntry(
+                                graphic,
+                                values.Hue,
+                                values.Name
+                            );
+                            if (entry == null) return;
 
-                    newNameBox.Text = "";
-                    newGraphicBox.Text = "";
-                    newHueBox.Text = "";
-                    newRegexBox.Text = "";
-                    newMaxBox.Text = "";
-                    addEntryPanel.Visible = false;
-                    BuildEntriesList();
+                            entry.RegexSearch = values.Regex;
+                            entry.MaxAmount = values.MaxAmount;
+                            closeDialog();
+                            BuildEntriesList();
+                        }
+                    );
                 }
             );
         }
-
-        var addConfirmRow = new HorizontalStackPanel { Spacing = 4 };
-        addConfirmRow.Widgets.Add(new MyraButton("Add", AddNewEntry));
-        addConfirmRow.Widgets.Add(new MyraButton("Cancel", () =>
-        {
-            addEntryPanel.Visible = false;
-            newGraphicBox.Text = "";
-            newHueBox.Text = "";
-            newRegexBox.Text = "";
-        }));
-
-        addEntryPanel.Widgets.Add(new MyraLabel("Add New Entry:", MyraLabel.TextStyle.H3));
-        addEntryPanel.Widgets.Add(addFieldsRow);
-        addEntryPanel.Widgets.Add(addConfirmRow);
 
         // Import from character combo
         Dictionary<string, List<AutoLootManager.AutoLootConfigEntry>> otherConfigs = AutoLootManager.Instance.GetOtherCharacterConfigs();
@@ -568,7 +521,7 @@ public static class AutoLootAgentTabContent
         MyraStyle.ApplySearchComboBoxPopupBorder(importCharCombo);
         actionRow.Widgets.Add(importCharCombo);
 
-        actionRow.Widgets.Add(new MyraButton("Add Manual Entry", () => addEntryPanel.Visible = !addEntryPanel.Visible));
+        actionRow.Widgets.Add(new MyraButton("Add Manual Entry", ShowAddEntryDialog));
         actionRow.Widgets.Add(new MyraButton("Add from Target", () =>
         {
             World.Instance.TargetManager.SetTargeting(targeted =>
@@ -588,7 +541,6 @@ public static class AutoLootAgentTabContent
         }) { Tooltip = "Target an item to add it to the loot list." });
 
         root.Widgets.Add(actionRow);
-        root.Widgets.Add(addEntryPanel);
         root.Widgets.Add(new ScrollViewer { MaxHeight = 300, Content = entriesPanel });
 
         return root;
