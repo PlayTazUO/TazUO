@@ -1000,6 +1000,16 @@ namespace ClassicUO.Game.Managers
             }
 
             public bool Equals(AutoLootConfigEntry other) => other.Graphic == Graphic && other.Hue == Hue && RegexSearch == other.RegexSearch;
+
+            /// <summary>
+            /// True when the filters constrain nothing - any graphic, any hue, no regex - so the entry
+            /// would match every item in a corpse. Callers should warn before adding such an entry.
+            /// </summary>
+            /// <param name="graphic">Graphic to test; <c>-1</c> and <see cref="ushort.MaxValue"/> both mean any.</param>
+            /// <param name="hue">Hue to test; <see cref="ushort.MaxValue"/> means any.</param>
+            /// <param name="regexSearch">Regex to test; null or empty means no regex filter.</param>
+            public static bool MatchesAllItems(int graphic, ushort hue, string regexSearch) =>
+                (graphic == -1 || graphic == ushort.MaxValue) && hue == ushort.MaxValue && string.IsNullOrEmpty(regexSearch);
         }
     }
 }

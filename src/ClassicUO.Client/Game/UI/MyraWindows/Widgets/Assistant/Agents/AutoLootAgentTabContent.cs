@@ -456,44 +456,54 @@ public static class AutoLootAgentTabContent
         addFieldsRow.Widgets.Add(new MyraLabel("Max:", MyraLabel.TextStyle.P));
         addFieldsRow.Widgets.Add(newMaxBox);
 
-        var addConfirmRow = new HorizontalStackPanel { Spacing = 4 };
-        addConfirmRow.Widgets.Add(new MyraButton("Add", () =>
+        void AddNewEntry()
         {
-            if (StringHelper.TryParseInt(newGraphicBox.Text, out int graphic))
+            if (!StringHelper.TryParseInt(newGraphicBox.Text, out int graphic))
+                return;
+
+            if (graphic > ushort.MaxValue)
+                return;
+
+            if (graphic == -1)
+                graphic = ushort.MaxValue;
+
+            if (!MyraInputBox.TryParseHue(newHueBox.Text, out ushort hue))
+                hue = ushort.MaxValue;
+
+            if (!RegexHelper.IsValid(newRegexBox.Text))
             {
-                if (graphic > ushort.MaxValue)
-                    return;
+                GameActions.Print(invalidRegexMessage, Constants.HUE_ERROR);
+                newRegexBox.Text = "";
 
-                if(graphic == -1)
-                    graphic = ushort.MaxValue;
+                return;
+            }
 
-                if (!MyraInputBox.TryParseHue(newHueBox.Text, out ushort hue))
-                    hue = ushort.MaxValue;
+            string regex = newRegexBox.Text;
+            int maxAmount = int.TryParse(newMaxBox.Text, out int parsedMax) ? parsedMax : 0;
 
-                if (!RegexHelper.IsValid(newRegexBox.Text))
+            AgentEntryWarning.ConfirmIfMatchesAllItems(
+                AutoLootManager.AutoLootConfigEntry.MatchesAllItems(graphic, hue, regex),
+                () =>
                 {
-                    GameActions.Print(invalidRegexMessage, Constants.HUE_ERROR);
-                    newRegexBox.Text = "";
+                    AutoLootManager.AutoLootConfigEntry? entry = AutoLootManager.Instance.AddAutoLootEntry((ushort)graphic, hue, newNameBox.Text);
+                    if (entry == null) return;
 
-                    return;
-                }
-
-                AutoLootManager.AutoLootConfigEntry? entry = AutoLootManager.Instance.AddAutoLootEntry((ushort)graphic, hue, newNameBox.Text);
-                if (entry == null) return;
-
-                entry.RegexSearch = newRegexBox.Text;
-                if (int.TryParse(newMaxBox.Text, out int maxAmount))
+                    entry.RegexSearch = regex;
                     entry.MaxAmount = maxAmount;
 
-                newNameBox.Text = "";
-                newGraphicBox.Text = "";
-                newHueBox.Text = "";
-                newRegexBox.Text = "";
-                newMaxBox.Text = "";
-                addEntryPanel.Visible = false;
-                BuildEntriesList();
-            }
-        }));
+                    newNameBox.Text = "";
+                    newGraphicBox.Text = "";
+                    newHueBox.Text = "";
+                    newRegexBox.Text = "";
+                    newMaxBox.Text = "";
+                    addEntryPanel.Visible = false;
+                    BuildEntriesList();
+                }
+            );
+        }
+
+        var addConfirmRow = new HorizontalStackPanel { Spacing = 4 };
+        addConfirmRow.Widgets.Add(new MyraButton("Add", AddNewEntry));
         addConfirmRow.Widgets.Add(new MyraButton("Cancel", () =>
         {
             addEntryPanel.Visible = false;
@@ -565,8 +575,14 @@ public static class AutoLootAgentTabContent
             {
                 if (targeted is Entity entity && SerialHelper.IsItem(entity))
                 {
-                    AutoLootManager.Instance.AddAutoLootEntry(entity.Graphic, entity.Hue, entity.Name);
-                    BuildEntriesList();
+                    AgentEntryWarning.ConfirmIfMatchesAllItems(
+                        AutoLootManager.AutoLootConfigEntry.MatchesAllItems(entity.Graphic, entity.Hue, string.Empty),
+                        () =>
+                        {
+                            AutoLootManager.Instance.AddAutoLootEntry(entity.Graphic, entity.Hue, entity.Name);
+                            BuildEntriesList();
+                        }
+                    );
                 }
             });
         }) { Tooltip = "Target an item to add it to the loot list." });

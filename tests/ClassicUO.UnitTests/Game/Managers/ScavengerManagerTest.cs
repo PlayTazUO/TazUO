@@ -247,5 +247,48 @@ namespace ClassicUO.UnitTests.Game.Managers
         }
 
         #endregion
+
+        #region MatchesAllItems Tests
+
+        [Fact]
+        public void MatchesAllItems_AnyGraphicAnyHueNoRegex_ShouldBeTrue()
+        {
+            ScavengerManager.ScavengerEntry.MatchesAllItems(-1, ushort.MaxValue, string.Empty).Should().BeTrue();
+        }
+
+        [Fact]
+        public void MatchesAllItems_NullRegex_ShouldBeTreatedAsNoFilter()
+        {
+            ScavengerManager.ScavengerEntry.MatchesAllItems(-1, ushort.MaxValue, null).Should().BeTrue();
+        }
+
+        [Fact]
+        public void MatchesAllItems_SpecificGraphic_ShouldBeFalse()
+        {
+            ScavengerManager.ScavengerEntry.MatchesAllItems(3821, ushort.MaxValue, string.Empty).Should().BeFalse();
+        }
+
+        [Fact]
+        public void MatchesAllItems_SpecificHue_ShouldBeFalse()
+        {
+            ScavengerManager.ScavengerEntry.MatchesAllItems(-1, 1150, string.Empty).Should().BeFalse();
+        }
+
+        [Fact]
+        public void MatchesAllItems_WithRegex_ShouldBeFalse()
+        {
+            ScavengerManager.ScavengerEntry.MatchesAllItems(-1, ushort.MaxValue, "gold").Should().BeFalse();
+        }
+
+        /// <summary>
+        /// Unlike auto loot, scavenger treats 65535 as a concrete graphic, never as "any".
+        /// </summary>
+        [Fact]
+        public void MatchesAllItems_Graphic65535_ShouldBeFalse()
+        {
+            ScavengerManager.ScavengerEntry.MatchesAllItems(ushort.MaxValue, ushort.MaxValue, string.Empty).Should().BeFalse();
+        }
+
+        #endregion
     }
 }
