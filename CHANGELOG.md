@@ -2,6 +2,9 @@
 All notable changes to TazUO will be recorded here.
 
 ---
+## 12/05/26
+* ***Fix:*** Loading a custom or repacked `.uop` file that contains duplicate index entries no longer crashes with `Argument_AddingDuplicateWithKey` (seen with `artLegacyMUL.uop`) - a repeated hash now uses the later entry instead of throwing
+
 ## 12/04/26
 * ***Feature:*** Auto loot and Scavenger's `Add Manual Entry` now opens in its own dialog instead of expanding a row inside the assistant window, keeping that window uncluttered
 * ***Fix:*** Labeled inputs in quick options windows are now aligned to a common label width, so rows with wider input boxes no longer start further right than the others
