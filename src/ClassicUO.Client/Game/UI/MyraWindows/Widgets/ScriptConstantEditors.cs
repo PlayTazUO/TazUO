@@ -24,6 +24,27 @@ internal readonly record struct ScriptConstantValueCell(Widget Widget, Action Va
 /// </remarks>
 internal static class ScriptConstantEditors
 {
+    private const int GLYPH_SIZE = 20;
+
+    /// <summary>Padlock, from the symbol font - the body font carries no such glyph.</summary>
+    private const string LOCK_GLYPH = "\U0001F512";
+
+    /// <summary>
+    /// Bounds on how much room a value editor asks for. A floor so a short value still gets a usable
+    /// box, and a ceiling so a long one cannot widen the window - the grid column takes its width from
+    /// the widest cell, and the window from the grid, so an unbounded editor made every keystroke
+    /// move the layout. Between the two the editor still stretches into whatever the column gets.
+    /// </summary>
+    private const int EDITOR_MIN_WIDTH = 120;
+
+    private const int EDITOR_MAX_WIDTH = 260;
+
+    /// <summary>
+    /// Breathing room either side of an editor. It stretches to fill its column, so without this it
+    /// sits flush against the cell borders.
+    /// </summary>
+    private const int EDITOR_MARGIN_HORIZONTAL = 3;
+
     /// <summary>Builds the value cell for one constant.</summary>
     /// <param name="entry">Entry being edited.</param>
     /// <param name="analyzer">Analyzer for the script's language, used to validate edits.</param>
@@ -84,41 +105,17 @@ internal static class ScriptConstantEditors
     /// <returns>A glyph with an explanatory tooltip.</returns>
     public static Widget BuildTypeCheckedCell(ScriptConstantSymbol constant)
     {
-        if (constant.IsTypeCheckable)
-        {
-            return MyraLabel.Symbol("✓", GLYPH_SIZE)
-                .With(label => label.HorizontalAlignment = HorizontalAlignment.Stretch)
-                .With(label => label.Tooltip = TazLang.Get(
-                    "script_constants_typechecked_yes",
-                    [KindWord(constant.ValidationKind)]
-                ));
-        }
+        MyraLabel cell = constant.IsTypeCheckable
+            ? MyraLabel.Symbol("✓", GLYPH_SIZE)
+            : MyraLabel.Symbol("✗", GLYPH_SIZE, MyraTheme.Current.DisabledText);
 
-        return MyraLabel.Symbol("✗", GLYPH_SIZE, MyraTheme.Current.DisabledText)
-            .With(label => label.HorizontalAlignment = HorizontalAlignment.Stretch)
-            .With(label => label.Tooltip = TazLang.Get("script_constants_typechecked_no"));
+        cell.HorizontalAlignment = HorizontalAlignment.Stretch;
+        cell.Tooltip = constant.IsTypeCheckable
+            ? TazLang.Get("script_constants_typechecked_yes", [KindWord(constant.ValidationKind)])
+            : TazLang.Get("script_constants_typechecked_no");
+
+        return cell;
     }
-
-    private const int GLYPH_SIZE = 20;
-
-    /// <summary>Padlock, from the symbol font - the body font carries no such glyph.</summary>
-    private const string LOCK_GLYPH = "\U0001F512";
-
-    /// <summary>
-    /// Bounds on how much room a value editor asks for. A floor so a short value still gets a usable
-    /// box, and a ceiling so a long one cannot widen the window - the grid column takes its width from
-    /// the widest cell, and the window from the grid, so an unbounded editor made every keystroke
-    /// move the layout. Between the two the editor still stretches into whatever the column gets.
-    /// </summary>
-    private const int EDITOR_MIN_WIDTH = 120;
-
-    private const int EDITOR_MAX_WIDTH = 260;
-
-    /// <summary>
-    /// Breathing room either side of an editor. It stretches to fill its column, so without this it
-    /// sits flush against the cell borders.
-    /// </summary>
-    private const int EDITOR_MARGIN_HORIZONTAL = 3;
 
     private static Widget BuildEditor(ScriptConstantEdit entry, Action onChanged, Action onValueReplaced)
     {
@@ -134,16 +131,12 @@ internal static class ScriptConstantEditors
     }
 
     /// <summary>
-    /// A value spread over several lines cannot be rewritten by line and column, so it is shown
-    /// rather than hidden - the user can still see what it is set to.
-    /// </summary>
-    /// <summary>
     /// A value that cannot be rewritten by line and column. Shown as a label rather than a disabled
     /// input, because a greyed-out box still reads as something you could type into.
     /// </summary>
     private static MyraLabel BuildReadOnlyEditor(ScriptConstantEdit entry)
     {
-        var label = MyraLabel.Hint(Display(entry).ReplaceLineEndings(" "));
+        var label = MyraLabel.Hint(entry.DisplayValue.ReplaceLineEndings(" "));
         label.Tooltip = ValueTooltip(entry);
         label.HorizontalAlignment = HorizontalAlignment.Stretch;
 
@@ -154,7 +147,7 @@ internal static class ScriptConstantEditors
     {
         MyraInputBox box = Bounded(new MyraInputBox
         {
-            Text = Display(entry),
+            Text = entry.DisplayValue,
             Tooltip = ValueTooltip(entry),
         });
 
@@ -207,7 +200,7 @@ internal static class ScriptConstantEditors
 
         MyraInputBox preview = Bounded(new MyraInputBox
         {
-            Text = Display(entry),
+            Text = entry.DisplayValue,
             Enabled = false,
             Tooltip = ValueTooltip(entry),
         });
@@ -240,9 +233,6 @@ internal static class ScriptConstantEditors
         ScriptValueKind.String => TazLang.Get("script_constants_kind_string"),
         _ => string.Empty,
     };
-
-    /// <summary>What the cell shows, which for a collection is a normalised element list.</summary>
-    private static string Display(ScriptConstantEdit entry) => entry.DisplayValue;
 
     /// <summary>A marker glyph for the slot beside an editor.</summary>
     /// <param name="glyph">Character to draw, from the symbol font.</param>
@@ -293,13 +283,5 @@ internal static class ScriptConstantEditors
         editor.HorizontalAlignment = HorizontalAlignment.Stretch;
 
         return editor;
-    }
-
-    /// <summary>Applies a touch-up to a freshly built widget without needing a local for it.</summary>
-    private static TWidget With<TWidget>(this TWidget widget, Action<TWidget> configure) where TWidget : Widget
-    {
-        configure(widget);
-
-        return widget;
     }
 }

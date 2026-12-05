@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using ClassicUO.Utility.Logging;
 using Microsoft.CodeAnalysis;
@@ -54,8 +55,8 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
     {
         string rendered = constant.Value.Render(editedText);
 
-        // Wrapped in an assignment so trailing junk is a parse error rather than silently ignored,
-        // which is what a bare expression parse would do.
+        // Wrapped in an assignment, so a value that is not an expression at all fails to parse rather
+        // than being silently accepted the way a bare expression parse would.
         SyntaxTree tree = CSharpSyntaxTree.ParseText(
             $"_ = {rendered};",
             new CSharpParseOptions(kind: SourceCodeKind.Script)
@@ -64,21 +65,37 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         if (tree.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
             return ScriptValueProblem.Syntax;
 
+        // Parsing cleanly is not enough: `5; DoThing()` is two perfectly legal statements, and
+        // writing it would graft the second one into the declaration. Demand that the probe came back
+        // as the single assignment it was built to be.
+        if (!IsSoleAssignment(tree.GetRoot(), out ExpressionSyntax? replacement))
+            return ScriptValueProblem.Syntax;
+
         if (constant.ValidationKind is not { } declared)
             return ScriptValueProblem.None;
-
-        ExpressionSyntax? replacement = tree.GetRoot()
-            .DescendantNodes()
-            .OfType<AssignmentExpressionSyntax>()
-            .FirstOrDefault()
-            ?.Right;
-
-        if (replacement is null)
-            return ScriptValueProblem.Syntax;
 
         return IsAssignable(declared, CSharpConstantMeta.KindOf(replacement))
             ? ScriptValueProblem.None
             : ScriptValueProblem.Type;
+    }
+
+    /// <summary>
+    ///     Whether a validation probe parsed as nothing but the assignment it was wrapped in.
+    /// </summary>
+    /// <param name="root">Root of the probe's tree.</param>
+    /// <param name="replacement">The assigned expression, or null when the shape does not match.</param>
+    /// <returns>False when the probe holds anything besides that one assignment.</returns>
+    private static bool IsSoleAssignment(SyntaxNode root, [NotNullWhen(true)] out ExpressionSyntax? replacement)
+    {
+        replacement = null;
+        SyntaxNode[] statements = root.ChildNodes().ToArray();
+
+        if (statements is not [GlobalStatementSyntax { Statement: ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } }])
+            return false;
+
+        replacement = assignment.Right;
+
+        return true;
     }
 
     /// <summary>
@@ -158,15 +175,11 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
             output.Add(new CSharpConstantMeta
             {
                 Name = name,
-                SymbolKind = ScriptSymbolKind.Constant,
                 Scope = scope,
                 Range = declarationRange,
                 NameRange = declarator.Identifier.ToScriptRange(),
                 Initializer = declarator.Initializer.Value,
                 DeclaredType = declaration.Type.ToString(),
-                IsConst = isConst,
-                IsStatic = modifiers.Any(SyntaxKind.StaticKeyword),
-                IsReadOnly = modifiers.Any(SyntaxKind.ReadOnlyKeyword),
                 DocComment = docComment,
                 LeadingComments = leadingComments,
                 TrailingComment = trailingComment

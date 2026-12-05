@@ -626,10 +626,12 @@ public class ScriptConstantAnalysisTests
     }
 
     [Fact]
-    public void Python_ClassBodyGlobal_IsANoOpAndHidesNothing()
+    public void Python_ClassBodyGlobal_SuppressesTheAttributeItWouldOtherwiseDeclare()
     {
-        PyAll("class A:", "    global FOO", "    FOO = 5")
-            .Select(c => c.FullName).Should().Equal("A.FOO");
+        // A class body is its own code block, so `global` applies there exactly as it does in a
+        // function: this binds the module-level FOO and declares no class attribute at all. Checked
+        // against CPython - `A.FOO` raises AttributeError while the module FOO becomes 5.
+        PyAll("class A:", "    global FOO", "    FOO = 5").Should().BeEmpty();
     }
 
     [Fact]
@@ -753,6 +755,11 @@ public class ScriptConstantAnalysisTests
     [InlineData("const string S = \"a\";", "b", ScriptValueProblem.None)]
     [InlineData("const string S = \"a\";", "a\"b", ScriptValueProblem.Syntax)]
     [InlineData("const int M = OTHER * 2;", "anything + 1", ScriptValueProblem.None)]
+    // A value is one expression. These all parse without a single diagnostic, and writing them back
+    // would graft live statements into the declaration.
+    [InlineData("const int MAX = 10;", "5; System.Console.Write(1)", ScriptValueProblem.Syntax)]
+    [InlineData("const int MAX = 10;", "5;", ScriptValueProblem.Syntax)]
+    [InlineData("const int M = OTHER * 2;", "1; Evil()", ScriptValueProblem.Syntax)]
     public void CSharp_Validation_DefersToTheParser(string line, string edited, ScriptValueProblem expected)
     {
         var analyzer = new CSharpScriptAnalyzer([line]);
@@ -776,6 +783,9 @@ public class ScriptConstantAnalysisTests
     [InlineData("NAME = \"a\"", "b", ScriptValueProblem.None)]
     [InlineData("NAME = \"a\"", "a\"b", ScriptValueProblem.Syntax)]
     [InlineData("MAX = OTHER * 2", "anything + 1", ScriptValueProblem.None)]
+    // Python allows `;`-separated statements on one line, so these parse clean too.
+    [InlineData("MAX = 10", "5; print(1)", ScriptValueProblem.Syntax)]
+    [InlineData("MAX = OTHER * 2", "1; evil()", ScriptValueProblem.Syntax)]
     public void Python_Validation_DefersToTheParser(string line, string edited, ScriptValueProblem expected)
     {
         var analyzer = new PythonScriptAnalyzer([line]);

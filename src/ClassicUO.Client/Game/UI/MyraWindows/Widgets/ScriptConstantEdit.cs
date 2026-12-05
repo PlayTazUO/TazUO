@@ -27,13 +27,27 @@ internal sealed class ScriptConstantEdit
     public ScriptConstantSymbol Constant { get; }
 
     /// <summary>The value as edited, in source form, without the declaration's string delimiters.</summary>
-    public string EditValue { get; set; }
+    public string EditValue
+    {
+        get;
+        set
+        {
+            field = value;
+            IsDirty = value != Constant.Value.Text;
+        }
+    }
 
     /// <summary>What is wrong with <see cref="EditValue" />, as of the last validation pass.</summary>
     public ScriptValueProblem Problem { get; set; }
 
-    /// <summary>Whether the value differs from what was parsed.</summary>
-    public bool IsDirty => EditValue != Constant.Value.Text;
+    /// <summary>
+    ///     Whether the value differs from what was parsed.
+    /// </summary>
+    /// <remarks>
+    ///     Settled once per edit rather than per read: the window asks every entry on each keystroke,
+    ///     and a comparison per entry per keystroke is a string compare the edited entry already did.
+    /// </remarks>
+    public bool IsDirty { get; private set; }
 
     /// <param name="constant">Constant this entry edits.</param>
     public ScriptConstantEdit(ScriptConstantSymbol constant)

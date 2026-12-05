@@ -73,16 +73,16 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         if (tree is null || errors.Count > 0)
             return ScriptValueProblem.Syntax;
 
+        // Parsing cleanly is not enough: `5; print(1)` is two perfectly legal statements on one line,
+        // and writing it would graft the second one into the declaration. Demand that the probe came
+        // back as the single assignment it was built to be.
+        if (SoleAssignedValue(tree) is not { } replacement)
+            return ScriptValueProblem.Syntax;
+
         if (constant.ValidationKind is not { } declared)
             return ScriptValueProblem.None;
 
-        var replacement = new AssignedValueFinder();
-        tree.Walk(replacement);
-
-        if (replacement.Value is null)
-            return ScriptValueProblem.Syntax;
-
-        return IsAssignable(declared, PythonConstantMeta.KindOf(replacement.Value))
+        return IsAssignable(declared, PythonConstantMeta.KindOf(replacement))
             ? ScriptValueProblem.None
             : ScriptValueProblem.Type;
     }
@@ -228,15 +228,17 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             return false;
         }
 
-        /// <summary>Records that the current function does not own the given names.</summary>
+        /// <summary>Records that the current scope does not own the given names.</summary>
         /// <param name="names">Names the declaration covers; one statement may list several.</param>
         /// <remarks>
-        ///     Ignored outside a function, where both statements are a no-op Python accepts silently -
-        ///     recording a module-level <c>global FOO</c> would suppress the very <c>FOO = 5</c> beneath it.
+        ///     Applies in a class body as much as in a function: <c>global FOO</c> there makes
+        ///     <c>FOO = 5</c> write the module global rather than declare a class attribute. Only module
+        ///     scope is exempt, where both statements are a no-op Python accepts silently - recording a
+        ///     module-level <c>global FOO</c> would suppress the very <c>FOO = 5</c> beneath it.
         /// </remarks>
         private void NoteNamesOwnedByOuterScope(IList<string> names)
         {
-            if (CurrentScope() != ScriptConstantScopes.Callable)
+            if (_scope.Count == 0)
                 return;
 
             string scope = PathOf(_scope.Reverse().ToArray());
@@ -274,7 +276,6 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             _candidates.Add(new PythonConstantMeta
             {
                 Name = target.Name,
-                SymbolKind = ScriptSymbolKind.Constant,
                 Scope = _scope.Reverse().ToArray(),
                 Range = statement.ToScriptRange(),
                 NameRange = target.ToScriptRange(),
@@ -322,16 +323,25 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         }
     }
 
-    /// <summary>Picks the assigned expression out of a one-statement probe module.</summary>
-    private sealed class AssignedValueFinder : PythonWalker
+    /// <summary>
+    ///     The assigned expression of a validation probe, if the probe is nothing but that one
+    ///     assignment.
+    /// </summary>
+    /// <param name="tree">The parsed probe module.</param>
+    /// <returns>The assigned expression, or null when the module holds anything else.</returns>
+    private static Expression? SoleAssignedValue(PythonAst tree)
     {
-        public Expression? Value { get; private set; }
+        Statement body = tree.Body;
 
-        public override bool Walk(AssignmentStatement node)
+        // A module body is a suite; anything past the first statement came from the edited value.
+        if (body is SuiteStatement suite)
         {
-            Value ??= node.Right;
+            if (suite.Statements.Count != 1)
+                return null;
 
-            return false;
+            body = suite.Statements[0];
         }
+
+        return body is AssignmentStatement { Left.Count: 1 } assignment ? assignment.Right : null;
     }
 }

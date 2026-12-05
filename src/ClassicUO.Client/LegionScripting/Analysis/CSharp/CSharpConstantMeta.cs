@@ -23,15 +23,6 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
     /// <summary>Declared type as written. <c>var</c> stays <c>var</c>; nothing is inferred.</summary>
     public required string DeclaredType { get; init; }
 
-    /// <summary>Whether the <c>const</c> keyword is present, which is the language declaring it immutable.</summary>
-    public required bool IsConst { get; init; }
-
-    /// <summary>Whether the declaration is <c>static</c>.</summary>
-    public required bool IsStatic { get; init; }
-
-    /// <summary>Whether the declaration is <c>readonly</c>.</summary>
-    public required bool IsReadOnly { get; init; }
-
     /// <summary>The <c>///</c> documentation comment, XML flattened, or null.</summary>
     public string? DocComment { get; init; }
 

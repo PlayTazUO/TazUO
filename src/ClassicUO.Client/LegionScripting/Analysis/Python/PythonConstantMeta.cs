@@ -139,15 +139,16 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
 
     /// <summary>
     ///     The region between a collection's brackets. Null when there is nothing to write into: a bare
-    ///     tuple (<c>PAIR = 1, 2</c>) has no brackets at all, and a collection spread over several lines
-    ///     cannot be rewritten by line and column anyway.
+    ///     tuple (<c>PAIR = 1, 2</c>) has no brackets at all.
     /// </summary>
+    /// <remarks>
+    ///     A multi-line collection still gets a range, matching the C# path and what
+    ///     <see cref="ScriptConstantSymbol.ElementsRange" /> documents. Writing through it is refused
+    ///     separately, by <see cref="ScriptConstantSymbol.IsEditableInPlace" />.
+    /// </remarks>
     private ScriptRange? ElementsRangeOf(Expression collection)
     {
         if (collection is not (ListExpression or TupleExpression or SetExpression))
-            return null;
-
-        if (collection.Start.Line != collection.End.Line)
             return null;
 
         int start = collection.StartIndex;
@@ -159,12 +160,10 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         if (!IsBracketPair(Source[start], Source[end - 1]))
             return null;
 
-        // IronPython columns are 1-based; step inside the brackets on both ends.
-        int line = collection.Start.Line - 1;
-
+        // IronPython lines and columns are 1-based; step inside the brackets on both ends.
         return new ScriptRange(
-            new ScriptPosition(line, collection.Start.Column),
-            new ScriptPosition(line, collection.End.Column - 2)
+            new ScriptPosition(collection.Start.Line - 1, collection.Start.Column),
+            new ScriptPosition(collection.End.Line - 1, collection.End.Column - 2)
         );
     }
 

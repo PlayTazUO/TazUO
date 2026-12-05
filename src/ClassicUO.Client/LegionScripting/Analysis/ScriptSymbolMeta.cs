@@ -15,9 +15,6 @@ public abstract class ScriptSymbolMeta
     /// <summary>Declared identifier, without any enclosing scope.</summary>
     public required string Name { get; init; }
 
-    /// <summary>What this symbol represents.</summary>
-    public required ScriptSymbolKind SymbolKind { get; init; }
-
     /// <summary>Enclosing construct chain, outermost first. Empty for a top-level declaration.</summary>
     public required ScriptScope[] Scope { get; init; }
 
