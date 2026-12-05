@@ -8,28 +8,27 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace ClassicUO.LegionScripting.Analysis.CSharp;
 
 /// <summary>
-///     A C# constant declaration as the Roslyn syntax tree describes it, before reduction. Holds the
-///     initializer node itself, so a consumer that needs more than the reduced symbol can keep working
-///     against the tree.
+///     A C# constant declaration as Roslyn describes it, before reduction. Holds the initializer node
+///     itself, so a consumer needing more than the reduced symbol can keep working against the tree.
 /// </summary>
 internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptConstantSymbol>
 {
-    /// <summary>The initializer expression - the part a user edits.</summary>
+    /// <summary>The initializer expression - the part a user edits</summary>
     public required ExpressionSyntax Initializer { get; init; }
 
-    /// <summary>Region the identifier occupies.</summary>
+    /// <summary>Region the identifier occupies</summary>
     public required ScriptRange NameRange { get; init; }
 
-    /// <summary>Declared type as written. <c>var</c> stays <c>var</c>; nothing is inferred.</summary>
+    /// <summary>Declared type as written; <c>var</c> stays <c>var</c> and nothing is inferred</summary>
     public required string DeclaredType { get; init; }
 
-    /// <summary>The <c>///</c> documentation comment, XML flattened, or null.</summary>
+    /// <summary>The <c>///</c> documentation comment, XML flattened, or null</summary>
     public string? DocComment { get; init; }
 
-    /// <summary>The contiguous comment block directly above the declaration, in reading order.</summary>
+    /// <summary>The contiguous comment block directly above the declaration, in reading order</summary>
     public string[] LeadingComments { get; init; } = [];
 
-    /// <summary>The comment on the same line after the declaration, or null.</summary>
+    /// <summary>The comment on the same line after the declaration, or null</summary>
     public string? TrailingComment { get; init; }
 
     /// <inheritdoc />
@@ -63,11 +62,12 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         };
     }
 
-    /// <summary>The shape of an initializer, as far as the syntax alone settles it.</summary>
+    /// <summary>The shape of an initializer, as far as the syntax alone settles it</summary>
+    /// <param name="expression">Initializer to classify</param>
+    /// <returns>The kind, or <see cref="ScriptValueKind.Unknown" /> for anything not a literal</returns>
     /// <remarks>
-    ///     Anything that is not a literal reduces to <see cref="ScriptValueKind.Unknown" />, even when the
-    ///     declared type says otherwise: <c>const bool B = flagA &amp;&amp; flagB;</c> must not be offered
-    ///     as a two-state toggle that would destroy the expression.
+    ///     Non-literals stay Unknown even when the declared type says otherwise, so
+    ///     <c>const bool B = flagA &amp;&amp; flagB;</c> is never offered as a toggle that would destroy it.
     /// </remarks>
     internal static ScriptValueKind KindOf(ExpressionSyntax expression)
     {
@@ -89,8 +89,7 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
             case CollectionExpressionSyntax or ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax:
                 return ScriptValueKind.Collection;
 
-            // A negated literal is still a literal; without this every negative number reads as an
-            // expression and loses its validation.
+            // A negated literal is still a literal; without this every negative number loses validation.
             case PrefixUnaryExpressionSyntax unary when unary.IsKind(SyntaxKind.UnaryMinusExpression)
                                                         || unary.IsKind(SyntaxKind.UnaryPlusExpression):
                 ScriptValueKind operand = KindOf(unary.Operand);
@@ -102,10 +101,14 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         }
     }
 
-    /// <summary>
-    ///     The primitive an edited value must parse as. The declared type wins when it names one, because
-    ///     <c>const double RATE = 10;</c> has an integer literal but has to keep accepting <c>1.5</c>.
-    /// </summary>
+    /// <summary>The primitive an edited value must parse as</summary>
+    /// <param name="kind">Kind the initializer was written as</param>
+    /// <param name="declaredType">Declared type as written</param>
+    /// <returns>The kind to enforce, or null when nothing can be</returns>
+    /// <remarks>
+    ///     The declared type wins when it names one, because <c>const double RATE = 10;</c> has an
+    ///     integer literal but must keep accepting <c>1.5</c>.
+    /// </remarks>
     private static ScriptValueKind? ResolveValidationKind(ScriptValueKind kind, string declaredType)
     {
         if (kind is ScriptValueKind.Unknown or ScriptValueKind.Collection)
@@ -114,10 +117,10 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         return PrimitiveOf(declaredType) ?? kind;
     }
 
-    /// <summary>
-    ///     Maps a C# type name onto a primitive. Enumerated rather than derived because the set is closed
-    ///     by the language; resolving anything beyond it would need a semantic model.
-    /// </summary>
+    /// <summary>Maps a C# type name onto a primitive</summary>
+    /// <param name="declaredType">Type name as written</param>
+    /// <returns>The primitive, or null when the name is not one</returns>
+    /// <remarks>Enumerated because the set is closed by the language; anything else needs a semantic model</remarks>
     private static ScriptValueKind? PrimitiveOf(string declaredType) => declaredType switch
     {
         "int" or "Int32" or "long" or "Int64" or "short" or "Int16" or "byte" or "Byte" or "sbyte" or "SByte"
@@ -128,7 +131,9 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         _ => null
     };
 
-    /// <summary>Element spans of a collection initializer, dropping any the line array rejects.</summary>
+    /// <summary>Element spans of a collection initializer, dropping any the line array rejects</summary>
+    /// <param name="context">What the reduction validates its spans against</param>
+    /// <returns>The element spans, in source order</returns>
     private ScriptValue[] ReduceElements(in ScriptReductionContext context)
     {
         var elements = new List<ScriptValue>();
@@ -149,10 +154,9 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         return elements.ToArray();
     }
 
-    /// <summary>
-    ///     The region between a collection's brackets or braces. Null for a form that has no initializer
-    ///     to write into - <c>new int[3]</c> declares a length and nothing else.
-    /// </summary>
+    /// <summary>The region between a collection's brackets or braces</summary>
+    /// <param name="collection">Collection initializer to measure</param>
+    /// <returns>The inner region, or null for a form with no initializer - <c>new int[3]</c> declares a length only</returns>
     private static ScriptRange? ElementsRangeOf(ExpressionSyntax collection) => collection switch
     {
         CollectionExpressionSyntax expression =>
@@ -164,7 +168,9 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         _ => null
     };
 
-    /// <summary>The element expressions of any collection form C# offers.</summary>
+    /// <summary>The element expressions of any collection form C# offers</summary>
+    /// <param name="collection">Collection initializer to read</param>
+    /// <returns>Its elements, or empty when it has none</returns>
     private static IEnumerable<ExpressionSyntax> ElementExpressions(ExpressionSyntax collection) => collection switch
     {
         CollectionExpressionSyntax collectionExpression => collectionExpression.Elements
@@ -175,6 +181,8 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         _ => []
     };
 
+    /// <summary>The declaration's comments in reading order: documentation, block above, then trailing</summary>
+    /// <returns>The comments, or empty when there are none</returns>
     private string[] BuildComments()
     {
         var comments = new List<string>();

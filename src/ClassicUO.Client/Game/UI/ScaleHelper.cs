@@ -61,23 +61,16 @@ namespace ClassicUO.Game.UI
 
         // --- Viewport-relative window sizing ------------------------------------------------------
 
-        /// <summary>
-        /// A share of the logical viewport, bounded and then capped by the viewport itself.
-        /// </summary>
-        /// <param name="widthFraction">Share of the viewport width, 0-1.</param>
-        /// <param name="heightFraction">Share of the viewport height, 0-1.</param>
-        /// <param name="floor">Smallest size worth opening at, or null for none.</param>
-        /// <param name="ceiling">
-        /// Largest size worth opening at, or null for none. Separate from a window's resize limit, for
-        /// the common case where a window may be dragged larger than it should ever open.
-        /// </param>
-        /// <returns>The size, in logical UI space.</returns>
+        /// <summary>A share of the logical viewport, bounded by <paramref name="floor"/>/<paramref name="ceiling"/></summary>
+        /// <param name="widthFraction">Share of the viewport width, 0-1</param>
+        /// <param name="heightFraction">Share of the viewport height, 0-1</param>
+        /// <param name="floor">Smallest size worth opening at, or null for none</param>
+        /// <param name="ceiling">Largest size worth opening at, or null for none</param>
+        /// <returns>The size, in logical UI space</returns>
         /// <remarks>
-        /// Precedence, widest to narrowest: the viewport beats everything, then
-        /// <paramref name="floor"/>, then <paramref name="ceiling"/>. So a window never opens larger
-        /// than the screen - one that does cannot be dragged back, while one that opens with a
-        /// scroller can - and a <paramref name="ceiling"/> below <paramref name="floor"/> is ignored
-        /// rather than throwing.
+        /// Later bounds win: <paramref name="ceiling"/>, then <paramref name="floor"/>, then the
+        /// viewport. A contradictory pair is resolved rather than thrown, and the result never exceeds
+        /// the screen - a window larger than the screen cannot be dragged back.
         /// </remarks>
         public static Point ViewportFraction(
             float widthFraction,
@@ -110,28 +103,19 @@ namespace ClassicUO.Game.UI
             );
         }
 
-        /// <summary>
-        /// Opens a resizable window at a share of the viewport, so one window is neither a sliver on a
-        /// 4K display nor wider than a small one.
-        /// </summary>
-        /// <param name="window">Window to size. Its <c>Width</c>/<c>Height</c> are assigned.</param>
-        /// <param name="widthFraction">Share of the viewport width, 0-1.</param>
-        /// <param name="heightFraction">Share of the viewport height, 0-1.</param>
-        /// <param name="floor">Smallest size worth opening at, or null for none.</param>
-        /// <param name="ceiling">
-        /// Largest size worth opening at, or null to let the window's resize limit be the only cap.
-        /// Pass this to open smaller than the window may be dragged - a list that can be pulled out to
-        /// fill a 4K display still wants a sane first impression.
-        /// </param>
+        /// <summary>Sizes a resizable window to a share of the viewport</summary>
+        /// <param name="window">Window to size; its <c>Width</c>/<c>Height</c> are assigned</param>
+        /// <param name="widthFraction">Share of the viewport width, 0-1</param>
+        /// <param name="heightFraction">Share of the viewport height, 0-1</param>
+        /// <param name="floor">Smallest size worth opening at, or null for none</param>
+        /// <param name="ceiling">Largest size worth opening at, or null to stop at the window's resize limit</param>
         /// <remarks>
-        /// The window's own <c>Props.Resize</c> limits are read rather than passed in again, so a
-        /// caller cannot hand out an opening size its own resize clamp would refuse. Set those limits
-        /// before calling.
+        /// Reads the window's own <c>Props.Resize</c> limits, so set those first. They are hard limits -
+        /// the layout enforces them too - so a resize minimum wider than the viewport beats the viewport
+        /// cap that <see cref="ViewportFraction"/> applied.
         /// <para>
-        /// Assigns <c>Width</c>/<c>Height</c> because those are what a resize drag writes to, which
-        /// means a later drag continues from this size instead of fighting it. Call before wiring
-        /// <c>Props.InitialSizeStore</c>: that assignment re-reads the store and a remembered size
-        /// should win over this default.
+        /// Assigns <c>Width</c>/<c>Height</c>, which is what a resize drag writes to. Call before wiring
+        /// <c>Props.InitialSizeStore</c>, or a remembered size loses to this default.
         /// </para>
         /// </remarks>
         public static void SizeToViewportFraction(

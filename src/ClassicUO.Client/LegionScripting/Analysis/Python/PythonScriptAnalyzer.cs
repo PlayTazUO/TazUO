@@ -13,16 +13,11 @@ using Microsoft.Scripting.Runtime;
 
 namespace ClassicUO.LegionScripting.Analysis.Python;
 
-/// <summary>
-///     Analyzes a Python script through the IronPython AST, with a second tokenizer pass for comments.
-/// </summary>
+/// <summary>Analyzes a Python script through the IronPython AST, with a second tokenizer pass for comments</summary>
 /// <remarks>
-///     Syntax only - no module is imported and no code runs, so this is safe on a script that was never
-///     started. Parse errors are swallowed: a script being edited is broken most of the time, and the
-///     parser still yields a usable tree for the parts it understood.
-///     <para>
-///         Python has no <c>const</c>, so the UPPER_SNAKE naming convention is the only available signal.
-///     </para>
+///     Syntax only - no module is imported and no code runs. Parse errors are swallowed: a script being
+///     edited is broken most of the time, and the parser still yields a usable tree for what it understood.
+///     <para>Python has no <c>const</c>, so UPPER_SNAKE naming is the only available signal.</para>
 /// </remarks>
 public sealed class PythonScriptAnalyzer : ScriptAnalyzer
 {
@@ -57,7 +52,7 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         }
         catch (Exception ex)
         {
-            Log.Error($"Failed to analyse Python constants: {ex}");
+            Log.Error($"Failed to analyze Python constants: {ex}");
 
             return [];
         }
@@ -73,9 +68,8 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         if (tree is null || errors.Count > 0)
             return ScriptValueProblem.Syntax;
 
-        // Parsing cleanly is not enough: `5; print(1)` is two perfectly legal statements on one line,
-        // and writing it would graft the second one into the declaration. Demand that the probe came
-        // back as the single assignment it was built to be.
+        // Parsing cleanly is not enough: `5; print(1)` is two legal statements on one line, and writing
+        // it would graft the second into the declaration.
         if (SoleAssignedValue(tree) is not { } replacement)
             return ScriptValueProblem.Syntax;
 
@@ -87,12 +81,9 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             : ScriptValueProblem.Type;
     }
 
-    /// <summary>
-    ///     Every constant assignment in the requested scopes, in source order, with its full syntactic
-    ///     detail intact.
-    /// </summary>
-    /// <param name="scopes">Which declaration scopes to descend into.</param>
-    /// <returns>The assignments found; empty if the module could not be parsed.</returns>
+    /// <summary>Every constant assignment in the requested scopes, with its syntactic detail intact</summary>
+    /// <param name="scopes">Which declaration scopes to descend into</param>
+    /// <returns>The assignments found in source order; empty if the module could not be parsed</returns>
     internal PythonConstantMeta[] GetConstantMeta(ScriptConstantScopes scopes)
     {
         PythonAst? ast = Ast;
@@ -106,10 +97,10 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         return collector.Collected();
     }
 
-    /// <summary>Parses source into a module AST.</summary>
-    /// <param name="source">Full module source.</param>
-    /// <param name="errors">Where parse errors go. Discarded for whole-script analysis, counted when validating.</param>
-    /// <returns>The AST, or null if the parser could not produce one.</returns>
+    /// <summary>Parses source into a module AST</summary>
+    /// <param name="source">Full module source</param>
+    /// <param name="errors">Where parse errors go: discarded for whole-script analysis, counted when validating</param>
+    /// <returns>The AST, or null if the parser could not produce one</returns>
     private static PythonAst? ParseModule(string source, ErrorSink errors)
     {
         ScriptEngine engine = _parseEngine.Value;
@@ -121,14 +112,11 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         return parser.ParseFile(false);
     }
 
-    /// <summary>
-    ///     Walks a module collecting constant assignments, tracking the enclosing class and function
-    ///     chain as it goes.
-    /// </summary>
+    /// <summary>Walks a module collecting constant assignments, tracking the enclosing scope chain</summary>
     /// <remarks>
     ///     Everything is collected first and judged afterwards, which is what makes
-    ///     <c>global</c>/<c>nonlocal</c> fall out for free: those statements may sit after the assignment
-    ///     they govern, or inside a conditional, so no decision taken mid-walk could account for them.
+    ///     <c>global</c>/<c>nonlocal</c> fall out for free: those may sit after the assignment they
+    ///     govern, or inside a conditional, so no mid-walk decision could account for them.
     /// </remarks>
     private sealed class ConstantCollector : PythonWalker
     {
@@ -137,8 +125,8 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         private readonly Dictionary<Statement, string> _docstrings = [];
 
         /// <summary>
-        ///     Names a function declared belong to an outer scope, keyed by the scope that said so.
-        ///     Assignments to these are writes to someone else's variable, not declarations.
+        ///     Names a scope declared as belonging to an outer scope, keyed by the scope that said so.
+        ///     Assignments to these write someone else's variable rather than declaring one.
         /// </summary>
         private readonly HashSet<(string Scope, string Name)> _namesOwnedByOuterScope = [];
 
@@ -154,10 +142,10 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             _scopes = scopes;
         }
 
-        /// <summary>
-        ///     Pairs each statement with the string literal that follows it, which is how Python attaches
-        ///     documentation to an attribute. Siblings are only visible here, not from the assignment.
-        /// </summary>
+        /// <summary>Pairs each statement with the string literal after it, Python's attribute docstring</summary>
+        /// <param name="node">Suite being walked</param>
+        /// <returns>True, to keep walking into it</returns>
+        /// <remarks>Done here because the sibling is not reachable from the assignment itself</remarks>
         public override bool Walk(SuiteStatement node)
         {
             IList<Statement> statements = node.Statements;
@@ -174,17 +162,16 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             return true;
         }
 
-        /// <summary>
-        ///     The constants found, with the assignments that only write to an outer scope's variable
-        ///     removed. Call once the walk has finished.
-        /// </summary>
-        /// <returns>The surviving declarations, in source order.</returns>
+        /// <summary>The constants found, less any assignment that only writes an outer scope's variable</summary>
+        /// <returns>The surviving declarations, in source order</returns>
+        /// <remarks>Call once the walk has finished</remarks>
         public PythonConstantMeta[] Collected() => _candidates
             .Where(candidate => !_namesOwnedByOuterScope.Contains((PathOf(candidate.Scope), candidate.Name)))
             .ToArray();
 
-        /// <summary>Enters a class scope so its constants carry it as their path.</summary>
-        /// <returns>False when neither class members nor anything nested inside them was asked for.</returns>
+        /// <summary>Enters a class scope so its constants carry it as their path</summary>
+        /// <param name="node">Class being entered</param>
+        /// <returns>False when neither class members nor anything nested inside them was asked for</returns>
         public override bool Walk(ClassDefinition node)
         {
             _scope.Push(new ScriptScope(node.Name, ScriptScopeKind.Type));
@@ -196,7 +183,9 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         /// <inheritdoc />
         public override void PostWalk(ClassDefinition node) => _scope.Pop();
 
-        /// <summary>Enters a function scope. Its assignments are locals, so descending is opt-in.</summary>
+        /// <summary>Enters a function scope; its assignments are locals, so descending is opt-in</summary>
+        /// <param name="node">Function being entered</param>
+        /// <returns>True only when callable scope was asked for</returns>
         public override bool Walk(FunctionDefinition node)
         {
             bool isMethod = _scope.Count > 0 && _scope.Peek().Kind == ScriptScopeKind.Type;
@@ -208,33 +197,32 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         /// <inheritdoc />
         public override void PostWalk(FunctionDefinition node) => _scope.Pop();
 
-        /// <summary>
-        ///     Notes a <c>global</c> declaration, which hands the named variables to module scope.
-        /// </summary>
+        /// <summary>Notes a <c>global</c> declaration, which hands the named variables to module scope</summary>
+        /// <param name="node">Statement being read</param>
+        /// <returns>False - it has no children worth walking</returns>
         public override bool Walk(GlobalStatement node)
         {
             NoteNamesOwnedByOuterScope(node.Names);
             return false;
         }
 
-        /// <summary>
-        ///     Notes a <c>nonlocal</c> declaration, which hands the named variables to an enclosing
-        ///     function. Such a variable is written from an inner scope by design, so it is never a
-        ///     constant wherever it is bound.
-        /// </summary>
+        /// <summary>Notes a <c>nonlocal</c> declaration, which hands the named variables to an enclosing function</summary>
+        /// <param name="node">Statement being read</param>
+        /// <returns>False - it has no children worth walking</returns>
+        /// <remarks>Such a variable is written from an inner scope by design, so it is never a constant</remarks>
         public override bool Walk(NonlocalStatement node)
         {
             NoteNamesOwnedByOuterScope(node.Names);
             return false;
         }
 
-        /// <summary>Records that the current scope does not own the given names.</summary>
-        /// <param name="names">Names the declaration covers; one statement may list several.</param>
+        /// <summary>Records that the current scope does not own the given names</summary>
+        /// <param name="names">Names the declaration covers; one statement may list several</param>
         /// <remarks>
-        ///     Applies in a class body as much as in a function: <c>global FOO</c> there makes
-        ///     <c>FOO = 5</c> write the module global rather than declare a class attribute. Only module
-        ///     scope is exempt, where both statements are a no-op Python accepts silently - recording a
-        ///     module-level <c>global FOO</c> would suppress the very <c>FOO = 5</c> beneath it.
+        ///     Applies in a class body as much as in a function - <c>global FOO</c> there makes
+        ///     <c>FOO = 5</c> write the module global rather than declare a class attribute. Module scope
+        ///     is exempt, where the statement is a silent no-op and recording it would suppress the very
+        ///     <c>FOO = 5</c> beneath it.
         /// </remarks>
         private void NoteNamesOwnedByOuterScope(IList<string> names)
         {
@@ -247,7 +235,9 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
                 _namesOwnedByOuterScope.Add((scope, name));
         }
 
-        /// <summary>Takes <c>NAME = value</c>. Chained and tuple targets are not single constants.</summary>
+        /// <summary>Takes <c>NAME = value</c>; chained and tuple targets are not single constants</summary>
+        /// <param name="node">Assignment being read</param>
+        /// <returns>False - the value is recorded whole, so its children do not need walking</returns>
         public override bool Walk(AssignmentStatement node)
         {
             if (node.Left.Count == 1 && node.Left[0] is NameExpression target)
@@ -256,7 +246,9 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             return false;
         }
 
-        /// <summary>Takes the annotated form, <c>NAME: int = value</c>.</summary>
+        /// <summary>Takes the annotated form, <c>NAME: int = value</c></summary>
+        /// <param name="node">Assignment being read</param>
+        /// <returns>False - the value is recorded whole, so its children do not need walking</returns>
         public override bool Walk(AnnotatedAssignStatement node)
         {
             if (node is { Target: NameExpression target, Value: not null })
@@ -265,7 +257,11 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             return false;
         }
 
-        /// <summary>Records an assignment whose name reads as a constant and whose scope was requested.</summary>
+        /// <summary>Records an assignment whose name reads as a constant and whose scope was requested</summary>
+        /// <param name="statement">The whole statement, which owns the range and the docstring</param>
+        /// <param name="target">The assigned name</param>
+        /// <param name="value">The assigned expression</param>
+        /// <param name="annotation">Its annotation, or null for a plain assignment</param>
         private void TryAdd(Statement statement, NameExpression target, Expression value, Expression? annotation)
         {
             if (!ScriptNamingConvention.IsConstantName(target.Name) || (_scopes & CurrentScope()) == 0)
@@ -288,12 +284,13 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             });
         }
 
-        /// <summary>The dotted scope path used to key a name against the scope that declared it.</summary>
-        /// <param name="scope">Scope chain, outermost first.</param>
-        /// <returns>The dotted path; empty for module scope.</returns>
+        /// <summary>The dotted scope path used to key a name against the scope that declared it</summary>
+        /// <param name="scope">Scope chain, outermost first</param>
+        /// <returns>The dotted path; empty for module scope</returns>
         private static string PathOf(ScriptScope[] scope) => string.Join('.', scope.Select(segment => segment.Name));
 
-        /// <summary>Which single scope the walker is currently inside.</summary>
+        /// <summary>Which single scope the walker is currently inside</summary>
+        /// <returns>The scope flag matching the innermost entry</returns>
         private ScriptConstantScopes CurrentScope() => _scope.Count == 0
             ? ScriptConstantScopes.TopLevel
             : _scope.Peek().Kind switch
@@ -302,6 +299,9 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
                 _ => ScriptConstantScopes.Type
             };
 
+        /// <summary>An expression's verbatim source text</summary>
+        /// <param name="expression">Expression to read</param>
+        /// <returns>Its source, or null when its indices do not fit the module</returns>
         private string? SourceOf(Expression expression)
         {
             if (expression.StartIndex < 0 || expression.EndIndex > _source.Length || expression.EndIndex <= expression.StartIndex)
@@ -311,11 +311,12 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         }
     }
 
-    /// <summary>Counts parse errors instead of discarding them, so a validation can tell them apart.</summary>
+    /// <summary>Counts parse errors instead of discarding them, so a validation can tell them apart</summary>
     private sealed class CountingErrorSink : ErrorSink
     {
         public int Count { get; private set; }
 
+        /// <inheritdoc />
         public override void Add(SourceUnit source, string message, SourceSpan span, int errorCode, Severity severity)
         {
             if (severity is Severity.Error or Severity.FatalError)
@@ -323,12 +324,9 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         }
     }
 
-    /// <summary>
-    ///     The assigned expression of a validation probe, if the probe is nothing but that one
-    ///     assignment.
-    /// </summary>
-    /// <param name="tree">The parsed probe module.</param>
-    /// <returns>The assigned expression, or null when the module holds anything else.</returns>
+    /// <summary>The assigned expression of a validation probe, if that is all the probe holds</summary>
+    /// <param name="tree">The parsed probe module</param>
+    /// <returns>The assigned expression, or null when the module holds anything else</returns>
     private static Expression? SoleAssignedValue(PythonAst tree)
     {
         Statement body = tree.Body;

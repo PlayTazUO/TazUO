@@ -9,48 +9,41 @@ using Myra.Graphics2D.UI;
 
 namespace ClassicUO.Game.UI.MyraWindows.Widgets;
 
-/// <summary>A value cell, paired with the check that keeps its problem glyph current.</summary>
-/// <param name="Widget">The cell to put in the grid.</param>
-/// <param name="Validate">Re-runs validation and updates the cell's own glyph. Cheap when nothing changed.</param>
+/// <summary>A value cell, paired with the check that keeps its problem glyph current</summary>
+/// <param name="Widget">The cell to put in the grid</param>
+/// <param name="Validate">Re-runs validation and updates the glyph; cheap when nothing changed</param>
 internal readonly record struct ScriptConstantValueCell(Widget Widget, Action Validate);
 
-/// <summary>
-/// Builds the editor a constant's value gets, chosen by the shape of what is actually written there.
-/// </summary>
+/// <summary>Builds the editor a constant's value gets, chosen by what is actually written there</summary>
 /// <remarks>
-/// Editors are picked from <see cref="ScriptConstantSymbol.Kind" /> and never from the declared type,
-/// so an expression keeps its text box: offering <c>const bool B = flagA &amp;&amp; flagB;</c> as a
-/// two-state toggle would destroy it on the first click.
+/// Editors come from <see cref="ScriptConstantSymbol.Kind" />, never the declared type, so an
+/// expression keeps its text box - offering <c>const bool B = flagA &amp;&amp; flagB;</c> as a toggle
+/// would destroy it on the first click.
 /// </remarks>
 internal static class ScriptConstantEditors
 {
     private const int GLYPH_SIZE = 20;
 
-    /// <summary>Padlock, from the symbol font - the body font carries no such glyph.</summary>
+    /// <summary>Padlock, from the symbol font - the body font carries no such glyph</summary>
     private const string LOCK_GLYPH = "\U0001F512";
 
     /// <summary>
-    /// Bounds on how much room a value editor asks for. A floor so a short value still gets a usable
-    /// box, and a ceiling so a long one cannot widen the window - the grid column takes its width from
-    /// the widest cell, and the window from the grid, so an unbounded editor made every keystroke
-    /// move the layout. Between the two the editor still stretches into whatever the column gets.
+    /// Bounds on how much room a value editor asks for. Unbounded, the column takes its width from the
+    /// widest cell and the window from the column, so every keystroke moved the layout.
     /// </summary>
     private const int EDITOR_MIN_WIDTH = 120;
 
     private const int EDITOR_MAX_WIDTH = 260;
 
-    /// <summary>
-    /// Breathing room either side of an editor. It stretches to fill its column, so without this it
-    /// sits flush against the cell borders.
-    /// </summary>
+    /// <summary>Breathing room either side of an editor, which otherwise sits flush against the cell</summary>
     private const int EDITOR_MARGIN_HORIZONTAL = 3;
 
-    /// <summary>Builds the value cell for one constant.</summary>
-    /// <param name="entry">Entry being edited.</param>
-    /// <param name="analyzer">Analyzer for the script's language, used to validate edits.</param>
-    /// <param name="onChanged">Raised after any edit, so the window can track unsaved state.</param>
-    /// <param name="onValueReplaced">Raised when an editor rewrites the value wholesale and the row needs rebuilding.</param>
-    /// <returns>The cell and its validator.</returns>
+    /// <summary>Builds the value cell for one constant</summary>
+    /// <param name="entry">Entry being edited</param>
+    /// <param name="analyzer">Analyzer for the script's language, used to validate edits</param>
+    /// <param name="onChanged">Raised after any edit, so the window can track unsaved state</param>
+    /// <param name="onValueReplaced">Raised when an editor rewrites the value wholesale, so the row can be rebuilt</param>
+    /// <returns>The cell and its validator</returns>
     public static ScriptConstantValueCell Build(
         ScriptConstantEdit entry,
         ScriptAnalyzer analyzer,
@@ -64,9 +57,8 @@ internal static class ScriptConstantEditors
         StackPanel.SetProportionType(editor, ProportionType.Fill);
         cell.Widgets.Add(editor);
 
-        // The marker slot holds at most one of a padlock or a warning, and the two are mutually
-        // exclusive - a row that cannot be edited can never have an invalid edit. Built on demand so
-        // the overwhelmingly common case, a row with neither, costs no widget at all.
+        // Padlock and warning are mutually exclusive - a row that cannot be edited can never hold an
+        // invalid edit. Built on demand, so the common case of neither costs no widget.
         if (!entry.Constant.IsEditableInPlace)
             cell.Widgets.Add(Marker(LOCK_GLYPH, MyraTheme.Current.DisabledText, TazLang.Get("script_constants_locked")));
 
@@ -100,9 +92,9 @@ internal static class ScriptConstantEditors
         return new ScriptConstantValueCell(cell, Validate);
     }
 
-    /// <summary>The ✓/✗ cell telling the user whether their edit can be checked against a type at all.</summary>
-    /// <param name="constant">Constant the cell describes.</param>
-    /// <returns>A glyph with an explanatory tooltip.</returns>
+    /// <summary>The ✓/✗ cell saying whether an edit can be checked against a type at all</summary>
+    /// <param name="constant">Constant the cell describes</param>
+    /// <returns>A glyph with an explanatory tooltip</returns>
     public static Widget BuildTypeCheckedCell(ScriptConstantSymbol constant)
     {
         MyraLabel cell = constant.IsTypeCheckable
@@ -117,6 +109,11 @@ internal static class ScriptConstantEditors
         return cell;
     }
 
+    /// <summary>Picks and builds the editor for one entry's value</summary>
+    /// <param name="entry">Entry being edited</param>
+    /// <param name="onChanged">Raised after any edit</param>
+    /// <param name="onValueReplaced">Raised when the value is rewritten wholesale</param>
+    /// <returns>The editor widget</returns>
     private static Widget BuildEditor(ScriptConstantEdit entry, Action onChanged, Action onValueReplaced)
     {
         if (!entry.Constant.IsEditableInPlace)
@@ -130,10 +127,10 @@ internal static class ScriptConstantEditors
             : BuildTextEditor(entry, onChanged);
     }
 
-    /// <summary>
-    /// A value that cannot be rewritten by line and column. Shown as a label rather than a disabled
-    /// input, because a greyed-out box still reads as something you could type into.
-    /// </summary>
+    /// <summary>A value that cannot be rewritten by line and column</summary>
+    /// <param name="entry">Entry to show</param>
+    /// <returns>The label</returns>
+    /// <remarks>A label, not a disabled input - a greyed-out box still reads as something typeable</remarks>
     private static MyraLabel BuildReadOnlyEditor(ScriptConstantEdit entry)
     {
         var label = MyraLabel.Hint(entry.DisplayValue.ReplaceLineEndings(" "));
@@ -143,6 +140,10 @@ internal static class ScriptConstantEditors
         return label;
     }
 
+    /// <summary>A free-text box, for a value with no richer editor</summary>
+    /// <param name="entry">Entry being edited</param>
+    /// <param name="onChanged">Raised after any edit</param>
+    /// <returns>The box</returns>
     private static MyraInputBox BuildTextEditor(ScriptConstantEdit entry, Action onChanged)
     {
         MyraInputBox box = Bounded(new MyraInputBox
@@ -161,10 +162,10 @@ internal static class ScriptConstantEditors
         return box;
     }
 
-    /// <summary>
-    /// A two-state picker whose values come from the literal the script already uses, so C# keeps
-    /// <c>true</c>/<c>false</c> and Python keeps <c>True</c>/<c>False</c>.
-    /// </summary>
+    /// <summary>A two-state picker, spelled the way the script already spells it</summary>
+    /// <param name="entry">Entry being edited</param>
+    /// <param name="onChanged">Raised after any edit</param>
+    /// <returns>The picker</returns>
     private static ComboView BuildBooleanEditor(ScriptConstantEdit entry, Action onChanged)
     {
         (string trueText, string falseText) = BooleanLiterals(entry.Constant.Value.Text);
@@ -187,13 +188,18 @@ internal static class ScriptConstantEditors
         return combo;
     }
 
-    /// <summary>
-    /// The casing a boolean has to be written back in, taken from how it is written now. Both
-    /// languages reject the other's spelling, so guessing is not an option.
-    /// </summary>
+    /// <summary>The casing a boolean must be written back in, taken from how it is written now</summary>
+    /// <param name="current">The value as the script spells it</param>
+    /// <returns>The true and false literals to offer</returns>
+    /// <remarks>Each language rejects the other's spelling, so guessing is not an option</remarks>
     private static (string True, string False) BooleanLiterals(string current) =>
         current.Trim().StartsWith('t') || current.Trim().StartsWith('f') ? ("true", "false") : ("True", "False");
 
+    /// <summary>A read-only preview of the elements, plus a button opening the element dialog</summary>
+    /// <param name="entry">Entry being edited</param>
+    /// <param name="onChanged">Raised after any edit</param>
+    /// <param name="onValueReplaced">Raised once the dialog commits, so the row can be rebuilt</param>
+    /// <returns>The editor row</returns>
     private static HorizontalStackPanel BuildCollectionEditor(ScriptConstantEdit entry, Action onChanged, Action onValueReplaced)
     {
         var row = new HorizontalStackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -221,10 +227,9 @@ internal static class ScriptConstantEditors
         return row;
     }
 
-    /// <summary>
-    /// A constant's expected kind in plain words. The enum names are the wrong register for a
-    /// tooltip a non-programmer reads.
-    /// </summary>
+    /// <summary>A constant's expected kind in plain words, for a tooltip a non-programmer reads</summary>
+    /// <param name="kind">Kind to name</param>
+    /// <returns>The localized word, or empty when there is nothing to name</returns>
     private static string KindWord(ScriptValueKind? kind) => kind switch
     {
         ScriptValueKind.Integer => TazLang.Get("script_constants_kind_integer"),
@@ -234,11 +239,11 @@ internal static class ScriptConstantEditors
         _ => string.Empty,
     };
 
-    /// <summary>A marker glyph for the slot beside an editor.</summary>
-    /// <param name="glyph">Character to draw, from the symbol font.</param>
-    /// <param name="color">Glyph colour.</param>
-    /// <param name="tooltip">Why the marker is there.</param>
-    /// <returns>The glyph label.</returns>
+    /// <summary>A marker glyph for the slot beside an editor</summary>
+    /// <param name="glyph">Character to draw, from the symbol font</param>
+    /// <param name="color">Glyph color</param>
+    /// <param name="tooltip">Why the marker is there</param>
+    /// <returns>The glyph label</returns>
     private static MyraLabel Marker(string glyph, Color color, string? tooltip)
     {
         var label = MyraLabel.Symbol(glyph, GLYPH_SIZE, color);
@@ -246,6 +251,9 @@ internal static class ScriptConstantEditors
         return label;
     }
 
+    /// <summary>Explains the entry's current validation problem</summary>
+    /// <param name="entry">Entry to describe</param>
+    /// <returns>The tooltip text, or null when nothing is wrong</returns>
     private static string? ProblemTooltip(ScriptConstantEdit entry) => entry.Problem switch
     {
         ScriptValueProblem.Syntax => TazLang.Get("script_constants_problem_syntax"),
@@ -253,12 +261,10 @@ internal static class ScriptConstantEditors
         _ => null,
     };
 
-    /// <summary>
-    /// The verbatim source, and what it used to be once edited. The cell shows a normalised form for
-    /// collections and is width-bounded besides, so the real text is only legible on hover.
-    /// </summary>
-    /// <param name="entry">Entry being described.</param>
-    /// <returns>The tooltip text, or null when there is nothing to show.</returns>
+    /// <summary>The verbatim source, and what it used to be once edited</summary>
+    /// <param name="entry">Entry being described</param>
+    /// <returns>The tooltip text, or null when there is nothing to show</returns>
+    /// <remarks>The cell shows a normalized, width-bounded form, so the real text is only legible here</remarks>
     private static string? ValueTooltip(ScriptConstantEdit entry)
     {
         if (entry.IsDirty)
@@ -267,10 +273,10 @@ internal static class ScriptConstantEditors
         return string.IsNullOrEmpty(entry.EditValue) ? null : entry.EditValue;
     }
 
-    /// <summary>
-    /// Bounds an editor's appetite for width and lets it stretch into whatever it is given.
-    /// </summary>
-    /// <param name="editor">Editor to bound; returned for chaining.</param>
+    /// <summary>Bounds an editor's appetite for width and lets it stretch into whatever it is given</summary>
+    /// <param name="editor">Editor to bound</param>
+    /// <typeparam name="TEditor">The editor's own type, so the caller keeps it</typeparam>
+    /// <returns>The same editor, for chaining</returns>
     /// <remarks>
     /// <c>MinWidth</c>/<c>MaxWidth</c> rather than <c>Width</c>: a set <c>Width</c> beats
     /// <c>HorizontalAlignment.Stretch</c> in Myra, so the editor would stop filling its column.

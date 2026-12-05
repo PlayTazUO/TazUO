@@ -12,17 +12,17 @@ namespace ClassicUO.Game.UI.MyraWindows.Widgets;
 /// </summary>
 /// <remarks>
 /// Elements show their text without the quoting that wraps them, and a new element inherits the
-/// delimiters of the one before it, so adding to a list of strings produces another string.
+/// delimiters of the one before it - so adding to a list of strings produces another string.
 /// </remarks>
 internal static class ScriptConstantElementsDialog
 {
     private const int ELEMENT_BOX_MIN_WIDTH = 180;
     private const int ELEMENTS_MAX_HEIGHT = 300;
 
-    /// <summary>Opens the dialog for one constant.</summary>
-    /// <param name="entry">Entry whose elements to edit.</param>
-    /// <param name="onChanged">Raised after the edit is accepted, so the window can track unsaved state.</param>
-    /// <param name="onValueReplaced">Raised after the edit is accepted, so the row can be rebuilt.</param>
+    /// <summary>Opens the dialog for one constant</summary>
+    /// <param name="entry">Entry whose elements to edit</param>
+    /// <param name="onChanged">Raised once accepted, so the window can track unsaved state</param>
+    /// <param name="onValueReplaced">Raised once accepted, so the row can be rebuilt</param>
     public static void Show(ScriptConstantEdit entry, Action onChanged, Action onValueReplaced)
     {
         List<ScriptConstantElementEdit> elements = [..entry.Elements];
@@ -63,6 +63,11 @@ internal static class ScriptConstantElementsDialog
         });
     }
 
+    /// <summary>Builds one element's row: its index, an editable value, and a remove button</summary>
+    /// <param name="elements">The list being edited; written in place</param>
+    /// <param name="index">Which element this row edits</param>
+    /// <param name="rebuild">Re-runs the whole list, so removal can renumber the rows after it</param>
+    /// <returns>The row</returns>
     private static HorizontalStackPanel BuildElementRow(List<ScriptConstantElementEdit> elements, int index, Action rebuild)
     {
         var row = new HorizontalStackPanel { Spacing = 4 };
@@ -84,7 +89,9 @@ internal static class ScriptConstantElementsDialog
         return row;
     }
 
-    /// <summary>A blank element shaped like the last one, so a list of strings stays a list of strings.</summary>
+    /// <summary>A blank element shaped like the last one, so a list of strings stays a list of strings</summary>
+    /// <param name="elements">The list being added to</param>
+    /// <returns>The new element</returns>
     private static ScriptConstantElementEdit NextElement(List<ScriptConstantElementEdit> elements) =>
         elements.Count == 0
             ? new ScriptConstantElementEdit(string.Empty, "0", string.Empty)

@@ -160,7 +160,7 @@ public class ScriptConstantEditTests
     [InlineData("int[] IDS = [1, 2];", "[1, 2]")]
     [InlineData("string[] N = [\"a\", \"b\"];", "[\"a\", \"b\"]")]
     [InlineData("int[] IDS = [];", "[]")]
-    public void CSharp_Display_NormalisesCollectionSyntax(string line, string expected)
+    public void CSharp_Display_NormalizesCollectionSyntax(string line, string expected)
     {
         ScriptConstantEdit edit = CsEdit(line);
 
@@ -173,13 +173,13 @@ public class ScriptConstantEditTests
     [InlineData("IDS = (1, 2)", "[1, 2]")]
     [InlineData("IDS = {1, 2}", "[1, 2]")]
     [InlineData("IDS = []", "[]")]
-    public void Python_Display_NormalisesCollectionSyntax(string line, string expected)
+    public void Python_Display_NormalizesCollectionSyntax(string line, string expected)
     {
         PyEdit(line).DisplayValue.Should().Be(expected);
     }
 
     [Fact]
-    public void MultiLineCollection_IsNormalisedForDisplayButNotEditable()
+    public void MultiLineCollection_IsNormalizedForDisplayButNotEditable()
     {
         ScriptConstantEdit edit = new(
             new PythonScriptAnalyzer(["SPREAD = [", "    1,", "    2,", "    3", "]"])

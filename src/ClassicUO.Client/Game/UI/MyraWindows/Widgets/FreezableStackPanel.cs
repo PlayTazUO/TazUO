@@ -5,17 +5,14 @@ using Myra.Graphics2D.UI;
 
 namespace ClassicUO.Game.UI.MyraWindows.Widgets;
 
-/// <summary>
-///     A stack panel whose layout can be held still, for a panel expensive enough to measure that
-///     re-measuring it every frame of a window drag is not affordable.
-/// </summary>
+/// <summary>A stack panel whose layout can be held still, for one too expensive to measure per frame</summary>
 /// <remarks>
-///     Freeze on the first <c>SizeChanged</c> of a drag and thaw once it settles - a resize raises that
-///     event every mouse-move tick, and each one would otherwise re-measure the whole subtree.
+///     Freeze on the first <c>SizeChanged</c> of a drag and thaw once it settles; a resize raises that
+///     event every mouse-move tick.
 ///     <para>
-///         Same contract as <see cref="Search.SearchResultTree.IsLayoutFrozen" />, which needs it for
-///         the same reason. The few lines cannot be shared between them: the hooks are
-///         <c>InternalMeasure</c>/<c>InternalArrange</c>, so each has to override its own Myra base.
+///         Same contract as <see cref="Search.SearchResultTree.IsLayoutFrozen" />. Not shareable between
+///         them - the hooks are <c>InternalMeasure</c>/<c>InternalArrange</c>, so each overrides its own
+///         Myra base.
 ///     </para>
 /// </remarks>
 public class FreezableStackPanel : StackPanel
@@ -23,13 +20,10 @@ public class FreezableStackPanel : StackPanel
     /// <inheritdoc />
     public override Orientation Orientation { get; }
 
-    /// <summary>
-    ///     Whether layout is held at the last size that was actually measured.
-    /// </summary>
+    /// <summary>Whether layout is held at the last size that was actually measured</summary>
     /// <remarks>
-    ///     While frozen the panel is cropped rather than reflowed if the window shrinks, and
-    ///     hit-testing uses the stale bounds. Both are only observable mid-drag, while the pointer
-    ///     belongs to the resize handle.
+    ///     While frozen the panel is cropped rather than reflowed, and hit-testing uses stale bounds.
+    ///     Both are only observable mid-drag, while the pointer belongs to the resize handle.
     /// </remarks>
     public bool IsLayoutFrozen
     {
@@ -49,12 +43,12 @@ public class FreezableStackPanel : StackPanel
     }
 
     /// <summary>
-    ///     The size reported by the last measure that actually ran, replayed while
-    ///     <see cref="IsLayoutFrozen" /> is set. Null until the panel has been measured once.
+    ///     The last measure that actually ran, replayed while <see cref="IsLayoutFrozen" /> is set.
+    ///     Null until the panel has been measured once.
     /// </summary>
     private Point? _settledSize;
 
-    /// <param name="orientation">Which way the panel stacks its children.</param>
+    /// <param name="orientation">Which way the panel stacks its children</param>
     public FreezableStackPanel(Orientation orientation = Orientation.Vertical)
     {
         Orientation = orientation;

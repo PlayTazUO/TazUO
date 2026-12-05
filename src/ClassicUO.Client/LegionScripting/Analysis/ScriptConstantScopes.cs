@@ -4,19 +4,19 @@ using System;
 namespace ClassicUO.LegionScripting.Analysis;
 
 /// <summary>
-///     Which declaration scopes an analysis request should descend into. Honoured by pruning the walk,
-///     not by filtering its results, so excluding a scope also saves the cost of walking it.
+///     Which declaration scopes an analysis request descends into. Honored by pruning the walk rather
+///     than filtering results, so excluding a scope also saves the cost of walking it.
 /// </summary>
 [Flags]
 public enum ScriptConstantScopes
 {
-    /// <summary>Module or script top level.</summary>
+    /// <summary>Module or script top level</summary>
     TopLevel = 1 << 0,
 
-    /// <summary>Members of a class, struct, record or interface.</summary>
+    /// <summary>Members of a class, struct, record or interface</summary>
     Type = 1 << 1,
 
-    /// <summary>Method and function bodies. Those declarations are locals, so this is opt-in.</summary>
+    /// <summary>Method and function bodies; those declarations are locals, so this is opt-in</summary>
     Callable = 1 << 2,
 
     /// <summary>
@@ -25,6 +25,6 @@ public enum ScriptConstantScopes
     /// </summary>
     Default = TopLevel | Type,
 
-    /// <summary>Every scope, locals included.</summary>
+    /// <summary>Every scope, locals included</summary>
     All = TopLevel | Type | Callable
 }

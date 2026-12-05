@@ -12,13 +12,12 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace ClassicUO.LegionScripting.Analysis.CSharp;
 
 /// <summary>
-///     Analyzes a C# script through the Roslyn syntax tree.
-///     Parsed in <see cref="SourceCodeKind.Script" /> mode to match how the script is actually compiled, so top-level
-///     declarations are legal.
+///     Analyzes a C# script through the Roslyn syntax tree, parsed in
+///     <see cref="SourceCodeKind.Script" /> mode to match how it is actually compiled.
 /// </summary>
 /// <remarks>
-///     Syntax only - no compilation, no semantic model, no references. A half-edited script still yields
-///     a usable tree for the parts the parser understood, and nothing here can execute user code.
+///     Syntax only - no compilation, no semantic model, no references - so nothing here can execute user
+///     code, and a half-edited script still yields a usable tree.
 /// </remarks>
 public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
 {
@@ -44,7 +43,7 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         }
         catch (Exception ex)
         {
-            Log.Error($"Failed to analyse C# constants: {ex}");
+            Log.Error($"Failed to analyze C# constants: {ex}");
 
             return [];
         }
@@ -55,8 +54,8 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
     {
         string rendered = constant.Value.Render(editedText);
 
-        // Wrapped in an assignment, so a value that is not an expression at all fails to parse rather
-        // than being silently accepted the way a bare expression parse would.
+        // Wrapped in an assignment, so a value that is not an expression fails to parse rather than
+        // being silently accepted the way a bare expression parse would.
         SyntaxTree tree = CSharpSyntaxTree.ParseText(
             $"_ = {rendered};",
             new CSharpParseOptions(kind: SourceCodeKind.Script)
@@ -65,9 +64,8 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         if (tree.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
             return ScriptValueProblem.Syntax;
 
-        // Parsing cleanly is not enough: `5; DoThing()` is two perfectly legal statements, and
-        // writing it would graft the second one into the declaration. Demand that the probe came back
-        // as the single assignment it was built to be.
+        // Parsing cleanly is not enough: `5; DoThing()` is two legal statements, and writing it would
+        // graft the second into the declaration.
         if (!IsSoleAssignment(tree.GetRoot(), out ExpressionSyntax? replacement))
             return ScriptValueProblem.Syntax;
 
@@ -79,12 +77,10 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
             : ScriptValueProblem.Type;
     }
 
-    /// <summary>
-    ///     Whether a validation probe parsed as nothing but the assignment it was wrapped in.
-    /// </summary>
-    /// <param name="root">Root of the probe's tree.</param>
-    /// <param name="replacement">The assigned expression, or null when the shape does not match.</param>
-    /// <returns>False when the probe holds anything besides that one assignment.</returns>
+    /// <summary>Whether a validation probe parsed as nothing but the assignment it was wrapped in</summary>
+    /// <param name="root">Root of the probe's tree</param>
+    /// <param name="replacement">The assigned expression, or null when the shape does not match</param>
+    /// <returns>False when the probe holds anything besides that one assignment</returns>
     private static bool IsSoleAssignment(SyntaxNode root, [NotNullWhen(true)] out ExpressionSyntax? replacement)
     {
         replacement = null;
@@ -98,12 +94,9 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         return true;
     }
 
-    /// <summary>
-    ///     Every constant declaration in the requested scopes, in source order, with its full syntactic
-    ///     detail intact.
-    /// </summary>
-    /// <param name="scopes">Which declaration scopes to descend into.</param>
-    /// <returns>The declarations found.</returns>
+    /// <summary>Every constant declaration in the requested scopes, with its syntactic detail intact</summary>
+    /// <param name="scopes">Which declaration scopes to descend into</param>
+    /// <returns>The declarations found, in source order</returns>
     internal CSharpConstantMeta[] GetConstantMeta(ScriptConstantScopes scopes)
     {
         var declarations = new List<CSharpConstantMeta>();
@@ -125,10 +118,11 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         return declarations.ToArray();
     }
 
-    /// <summary>
-    ///     Whether a node's children can hold a declaration the request asked for. Pruning here is what
-    ///     makes an excluded scope free rather than merely hidden.
-    /// </summary>
+    /// <summary>Whether a node's children can hold a declaration the request asked for</summary>
+    /// <param name="node">Node whose children are in question</param>
+    /// <param name="scopes">Scopes the request asked for</param>
+    /// <returns>True to walk into it</returns>
+    /// <remarks>Pruning here is what makes an excluded scope free rather than merely hidden</remarks>
     private static bool DescendInto(SyntaxNode node, ScriptConstantScopes scopes) => node switch
     {
         BlockSyntax => scopes.HasFlag(ScriptConstantScopes.Callable),
@@ -140,11 +134,16 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         _ => true
     };
 
-    /// <summary>
-    ///     Records one declaration's initialized declarators. <c>const</c> admits any name - the keyword
-    ///     is the language declaring immutability. Everything else has to look like a constant, which is
-    ///     how arrays, illegal as <c>const</c>, get included.
-    /// </summary>
+    /// <summary>Records one declaration's initialized declarators</summary>
+    /// <param name="output">List to add to</param>
+    /// <param name="owner">The declaration node, which owns the comments and the range</param>
+    /// <param name="declaration">Its variable declaration</param>
+    /// <param name="modifiers">Its modifiers</param>
+    /// <param name="scopes">Scopes the request asked for</param>
+    /// <remarks>
+    ///     <c>const</c> admits any name - the keyword is the language declaring immutability. Everything
+    ///     else must look like a constant, which is how arrays, illegal as <c>const</c>, get included.
+    /// </remarks>
     private static void Collect(
         List<CSharpConstantMeta> output,
         SyntaxNode owner,
@@ -187,7 +186,9 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         }
     }
 
-    /// <summary>Which single scope a declaration sits in, decided by its innermost relevant ancestor.</summary>
+    /// <summary>Which single scope a declaration sits in, decided by its innermost relevant ancestor</summary>
+    /// <param name="declaration">Declaration to place</param>
+    /// <returns>The scope it belongs to</returns>
     private static ScriptConstantScopes ScopeOf(SyntaxNode declaration)
     {
         foreach (SyntaxNode ancestor in declaration.Ancestors())
@@ -204,7 +205,9 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
         return ScriptConstantScopes.TopLevel;
     }
 
-    /// <summary>The enclosing construct chain, outermost first. Dotted namespaces become one segment each.</summary>
+    /// <summary>The enclosing construct chain, outermost first; a dotted namespace becomes one segment per part</summary>
+    /// <param name="node">Node to trace</param>
+    /// <returns>The chain, or empty at top level</returns>
     private static ScriptScope[] ScopePath(SyntaxNode node)
     {
         var segments = new List<ScriptScope>();
@@ -232,7 +235,7 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
                     segments.Add(new ScriptScope(localFunction.Identifier.ValueText, ScriptScopeKind.Function));
                     break;
 
-                // Reversed going in, so the single reverse below leaves "A.B" as A, B.
+                // Reversed going in, so the single reverse below leaves "A.B" as A, B
                 case BaseNamespaceDeclarationSyntax ns:
                     segments.AddRange(ns.Name.ToString()
                         .Split('.')

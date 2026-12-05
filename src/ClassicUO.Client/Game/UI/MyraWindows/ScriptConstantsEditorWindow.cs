@@ -26,127 +26,67 @@ namespace ClassicUO.Game.UI.MyraWindows;
 
 /// <summary>
 ///     Lets a user retune a script's constants without opening the script. Every edit replaces just the
-///     initializer, so declarations keep their type, modifiers and trailing comments.
+///     initializer, so declarations keep their type, modifiers, and trailing comments.
 /// </summary>
-/// <remarks>
-///     Analysis runs off the UI thread and marshals back through <see cref="MainThreadQueue" />, because
-///     a large script costs tens of milliseconds to parse and the window should open regardless.
-/// </remarks>
+/// <remarks>Analysis runs off the UI thread and marshals back through <see cref="MainThreadQueue" /></remarks>
 public class ScriptConstantsEditorWindow : MyraControl
 {
-    /// <summary>How long typing has to settle before an edit is checked.</summary>
+    #region Constants
+
+    /// <summary>Delay before a typed value is validated</summary>
     private const int VALIDATION_DEBOUNCE_MS = 250;
 
-    /// <summary>
-    ///     Ceiling on rendered rows. The grid materializes every row it is given, so a pathological
-    ///     script - thousands of locals in ten thousand lines - would otherwise lock the client up.
-    /// </summary>
+    /// <summary>Delay before the filter box rebuilds the grid</summary>
+    private const int FILTER_DEBOUNCE_MS = 150;
+
+    /// <summary>Delay before a settled resize reflows the grid</summary>
+    private const int RESIZE_DEBOUNCE_MS = 300;
+
+    /// <summary>Ceiling on rendered rows - every row is materialized, so there is no free upper bound</summary>
     private const int MAX_RENDERED_ROWS = 300;
 
     private const int ROOT_PADDING_HORIZONTAL = 10;
     private const int ROOT_PADDING_VERTICAL = 4;
 
-    /// <summary>
-    ///     Size of the window's own messages, as a fraction of the UI font. Smaller than body text so
-    ///     they read as commentary, but above <see cref="MyraStyle.HINT_FONT_SCALE" /> because a warning
-    ///     has to be noticed.
-    /// </summary>
+    /// <summary>Gap between items on the toolbar and action rows</summary>
+    private const int ROW_SPACING = 8;
+
+    /// <summary>Inset each row item carries, matching <see cref="MyraButton" />'s own margin</summary>
+    private const int ITEM_INSET = 2;
+
+    private const int FILTER_BOX_WIDTH = 175;
+
+    /// <summary>Font size of the window's own messages, relative to the UI font</summary>
     private const float NOTICE_FONT_SCALE = 0.85f;
 
-    /// <summary>
-    ///     Ceiling on the status message's width. A ceiling rather than a width, so the message wraps
-    ///     instead of widening the window, while still taking only the room it needs.
-    /// </summary>
+    /// <summary>Font size of the 'Scope' column, relative to the UI font</summary>
+    private const float SCOPE_FONT_SCALE = 0.8f;
+
+    /// <summary>Ceiling on the status message's width, so a long error wraps rather than widening the row</summary>
     private const int STATUS_LABEL_MAX_WIDTH = 240;
 
-    /// <summary>
-    ///     How far a resize may go, matching <see cref="Options.OptionsWindow" />. The floor is small
-    ///     enough to fit a phone-sized viewport: the columns are individually bounded, so the window
-    ///     does not need a wide floor to stop a keystroke resizing it.
-    /// </summary>
-    /// <remarks>
-    ///     These bound a drag, not the opening size - see <see cref="ApplyInitialSize" /> for that. The
-    ///     layout limit and the resize clamp are both set to each value, because the former bounds what
-    ///     the window measures itself to and a drag past it would be silently undone.
-    /// </remarks>
     private const int WINDOW_MIN_WIDTH = 350;
 
     private const int WINDOW_MIN_HEIGHT = 250;
     private const int WINDOW_MAX_WIDTH = 1200;
     private const int WINDOW_MAX_HEIGHT = 1200;
 
-    /// <summary>
-    ///     Share of the viewport the window opens at, when nothing has been resized yet.
-    /// </summary>
-    /// <remarks>
-    ///     The width fraction is set so that any viewport from 1280 wide up clears the roughly 880px
-    ///     the six columns need, which is what keeps a horizontal scroller off the window at the sizes
-    ///     people actually run. Below that the scroller is the right answer anyway - better than a
-    ///     window sized past its own screen.
-    ///     <para>
-    ///         Wider than it is tall as a share of the screen: the columns want the width, while the
-    ///         grid's scroller handles any number of rows.
-    ///     </para>
-    /// </remarks>
+    /// <summary>Share of the viewport the window opens at</summary>
     private const float WINDOW_INITIAL_WIDTH_FRACTION = 0.48f;
 
     private const float WINDOW_INITIAL_HEIGHT_FRACTION = 0.5f;
 
-    /// <summary>
-    ///     Smallest size worth opening at. Only reached on a viewport too small for the fractions
-    ///     above, where it stays well inside the screen rather than claiming all of it.
-    /// </summary>
-    private static readonly Point _initialSizeFloor = new(350, 240);
+    /// <summary>Smallest size worth opening at</summary>
+    private static readonly Point _initialSizeFloor = new(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT);
 
+    /// <summary>
+    ///     Largest size worth opening at, well under the resize ceiling. What converges 1080p and 1440p
+    ///     onto roughly one width: the columns want a fixed width, not a share of the screen.
+    /// </summary>
     private static readonly Point _initialSizeCeiling = new(950, 580);
 
-    /// <summary>
-    ///     Size the window was last dragged to, for the rest of the session.
-    /// </summary>
-    /// <remarks>
-    ///     Static and deliberately not persisted: reopening the window should respect the size just
-    ///     chosen, but a one-off look at a script's constants is not worth a profile entry. Cleared by
-    ///     the title bar's reset-size button, which puts the viewport default back.
-    /// </remarks>
+    /// <summary>Size the window was last dragged to; session-only, cleared by the reset-size button</summary>
     private static Point? _sessionSize;
-
-    /// <summary>
-    ///     How long a resize has to settle before the grid is reflowed. A drag raises SizeChanged every
-    ///     mouse-move tick, and re-measuring hundreds of cells per frame is not affordable.
-    /// </summary>
-    private const int RESIZE_DEBOUNCE_MS = 300;
-
-    /// <summary>
-    ///     Gap between items on the toolbar and action rows.
-    /// </summary>
-    /// <remarks>
-    ///     The only knob for it: every item carries a matching <see cref="ITEM_INSET" /> so no widget's
-    ///     own margin makes one gap wider than its neighbour.
-    /// </remarks>
-    private const int ROW_SPACING = 8;
-
-    /// <summary>
-    ///     Inset each row item carries, matching what <see cref="MyraButton" /> applies to itself. A
-    ///     widget without it sits closer to its neighbour than the buttons do.
-    /// </summary>
-    private const int ITEM_INSET = 2;
-
-    private const int FILTER_BOX_WIDTH = 175;
-
-    /// <summary>
-    ///     How long the filter box has to settle before the grid is rebuilt. Shorter than
-    ///     <see cref="VALIDATION_DEBOUNCE_MS" /> because the result is visible rather than advisory,
-    ///     but long enough that a rebuild of up to <see cref="MAX_RENDERED_ROWS" /> rows does not run
-    ///     per keystroke.
-    /// </summary>
-    private const int FILTER_DEBOUNCE_MS = 150;
-
-    /// <summary>
-    ///     Size of the scope breadcrumb, as a fraction of the UI font. A notch above
-    ///     <see cref="MyraStyle.HINT_FONT_SCALE" />: it is still subordinate to the constant's name,
-    ///     but it is the one hint in the row a user has to read rather than glance at.
-    /// </summary>
-    private const float SCOPE_FONT_SCALE = 0.8f;
 
     private const int SCOPE_COLUMN = 0;
     private const int POSITION_COLUMN = 1;
@@ -154,15 +94,20 @@ public class ScriptConstantsEditorWindow : MyraControl
     private const int VALUE_COLUMN = 3;
     private const int COMMENTS_COLUMN = 4;
     private const int TYPECHECKED_COLUMN = 5;
+
     private const int SCOPE_DISPLAY_MAX_CHARS = 24;
     private const int COMMENT_DISPLAY_MAX_CHARS = 32;
+    private const int NAME_DISPLAY_MAX_CHARS = 36;
 
     /// <summary>
-    ///     Ceiling on the two columns whose text comes from the script. Character truncation alone
-    ///     does not bound them - a wide glyph run still measures wide - and an Auto column takes its
-    ///     width from its widest cell, which the window then takes as its own.
+    ///     Ceiling on the columns whose text comes from the script. Needed on top of character
+    ///     truncation, because a wide glyph run still measures wide.
     /// </summary>
     private const int TEXT_CELL_MAX_WIDTH = 180;
+
+    #endregion
+
+    #region Private members
 
     private readonly ScriptFile _script;
     private readonly List<ScriptConstantEdit> _constants = [];
@@ -179,15 +124,13 @@ public class ScriptConstantsEditorWindow : MyraControl
     private DateTime _statusUntil = DateTime.MinValue;
 
     /// <summary>
-    ///     The lines the current <see cref="_constants" /> were analysed from, and the array a save
-    ///     writes into. Held rather than re-read, so the spans a write trusts are the spans the
-    ///     analysis produced.
+    ///     The lines <see cref="_constants" /> were analyzed from, and what a save writes into. Held
+    ///     rather than re-read, so a write only ever trusts spans measured against this exact array.
     /// </summary>
-    private string[] _analysedLines = [];
+    private string[] _analyzedLines = [];
 
     /// <summary>
-    ///     Which analysis run the window is showing. A new run invalidates whatever is in flight, so
-    ///     two overlapping parses cannot land out of order and leave the older one's results on screen.
+    ///     Which analysis run the window is showing, so two overlapping parses cannot land out of order.
     /// </summary>
     private int _analysisGeneration;
 
@@ -200,7 +143,11 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     private HorizontalStackPanel _runningNotice = null!;
 
-    /// <param name="script">Script whose constants to edit. Its in-memory contents are the source of truth.</param>
+    #endregion
+
+    #region Ctor
+
+    /// <param name="script">Script whose constants to edit</param>
     public ScriptConstantsEditorWindow(ScriptFile script) : base(script.FileName + " " + TazLang.Get("script_constants_title_suffix", "Constants"))
     {
         _script = script;
@@ -214,6 +161,10 @@ public class ScriptConstantsEditorWindow : MyraControl
         BringOnTop();
         BeginAnalysis();
     }
+
+    #endregion
+
+    #region Public methods
 
     /// <inheritdoc />
     public override void Update()
@@ -236,6 +187,13 @@ public class ScriptConstantsEditorWindow : MyraControl
         base.Dispose();
     }
 
+    #endregion
+
+    #region Private methods
+
+    #region Layout
+
+    /// <summary>Builds the window's content and fixes its size behavior</summary>
     private void Build()
     {
         var root = new VerticalStackPanel { Spacing = MyraStyle.STANDARD_SPACING, Padding = new Thickness(ROOT_PADDING_HORIZONTAL, ROOT_PADDING_VERTICAL) };
@@ -243,17 +201,13 @@ public class ScriptConstantsEditorWindow : MyraControl
         root.Widgets.Add(BuildActionBar());
         root.Widgets.Add(BuildRunningNotice());
 
-        // No scroll viewer of our own: ResizableWindow already wraps its content in one, so adding
-        // another would nest two scrollers and pin the grid to the inner one's height instead of
-        // letting it use the window.
+        // No scroll viewer of our own - ResizableWindow already wraps its content in one.
         root.Widgets.Add(_constantsPanel);
 
         SetRootContent(root);
 
-        // The window's own size is what bounds the grid now; past the ceiling its scroller takes over.
-        // Both halves of every limit, as OptionsWindow does: the layout limit bounds what the window
-        // measures itself to, the resize clamp bounds a drag. Setting only the former lets a drag take
-        // the frame somewhere the content refuses to follow.
+        // Layout limits and resize clamp both, as OptionsWindow does. Only the former would let a
+        // drag take the frame somewhere the content refuses to follow.
         _rootWindow.MinWidth = WINDOW_MIN_WIDTH;
         _rootWindow.MinHeight = WINDOW_MIN_HEIGHT;
         _rootWindow.MaxWidth = WINDOW_MAX_WIDTH;
@@ -266,8 +220,7 @@ public class ScriptConstantsEditorWindow : MyraControl
 
         ApplyInitialSize();
 
-        // Frozen on the leading edge, so the very first frame of a drag is already cheap, thawed once
-        // the drag goes quiet.
+        // Frozen on the leading edge, so the first frame of a drag is already cheap.
         _rootWindow.SizeChanged += (_, _) =>
         {
             _constantsPanel.IsLayoutFrozen = true;
@@ -275,14 +228,10 @@ public class ScriptConstantsEditorWindow : MyraControl
         };
     }
 
-    /// <summary>
-    ///     Gives the window its opening size and lets a resize stick for the session.
-    /// </summary>
+    /// <summary>Gives the window its opening size and lets a resize stick for the session</summary>
     /// <remarks>
-    ///     Order matters. The viewport default goes on first; wiring
-    ///     <see cref="ResizableWindowProps.InitialSizeStore" /> afterwards makes the window re-read the
-    ///     store and overwrite that default with a size already chosen, if there is one. Reversing the
-    ///     two would have the default win over the user's choice.
+    ///     Order matters: assigning <see cref="ResizableWindowProps.InitialSizeStore" /> makes the
+    ///     window re-read the store, so it must come second for a remembered size to beat the default.
     /// </remarks>
     private void ApplyInitialSize()
     {
@@ -294,26 +243,26 @@ public class ScriptConstantsEditorWindow : MyraControl
             _initialSizeCeiling
         );
 
-        // Written by every resize and cleared by the title bar's reset-size button, which is what
-        // makes that button mean "back to the viewport default".
         _rootWindow.Props.InitialSizeStore = new Accessor<Point?>(
             () => _sessionSize,
             value => _sessionSize = value
         );
     }
 
+    /// <summary>Builds the filter, refresh, and scope row</summary>
+    /// <returns>The toolbar</returns>
     private HorizontalStackPanel BuildToolbar()
     {
         var toolbar = new HorizontalStackPanel { Spacing = ROW_SPACING };
 
-        // The bar's own result count would sit immediately after the field and shove the rest of the
-        // row along as it grows, so the count is kept separate and pinned to the row's right edge.
-        _searchBar = new SearchBar(new SearchBarProps { HintText = TazLang.Get("script_constants_filter_hint"), ShowResultCount = false })
+        // The bar's own count would sit after the field and shove the row along as it grows, so the
+        // count is kept separate and pinned right.
+        _searchBar = new SearchBar(
+            new SearchBarProps { HintText = TazLang.Get("script_constants_filter_hint"), ShowResultCount = false })
         {
             Input =
             {
-                // A fixed width, because the box reports its text's width to the layout and the window sizes
-                // itself to its content - without this, typing a filter resizes the window.
+                // Fixed - the box reports its text's width to the layout, so without this typing resizes it.
                 Width = FILTER_BOX_WIDTH
             },
             Margin = new Thickness(ITEM_INSET)
@@ -340,8 +289,7 @@ public class ScriptConstantsEditorWindow : MyraControl
 
         toolbar.Widgets.Add(includeLocals);
 
-        // Last, taking the leftover width with its text against the right edge, so growing from
-        // "(400 constants)" to "(400 constants, 16 match)" cannot move anything before it.
+        // Last and right-aligned, so growing to "(400 constants, 16 match)" moves nothing before it.
         _countLabel = MyraLabel.Hint(string.Empty);
         _countLabel.Margin = new Thickness(ITEM_INSET);
         _countLabel.HorizontalAlignment = HorizontalAlignment.Right;
@@ -351,13 +299,8 @@ public class ScriptConstantsEditorWindow : MyraControl
         return toolbar;
     }
 
-    /// <summary>
-    ///     Saving and whatever the window has to say about it.
-    /// </summary>
-    /// <remarks>
-    ///     A row of its own because these are the only widgets whose content changes while the window
-    ///     is open, and the toolbar above is already full.
-    /// </remarks>
+    /// <summary>Builds the save row, and whatever the window has to say about it</summary>
+    /// <returns>The action bar</returns>
     private HorizontalStackPanel BuildActionBar()
     {
         var bar = new HorizontalStackPanel { Spacing = ROW_SPACING };
@@ -369,13 +312,12 @@ public class ScriptConstantsEditorWindow : MyraControl
 
         bar.Widgets.Add(_saveButton);
 
-        // Fixed text, so this one cannot move the layout however often it is toggled.
+        // Fixed text, so toggling it cannot move the layout.
         _unsavedLabel = NoticeLabel(TazLang.Get("script_constants_unsaved"), MyraTheme.Current.Notice);
         _unsavedLabel.Margin = new Thickness(ITEM_INSET);
         bar.Widgets.Add(_unsavedLabel);
 
-        // Fixed width and wrapping: a message's length must not be able to resize the window, and an
-        // error is the one message long enough to want a second line rather than be clipped.
+        // Bounded and wrapping: an error is the one message long enough to want a second line.
         _statusLabel = NoticeLabel(string.Empty, null);
         _statusLabel.MaxWidth = STATUS_LABEL_MAX_WIDTH;
         _statusLabel.Wrap = true;
@@ -383,8 +325,7 @@ public class ScriptConstantsEditorWindow : MyraControl
         _statusLabel.Margin = new Thickness(ITEM_INSET);
         bar.Widgets.Add(_statusLabel);
 
-        // Last, taking the leftover width with its text against the right edge. That keeps it on one
-        // line and pins it to the row's end, so the labels before it can come and go without moving it.
+        // Last and right-aligned, so the labels before it can come and go without moving it.
         _truncatedLabel = NoticeLabel(string.Empty, MyraTheme.Current.Notice);
         _truncatedLabel.Margin = new Thickness(ITEM_INSET);
         _truncatedLabel.HorizontalAlignment = HorizontalAlignment.Right;
@@ -394,10 +335,10 @@ public class ScriptConstantsEditorWindow : MyraControl
         return bar;
     }
 
-    /// <summary>A message label: smaller than body text, but not as quiet as a hint.</summary>
-    /// <param name="text">Initial text.</param>
-    /// <param name="color">Text colour, or null for the hint default.</param>
-    /// <returns>The label, hidden until something has to be said.</returns>
+    /// <summary>Builds a message label, hidden until there is something to say</summary>
+    /// <param name="text">Initial text</param>
+    /// <param name="color">Text color, or null for the hint default</param>
+    /// <returns>The label</returns>
     private static MyraLabel NoticeLabel(string text, Color? color)
     {
         var label = MyraLabel.Hint(text, color);
@@ -407,10 +348,8 @@ public class ScriptConstantsEditorWindow : MyraControl
         return label;
     }
 
-    /// <summary>
-    ///     Says that a running script keeps the values it started with. Editing while a script runs is
-    ///     legitimate, it just will not take effect until the script is restarted.
-    /// </summary>
+    /// <summary>Builds the notice warning that a running script keeps the values it started with</summary>
+    /// <returns>The notice, hidden until the script is playing</returns>
     private HorizontalStackPanel BuildRunningNotice()
     {
         _runningNotice = new HorizontalStackPanel { Spacing = 4, Visible = false };
@@ -423,15 +362,14 @@ public class ScriptConstantsEditorWindow : MyraControl
         return _runningNotice;
     }
 
-    /// <summary>
-    ///     Applies a new filter and rebuilds, which also refreshes the count beside the box.
-    /// </summary>
-    /// <param name="query">What the user typed, or empty when the box was cleared.</param>
-    /// <param name="immediate">Whether to rebuild now rather than wait for typing to settle.</param>
-    /// <remarks>
-    ///     Debounced, because a rebuild materializes every visible row and a keystroke is not worth
-    ///     that. Clearing the box is a single action rather than a keystroke, so it rebuilds at once.
-    /// </remarks>
+    #endregion
+
+    #region Analysis
+
+    /// <summary>Applies a new filter and rebuilds the grid</summary>
+    /// <param name="query">What the user typed, or empty when the box was cleared</param>
+    /// <param name="immediate">Rebuild now rather than waiting for typing to settle</param>
+    /// <remarks>Debounced - a rebuild materializes every visible row</remarks>
     private void ApplyFilter(string query, bool immediate = false)
     {
         _filterText = query;
@@ -447,10 +385,9 @@ public class ScriptConstantsEditorWindow : MyraControl
         _filterDebounce.Invoke();
     }
 
-    /// <summary>
-    ///     Reports how many constants the script has, and how many of them the filter lets through.
-    /// </summary>
-    /// <param name="matched">Constants the filter allowed, which equals the total when there is no filter.</param>
+    /// <summary>Reports the constant count, and how many the filter lets through</summary>
+    /// <param name="matched">Constants the filter allowed; equals the total when unfiltered</param>
+    /// <remarks>Two phrasings, because "(400 constants)" alone reads as if the filter found nothing</remarks>
     private void UpdateCountText(int matched) =>
         _countLabel.Text = string.IsNullOrWhiteSpace(_filterText)
             ? TazLang.GetEx("script_constants_count", "({0} constants)", [_constants.Count.ToString()])
@@ -460,36 +397,38 @@ public class ScriptConstantsEditorWindow : MyraControl
                 [_constants.Count.ToString(), matched.ToString()]
             );
 
+    /// <summary>Shows a transient message on the action row</summary>
+    /// <param name="text">Message to show</param>
+    /// <param name="seconds">How long to keep it up; zero or less leaves it indefinitely</param>
     private void ShowStatus(string text, float seconds)
     {
         _statusLabel.Text = text;
         _statusLabel.Visible = true;
+        // MaxValue is the sentinel Update() reads as "leave it up".
         _statusUntil = seconds <= 0 ? DateTime.MaxValue : DateTime.UtcNow.AddSeconds(seconds);
     }
 
     /// <summary>
-    ///     Analyzes the script on a worker and rebuilds the grid when it lands. The lines are snapshotted
-    ///     first so the worker never reads a field the UI thread may replace under it.
+    ///     Analyzes the script on a worker and rebuilds the grid when it lands. Lines are snapshotted
+    ///     first, so the worker never reads a field the UI thread may replace under it.
     /// </summary>
-    /// <remarks>
-    ///     Each call takes a new generation, so a result from a run this one superseded is discarded
-    ///     rather than rendered - two parses can be in flight at once and need not finish in order.
-    /// </remarks>
+    /// <remarks>Each call takes a new generation; a superseded result is discarded, not rendered</remarks>
     private void BeginAnalysis()
     {
         int generation = ++_analysisGeneration;
+
+        // Nothing on screen yet means there is nothing worth keeping during the parse.
         bool isFirstAnalysis = _constants.Count == 0;
 
-        // Nulled with the list: a filter can rebuild while a parse is in flight, and a stale analyzer
-        // beside an empty list would render the empty state over the "analysing" message.
+        // Nulled with the list, or a filter rebuilding mid-parse renders the empty state over the
+        // "analyzing" message.
         _analyzer = null;
         _constants.Clear();
         _validators.Clear();
         _filterDebounce.Cancel();
 
-        // A re-analysis keeps the rows that are already up until the new ones replace them. Clearing
-        // first collapses the grid and then regrows it, which for a parse measured in milliseconds is
-        // a flicker and nothing else. Only a cold open has nothing to leave in place.
+        // A re-analysis leaves the existing rows up until the new ones replace them; clearing first
+        // collapses and regrows the grid, which for a millisecond parse is pure flicker.
         if (isFirstAnalysis)
         {
             _constantsPanel.Widgets.Clear();
@@ -504,7 +443,7 @@ public class ScriptConstantsEditorWindow : MyraControl
 
         Task.Run(() =>
         {
-            // Deliberately the broad type: the analyzer is the seam between the two languages.
+            // Deliberately the broad type - the analyzer is the seam between the two languages.
             ScriptAnalyzer analyzer = isCSharp ? new CSharpScriptAnalyzer(lines) : new PythonScriptAnalyzer(lines);
             ScriptConstantSymbol[] symbols = analyzer.GetConstants(scopes);
 
@@ -515,24 +454,26 @@ public class ScriptConstantsEditorWindow : MyraControl
     /// <summary>
     ///     The script's lines as they are on disk right now.
     /// </summary>
-    /// <returns>The current lines, or the last known ones if the file has gone.</returns>
+    /// <returns>The current lines, or the last known ones if the file has gone</returns>
     /// <remarks>
-    ///     Re-read rather than trusting the cached array, so the window cannot open on contents someone
-    ///     else has since replaced - the script editor, another constants window, or an external editor.
+    ///     Re-read rather than trusting the cached array: the script editor, another constants window or
+    ///     an external editor may have replaced the contents since.
     /// </remarks>
     private string[] ReadCurrentLines()
     {
+        // A missing file keeps whatever was last read, so a deleted script still shows its constants
+        // rather than emptying the window.
         if (_script.FileExists())
             _script.FileContents = _script.ReadFromFile();
 
         return _script.FileContents ?? [];
     }
 
-    /// <summary>Takes a finished analysis, unless a later one has already superseded it.</summary>
-    /// <param name="generation">Which <see cref="BeginAnalysis" /> call produced this result.</param>
-    /// <param name="analyzer">Analyzer that produced the symbols; kept for validating edits.</param>
-    /// <param name="lines">The lines the symbols were located against.</param>
-    /// <param name="symbols">The constants found.</param>
+    /// <summary>Takes a finished analysis, unless a later one has superseded it</summary>
+    /// <param name="generation">Which <see cref="BeginAnalysis" /> call produced this result</param>
+    /// <param name="analyzer">Analyzer that produced the symbols; kept for validating edits</param>
+    /// <param name="lines">The lines the symbols were located against</param>
+    /// <param name="symbols">The constants found</param>
     private void OnAnalysisComplete(
         int generation,
         ScriptAnalyzer analyzer,
@@ -540,11 +481,13 @@ public class ScriptConstantsEditorWindow : MyraControl
         ScriptConstantSymbol[] symbols
     )
     {
+        // Analysis runs off-thread and several can overlap, so only the newest invocation's results
+        // are worth rendering.
         if (IsDisposed || generation != _analysisGeneration)
             return;
 
         _analyzer = analyzer;
-        _analysedLines = lines;
+        _analyzedLines = lines;
         _constants.Clear();
         _constants.AddRange(symbols.Select(symbol => new ScriptConstantEdit(symbol)));
         SetDirty(false);
@@ -552,10 +495,15 @@ public class ScriptConstantsEditorWindow : MyraControl
         BuildConstantsGrid();
     }
 
+    #endregion
+
+    #region Grid
+
+    /// <summary>Rebuilds the grid from <see cref="_constants" />, honouring the filter</summary>
     private void BuildConstantsGrid()
     {
-        // Reached from the filter's debounce as well as directly, so a tick that beat Dispose to the
-        // main-thread queue must not touch the widget tree.
+        // Also reached from the filter's debounce, so a tick that beat Dispose to the main-thread
+        // queue must not touch the widget tree.
         if (IsDisposed)
             return;
 
@@ -568,6 +516,8 @@ public class ScriptConstantsEditorWindow : MyraControl
         var matches = Filtered().ToList();
         UpdateCountText(matches.Count);
 
+        // A placeholder when nothing matches - "no constants at all" and "none match the filter" are
+        // different messages.
         if (matches.Count == 0)
         {
             _constantsPanel.Widgets.Add(new MyraLabel(
@@ -590,13 +540,13 @@ public class ScriptConstantsEditorWindow : MyraControl
             GridColumnInfo.Auto(TazLang.Get("script_constants_column_typechecked"))
         );
 
-        // GridColumnInfo only offers left or right, so the headers are centred per widget. Cells keep
-        // their own alignment - only the column labels are centred.
+        // GridColumnInfo offers only left or right, so headers are centered per widget. Cells keep
+        // their own alignment.
         foreach (Widget header in headers)
             if (header is MyraLabel label)
                 Centered(label);
 
-        // The glyph alone is a tiny hover target, so the column header carries the explanation too.
+        // The glyph alone is a tiny hover target, so the header carries the explanation too.
         headers[TYPECHECKED_COLUMN].Tooltip = TazLang.Get("script_constants_column_typechecked_tooltip");
 
         for (int index = 0; index < rendered; index++)
@@ -608,12 +558,15 @@ public class ScriptConstantsEditorWindow : MyraControl
         RunValidation();
     }
 
+    /// <summary>Adds one constant's row to the grid</summary>
+    /// <param name="grid">Grid to add to</param>
+    /// <param name="entry">Entry the row edits</param>
+    /// <param name="row">Row index; row zero holds the headers</param>
     private void AddConstantRow(MyraGrid grid, ScriptConstantEdit entry, int row)
     {
         ScriptConstantSymbol constant = entry.Constant;
 
-        // A cell with nothing in it is simply not added - the grid only positions what it is given,
-        // and most rows have neither a scope nor a comment.
+        // An empty cell is simply not added; the grid only positions what it is given.
         if (constant.Scope.Length > 0)
             grid.AddWidget(BuildScopeCell(constant), row, SCOPE_COLUMN);
 
@@ -636,6 +589,9 @@ public class ScriptConstantsEditorWindow : MyraControl
         grid.AddWidget(ScriptConstantEditors.BuildTypeCheckedCell(constant), row, TYPECHECKED_COLUMN);
     }
 
+    /// <summary>Builds a cell to hold the given constant's enclosing scope</summary>
+    /// <param name="constant">Constant to describe</param>
+    /// <returns>The cell</returns>
     private static MyraLabel BuildScopeCell(ScriptConstantSymbol constant)
     {
         var cell = MyraLabel.Hint(Truncate(constant.ScopeDisplay(), SCOPE_DISPLAY_MAX_CHARS));
@@ -646,14 +602,12 @@ public class ScriptConstantsEditorWindow : MyraControl
         return cell;
     }
 
-    /// <summary>
-    ///     Centres a label's text as well as the label itself.
-    /// </summary>
-    /// <param name="label">Label to centre; returned for chaining.</param>
+    /// <summary>Centers a label's text as well as the label itself</summary>
+    /// <param name="label">Label to centre</param>
+    /// <returns>The same label, for chaining</returns>
     /// <remarks>
-    ///     Widget alignment alone is not enough. An <c>Auto</c> column is sized by its widest row, so
-    ///     every shorter label in it gets a cell wider than itself and its text stays against the left
-    ///     edge until <c>TextAlign</c> says otherwise.
+    ///     Both are needed: an <c>Auto</c> column is sized by its widest row, so a shorter label gets a
+    ///     cell wider than itself and its text stays left until <c>TextAlign</c> says otherwise.
     /// </remarks>
     private static MyraLabel Centered(MyraLabel label)
     {
@@ -663,9 +617,26 @@ public class ScriptConstantsEditorWindow : MyraControl
         return label;
     }
 
-    private static MyraLabel BuildNameCell(ScriptConstantSymbol constant) =>
-        new(constant.Name, MyraLabel.TextStyle.P) { Tooltip = TypeTooltip(constant) };
+    /// <summary>Builds a cell to hold the given constant's name</summary>
+    /// <param name="constant">Constant to name</param>
+    /// <returns>The cell</returns>
+    /// <remarks>Bounded like the other script-sourced columns - an identifier has no length limit</remarks>
+    private static MyraLabel BuildNameCell(ScriptConstantSymbol constant)
+    {
+        var cell = new MyraLabel(Truncate(constant.Name, NAME_DISPLAY_MAX_CHARS), MyraLabel.TextStyle.P)
+        {
+            Tooltip = TypeTooltip(constant) is { } type
+                ? constant.Name + "\n" + type
+                : constant.Name,
+            MaxWidth = TEXT_CELL_MAX_WIDTH
+        };
 
+        return cell;
+    }
+
+    /// <summary>Builds a cell to hold the given constant's comments</summary>
+    /// <param name="constant">Constant whose comments to show</param>
+    /// <returns>The cell</returns>
     private static MyraLabel BuildCommentsCell(ScriptConstantSymbol constant)
     {
         string joined = string.Join(" · ", constant.Comments);
@@ -675,23 +646,34 @@ public class ScriptConstantsEditorWindow : MyraControl
         return cell;
     }
 
+    /// <summary>The constant's comments, one per line, for a tooltip</summary>
+    /// <param name="constant">Constant whose comments to join</param>
+    /// <returns>The joined comments</returns>
     private static string FullComments(ScriptConstantSymbol constant) => string.Join(Environment.NewLine, constant.Comments);
 
+    /// <summary>The constant's one-based <c>line:column</c>, as the position column shows it</summary>
+    /// <param name="constant">Constant to locate</param>
+    /// <returns>The formatted position</returns>
     private static string PositionText(ScriptConstantSymbol constant) =>
         $"{constant.Value.Range.Start.Line + 1}:{constant.Value.Range.Start.Column + 1}";
 
+    /// <summary>The declared type, phrased for a tooltip</summary>
+    /// <param name="constant">Constant to describe</param>
+    /// <returns>The tooltip text, or null when the language stated no type</returns>
     private static string? TypeTooltip(ScriptConstantSymbol constant) =>
         string.IsNullOrEmpty(constant.DeclaredType)
             ? null
             : TazLang.Get("script_constants_declared_type", [constant.DeclaredType]);
 
-    /// <summary>
-    ///     Shortens display text and leaves the full value to the tooltip. Measured in characters rather
-    ///     than pixels, which is crude at narrow widths but keeps the tooltip authoritative either way.
-    /// </summary>
+    /// <summary>Shortens display text, leaving the full value to the tooltip</summary>
+    /// <param name="text">Text to shorten</param>
+    /// <param name="maxChars">Longest result, ellipsis included</param>
+    /// <returns>The shortened text</returns>
     private static string Truncate(string text, int maxChars) =>
         text.Length <= maxChars ? text : text[..(maxChars - 1)] + "…";
 
+    /// <summary>The constants the filter box lets through, matched against name, value and comments</summary>
+    /// <returns>The matching entries, or every entry when the filter is empty</returns>
     private IEnumerable<ScriptConstantEdit> Filtered()
     {
         if (string.IsNullOrWhiteSpace(_filterText))
@@ -703,18 +685,26 @@ public class ScriptConstantsEditorWindow : MyraControl
         );
     }
 
+    /// <summary>What to show when the script declares no constants at all</summary>
+    /// <returns>The per-language message, since what counts as a constant differs</returns>
     private string EmptyStateText() => _script.Type == ScriptFile.ScriptType.CSharp
         ? TazLang.Get("script_constants_empty_csharp")
         : TazLang.Get("script_constants_empty_python");
 
+    #endregion
+
+    #region Editing and saving
+
+    /// <summary>Takes an edit to any value: updates unsaved state and queues validation</summary>
     private void OnEntryChanged()
     {
+        // IsDirty is cached per entry, so this scan is bool reads rather than string compares.
         SetDirty(_constants.Any(entry => entry.IsDirty));
         _validationDebounce.Invoke();
     }
 
-    /// <summary>Puts the Save button and the unsaved marker in step with whether anything was edited.</summary>
-    /// <param name="dirty">Whether any value differs from what was analysed.</param>
+    /// <summary>Puts the Save button and unsaved marker in step with whether anything was edited</summary>
+    /// <param name="dirty">Whether any value differs from what was analyzed</param>
     private void SetDirty(bool dirty)
     {
         _hasUnsavedChanges = dirty;
@@ -722,11 +712,9 @@ public class ScriptConstantsEditorWindow : MyraControl
         _unsavedLabel.Visible = dirty;
     }
 
-    /// <summary>
-    ///     Says so when the grid is showing fewer rows than were found.
-    /// </summary>
-    /// <param name="rendered">Rows actually built.</param>
-    /// <param name="matched">Rows the filter allowed through.</param>
+    /// <summary>Says so when the grid shows fewer rows than were found</summary>
+    /// <param name="rendered">Rows actually built</param>
+    /// <param name="matched">Rows the filter allowed through</param>
     private void ShowTruncationNotice(int rendered, int matched)
     {
         _truncatedLabel.Visible = rendered < matched;
@@ -743,22 +731,27 @@ public class ScriptConstantsEditorWindow : MyraControl
         _truncatedLabel.Tooltip = TazLang.Get("script_constants_truncated_tooltip");
     }
 
-    /// <summary>Lets the grid reflow once a resize has settled.</summary>
+    /// <summary>Lets the grid reflow once a resize has settled</summary>
     private void ThawGrid()
     {
+        // Debounced from the UI thread, so the window may already be gone by the time this fires.
         if (!IsDisposed)
             _constantsPanel.IsLayoutFrozen = false;
     }
 
+    /// <summary>Re-runs every visible row's validation</summary>
     private void RunValidation()
     {
+        // Debounced from the UI thread, so the window may already be gone by the time this fires.
         if (IsDisposed)
             return;
 
+        // Each validator short-circuits on a clean entry, so only edited rows actually reparse.
         foreach (Action validate in _validators)
             validate();
     }
 
+    /// <summary>Re-reads the script from disk and re-analyzes it</summary>
     private void RefreshConstants()
     {
         if (!_script.FileExists())
@@ -769,9 +762,9 @@ public class ScriptConstantsEditorWindow : MyraControl
     }
 
     /// <summary>
-    ///     Writes every edited value back by replacing just its initializer span. Aborts before touching
-    ///     the file if any span no longer matches what was analysed - the file changed underneath the
-    ///     window, and blind offsets would corrupt it.
+    ///     Writes every edited value back, replacing only its initializer span. Aborts before touching
+    ///     the file if any span no longer matches what was analyzed, which means the file changed
+    ///     underneath the window and blind offsets would corrupt it.
     /// </summary>
     private void SaveConstants()
     {
@@ -780,16 +773,16 @@ public class ScriptConstantsEditorWindow : MyraControl
             if (!_hasUnsavedChanges)
                 return;
 
-            if (_analysedLines.Length == 0)
+            // No analyzed lines means no spans to trust, so there is nothing safe to write.
+            if (_analyzedLines.Length == 0)
             {
                 ShowStatus(TazLang.Get("script_constants_stale"), 5);
 
                 return;
             }
 
-            // The lines the spans were located against, not whatever the script holds now. A newer
-            // array would put the spans somewhere they were never measured.
-            string[] updatedLines = (string[])_analysedLines.Clone();
+            // The array the spans were measured against, not whatever the script holds now.
+            string[] updatedLines = (string[])_analyzedLines.Clone();
 
             // Right to left, so an earlier write cannot shift the offsets of a span to its right.
             IEnumerable<ScriptConstantEdit> edited = _constants
@@ -804,8 +797,7 @@ public class ScriptConstantsEditorWindow : MyraControl
                     return;
                 }
 
-            // Writing refreshes the script's own contents, and re-analysing picks the spans up from
-            // there - they moved, and only a fresh analysis knows where to.
+            // The spans moved, and only a fresh analysis knows where to.
             _script.OverrideFileContents(string.Join("\n", updatedLines));
             BeginAnalysis();
             ShowStatus(TazLang.Get("script_constants_saved"), 3);
@@ -815,4 +807,8 @@ public class ScriptConstantsEditorWindow : MyraControl
             ShowStatus(TazLang.GetEx("script_constants_error", "Error: {0}", [ex.Message]), 5);
         }
     }
+
+    #endregion
+
+    #endregion
 }

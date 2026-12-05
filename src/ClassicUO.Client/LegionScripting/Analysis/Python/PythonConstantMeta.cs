@@ -8,35 +8,33 @@ namespace ClassicUO.LegionScripting.Analysis.Python;
 
 /// <summary>
 ///     A Python constant assignment as the IronPython AST describes it, before reduction. Holds the
-///     value expression itself, so a consumer that needs more than the reduced symbol can keep working
-///     against the tree.
+///     value expression itself, so a consumer needing more than the reduced symbol can use the tree.
 /// </summary>
 /// <remarks>
 ///     Carries <see cref="Source" /> because IronPython nodes report positions as indices into the
-///     source string and do not carry a reference to it - unlike Roslyn nodes, which reach their own
-///     tree.
+///     source string without holding a reference to it - unlike Roslyn nodes, which reach their own tree.
 /// </remarks>
 internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptConstantSymbol>
 {
-    /// <summary>The assigned expression - the part a user edits.</summary>
+    /// <summary>The assigned expression - the part a user edits</summary>
     public required Expression Value { get; init; }
 
-    /// <summary>Region the identifier occupies.</summary>
+    /// <summary>Region the identifier occupies</summary>
     public required ScriptRange NameRange { get; init; }
 
-    /// <summary>The module source the node's indices refer to.</summary>
+    /// <summary>The module source the node's indices refer to</summary>
     public required string Source { get; init; }
 
-    /// <summary>The type annotation as written, or null for a plain assignment.</summary>
+    /// <summary>The type annotation as written, or null for a plain assignment</summary>
     public string? Annotation { get; init; }
 
-    /// <summary>The unbroken comment block directly above the assignment, in reading order.</summary>
+    /// <summary>The unbroken comment block directly above the assignment, in reading order</summary>
     public string[] LeadingComments { get; init; } = [];
 
-    /// <summary>The comment on the same line after the assignment, or null.</summary>
+    /// <summary>The comment on the same line after the assignment, or null</summary>
     public string? TrailingComment { get; init; }
 
-    /// <summary>The attribute docstring following the assignment, or null.</summary>
+    /// <summary>The attribute docstring following the assignment, or null</summary>
     public string? Docstring { get; init; }
 
     /// <inheritdoc />
@@ -64,7 +62,9 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         };
     }
 
-    /// <summary>The shape of an assigned expression, as far as the syntax alone settles it.</summary>
+    /// <summary>The shape of an assigned expression, as far as the syntax alone settles it</summary>
+    /// <param name="expression">Expression to classify</param>
+    /// <returns>The kind, or <see cref="ScriptValueKind.Unknown" /> for anything not a literal</returns>
     internal static ScriptValueKind KindOf(Expression expression)
     {
         switch (expression)
@@ -82,13 +82,11 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
             case JoinedStringExpression:
                 return ScriptValueKind.String;
 
-            // A dictionary's entries are key-value pairs rather than single spans, so it is not
-            // offered as an element list.
+            // A dictionary's entries are key-value pairs rather than single spans, so no element list.
             case ListExpression or TupleExpression or SetExpression:
                 return ScriptValueKind.Collection;
 
-            // A negated literal is still a literal; without this every negative number reads as an
-            // expression and loses its validation.
+            // A negated literal is still a literal; without this every negative number loses validation.
             case UnaryExpression { Operator: PythonOperator.Negate or PythonOperator.Pos } unary:
                 ScriptValueKind operand = KindOf(unary.Expression);
 
@@ -99,10 +97,14 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         }
     }
 
-    /// <summary>
-    ///     The primitive an edited value must parse as. The annotation wins when it names one, because
-    ///     <c>RATE: float = 10</c> has an integer literal but has to keep accepting <c>1.5</c>.
-    /// </summary>
+    /// <summary>The primitive an edited value must parse as</summary>
+    /// <param name="kind">Kind the value was written as</param>
+    /// <param name="annotation">Annotation as written, if any</param>
+    /// <returns>The kind to enforce, or null when nothing can be</returns>
+    /// <remarks>
+    ///     The annotation wins when it names one, because <c>RATE: float = 10</c> has an integer literal
+    ///     but must keep accepting <c>1.5</c>.
+    /// </remarks>
     private static ScriptValueKind? ResolveValidationKind(ScriptValueKind kind, string? annotation)
     {
         if (kind is ScriptValueKind.Unknown or ScriptValueKind.Collection)
@@ -111,7 +113,9 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         return PrimitiveOf(annotation) ?? kind;
     }
 
-    /// <summary>Maps a Python annotation onto a primitive. Only the built-in scalar names qualify.</summary>
+    /// <summary>Maps a Python annotation onto a primitive; only the built-in scalar names qualify</summary>
+    /// <param name="annotation">Annotation as written</param>
+    /// <returns>The primitive, or null when the name is not one</returns>
     private static ScriptValueKind? PrimitiveOf(string? annotation) => annotation switch
     {
         "int" => ScriptValueKind.Integer,
@@ -121,7 +125,9 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         _ => null
     };
 
-    /// <summary>Element spans of a list, tuple or set, dropping any the line array rejects.</summary>
+    /// <summary>Element spans of a list, tuple or set, dropping any the line array rejects</summary>
+    /// <param name="lines">The script's raw lines</param>
+    /// <returns>The element spans, in source order</returns>
     private ScriptValue[] ReduceElements(string[] lines)
     {
         var elements = new List<ScriptValue>();
@@ -137,14 +143,13 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         return elements.ToArray();
     }
 
-    /// <summary>
-    ///     The region between a collection's brackets. Null when there is nothing to write into: a bare
-    ///     tuple (<c>PAIR = 1, 2</c>) has no brackets at all.
-    /// </summary>
+    /// <summary>The region between a collection's brackets</summary>
+    /// <param name="collection">Collection to measure</param>
+    /// <returns>The inner region, or null for a bare tuple (<c>PAIR = 1, 2</c>) with no brackets at all</returns>
     /// <remarks>
     ///     A multi-line collection still gets a range, matching the C# path and what
-    ///     <see cref="ScriptConstantSymbol.ElementsRange" /> documents. Writing through it is refused
-    ///     separately, by <see cref="ScriptConstantSymbol.IsEditableInPlace" />.
+    ///     <see cref="ScriptConstantSymbol.ElementsRange" /> documents; writing through it is refused
+    ///     separately by <see cref="ScriptConstantSymbol.IsEditableInPlace" />.
     /// </remarks>
     private ScriptRange? ElementsRangeOf(Expression collection)
     {
@@ -160,16 +165,23 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         if (!IsBracketPair(Source[start], Source[end - 1]))
             return null;
 
-        // IronPython lines and columns are 1-based; step inside the brackets on both ends.
+        // IronPython lines and columns are 1-based; step inside the brackets on both ends
         return new ScriptRange(
             new ScriptPosition(collection.Start.Line - 1, collection.Start.Column),
             new ScriptPosition(collection.End.Line - 1, collection.End.Column - 2)
         );
     }
 
+    /// <summary>Whether two characters are a matching bracket pair</summary>
+    /// <param name="open">Character at the span's start</param>
+    /// <param name="close">Character at the span's end</param>
+    /// <returns>True when they pair up</returns>
     private static bool IsBracketPair(char open, char close) =>
         (open, close) is ('[', ']') or ('(', ')') or ('{', '}');
 
+    /// <summary>The element expressions of a list, tuple or set</summary>
+    /// <param name="collection">Collection to read</param>
+    /// <returns>Its items, or empty for anything else</returns>
     private static IReadOnlyList<Expression> ElementExpressions(Expression collection) => collection switch
     {
         ListExpression list => list.Items,
@@ -178,7 +190,11 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         _ => []
     };
 
-    /// <summary>Locates an expression in the raw lines and peels any string delimiters off it.</summary>
+    /// <summary>Locates an expression in the raw lines and peels any string delimiters off it</summary>
+    /// <param name="lines">The script's raw lines</param>
+    /// <param name="expression">Expression to locate</param>
+    /// <param name="kind">Kind it was classified as, which decides whether to peel quotes</param>
+    /// <returns>The value, or null when its indices do not fit the source</returns>
     private ScriptValue? BuildValue(string[] lines, Expression expression, ScriptValueKind kind)
     {
         if (expression.StartIndex < 0 || expression.EndIndex > Source.Length || expression.EndIndex <= expression.StartIndex)
@@ -192,6 +208,8 @@ internal sealed class PythonConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         );
     }
 
+    /// <summary>The assignment's comments in reading order: docstring, block above, then trailing</summary>
+    /// <returns>The comments, or empty when there are none</returns>
     private string[] BuildComments()
     {
         var comments = new List<string>();
