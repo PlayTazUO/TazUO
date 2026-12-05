@@ -14,8 +14,13 @@ internal static class DeathScreen
 
         if (action != 1)
         {
+            if (world.Player == null)
+                return;
+
+            Profile profile = ProfileManager.CurrentProfile;
+
             // Capture the final frame before the death screen is drawn over it.
-            if (ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.ScreenshotOnDeath){
+            if (profile != null && profile.ScreenshotOnDeath){
                 Client.Game.TakeScreenshot("death");
                 GameActions.Print(TazLang.Get("death_screen_disable"), Constants.HUE_WARN);
             }
@@ -23,7 +28,7 @@ internal static class DeathScreen
 
             Client.Game.Audio.PlayMusic(Client.Game.Audio.DeathMusicIndex, true);
 
-            if (ProfileManager.CurrentProfile.EnableDeathScreen)
+            if (profile != null && profile.EnableDeathScreen)
                 world.Player.DeathScreenTimer = Time.Ticks + Constants.DEATH_SCREEN_TIMER;
 
             GameActions.RequestWarMode(world.Player, false);
