@@ -7,6 +7,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.MyraWindows.Widgets.ArtTexture;
+using ClassicUO.Game.UI.MyraWindows.Widgets.Search;
 using ClassicUO.Utility;
 using Myra.Graphics2D.UI;
 using Myra.Graphics2D;
@@ -505,35 +506,16 @@ public static class AutoLootAgentTabContent
         addEntryPanel.Widgets.Add(addFieldsRow);
         addEntryPanel.Widgets.Add(addConfirmRow);
 
-        // Import from character inline panel
-        var importCharPanel = new VerticalStackPanel { Visible = false, Spacing = 4 };
+        // Import from character combo
+        Dictionary<string, List<AutoLootManager.AutoLootConfigEntry>> otherConfigs = AutoLootManager.Instance.GetOtherCharacterConfigs();
+        var importChoices = new Dictionary<string, (string CharacterName, List<AutoLootManager.AutoLootConfigEntry> Configs)>();
+        var importLabels = new List<string>();
 
-        void BuildImportCharPanel()
+        foreach (KeyValuePair<string, List<AutoLootManager.AutoLootConfigEntry>> kv in otherConfigs.OrderBy(c => c.Key))
         {
-            importCharPanel.Widgets.Clear();
-            Dictionary<string, List<AutoLootManager.AutoLootConfigEntry>>? otherConfigs = AutoLootManager.Instance.GetOtherCharacterConfigs();
-
-            if (otherConfigs.Count == 0)
-            {
-                importCharPanel.Widgets.Add(new MyraLabel("No other character configurations found.", MyraLabel.TextStyle.P));
-            }
-            else
-            {
-                importCharPanel.Widgets.Add(new MyraLabel("Select a character to import from:", MyraLabel.TextStyle.H3));
-                foreach (KeyValuePair<string, List<AutoLootManager.AutoLootConfigEntry>> kv in otherConfigs.OrderBy(c => c.Key))
-                {
-                    string charName = kv.Key;
-                    List<AutoLootManager.AutoLootConfigEntry> configs = kv.Value;
-                    importCharPanel.Widgets.Add(new MyraButton($"{charName} ({configs.Count} items)", () =>
-                    {
-                        AutoLootManager.Instance.ImportFromOtherCharacter(charName, configs);
-                        BuildEntriesList();
-                        importCharPanel.Visible = false;
-                    }));
-                }
-            }
-
-            importCharPanel.Widgets.Add(new MyraButton("Cancel", () => importCharPanel.Visible = false));
+            string label = $"{kv.Key} ({kv.Value.Count} items)";
+            importLabels.Add(label);
+            importChoices[label] = (kv.Key, kv.Value);
         }
 
         // Action buttons
@@ -556,11 +538,25 @@ public static class AutoLootAgentTabContent
             GameActions.Print("Exported loot list to your clipboard!", Constants.HUE_SUCCESS);
         }) { Tooltip = "Export your list to clipboard." });
 
-        actionRow.Widgets.Add(new MyraButton("Import from Character", () =>
+        var importCharCombo = new ContainsLevenshteinComboBox(importLabels, label =>
         {
-            BuildImportCharPanel();
-            importCharPanel.Visible = !importCharPanel.Visible;
-        }) { Tooltip = "Import autoloot configuration from another character." });
+            if (label == null || !importChoices.TryGetValue(label, out var choice))
+                return;
+
+            AutoLootManager.Instance.ImportFromOtherCharacter(choice.CharacterName, choice.Configs);
+            BuildEntriesList();
+        })
+        {
+            MinWidth = 250,
+            VerticalAlignment = VerticalAlignment.Center,
+            PlaceholderText = importLabels.Count > 0
+                ? "Import from Character"
+                : "No other character configurations found.",
+            Tooltip = "Import autoloot configuration from another character."
+        };
+
+        MyraStyle.ApplySearchComboBoxPopupBorder(importCharCombo);
+        actionRow.Widgets.Add(importCharCombo);
 
         actionRow.Widgets.Add(new MyraButton("Add Manual Entry", () => addEntryPanel.Visible = !addEntryPanel.Visible));
         actionRow.Widgets.Add(new MyraButton("Add from Target", () =>
@@ -577,7 +573,6 @@ public static class AutoLootAgentTabContent
 
         root.Widgets.Add(actionRow);
         root.Widgets.Add(addEntryPanel);
-        root.Widgets.Add(importCharPanel);
         root.Widgets.Add(new ScrollViewer { MaxHeight = 300, Content = entriesPanel });
 
         return root;
