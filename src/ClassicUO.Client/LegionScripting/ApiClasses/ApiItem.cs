@@ -42,12 +42,12 @@ public class ApiItem : ApiEntity
         {
             Client.Game.UO.World.Mobiles.TryGetValue(item.RootContainer, out Mobile m);
 
-            return m != null ? new ApiMobile(m) : null;
+            return m != null ? new ApiMobile(m, Api) : null;
         }
 
         Client.Game.UO.World.Items.TryGetValue(item.RootContainer, out Item i);
 
-        return i != null ? new ApiItem(i) : null;
+        return i != null ? new ApiItem(i, Api) : null;
     });
 
     /// <summary>
@@ -114,7 +114,8 @@ public class ApiItem : ApiEntity
     /// Initializes a new instance of the <see cref="ApiItem"/> class from an <see cref="Item"/>.
     /// </summary>
     /// <param name="item">The item to wrap.</param>
-    internal ApiItem(Item item) : base(item)
+    /// <param name="api">The script API that created the wrapper, propagated to child wrappers.</param>
+    internal ApiItem(Item item, LegionAPI api = null) : base(item, api)
     {
         if (item == null) return;
 

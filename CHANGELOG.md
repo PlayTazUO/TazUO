@@ -2,6 +2,10 @@
 All notable changes to TazUO will be recorded here.
 
 ---
+
+## 12/06/26
+* ***Fix:*** A stopping Legion script no longer blocks for the full `NameAndProps` timeout when waiting on item or mobile properties - `item.NameAndProps(wait=True)` now aborts with the script like `API.ItemNameAndProps` did, since both share one implementation
+
 ## 12/05/26
 * ***Fix:*** Grid highlight rules with `Allow extra properties` turned off now require every recognized property to meet its configured minimum value too - previously a property below its minimum could still let an item match when its rule was optional
 * ***Fix:*** Receiving the death screen packet no longer crashes with a `NullReferenceException` when the player is not set or no profile is loaded

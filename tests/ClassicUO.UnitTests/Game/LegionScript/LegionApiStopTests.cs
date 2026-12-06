@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using ClassicUO.Game;
 using ClassicUO.LegionScripting;
 using ClassicUO.UnitTests.Fixtures;
 using FluentAssertions;
@@ -55,6 +57,22 @@ public class LegionApiStopTests : IDisposable
         Action pause = () => _api.Pause(10);
 
         pause.Should().Throw<OperationCanceledException>();
+    }
+
+    [Fact]
+    public void NameAndProps_CachedRead_IgnoresCancelledAbortToken()
+    {
+        var world = new World();
+        const uint serial = 0x40000001;
+        world.OPL.Add(serial, 0, "Test Item", "Some property", 0);
+
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        using var lifecycle = new CancellationTokenSource();
+
+        string result = NameAndPropsQuery.Get(world, serial, wait: false, timeout: 0, stop.Token, lifecycle.Token);
+
+        result.Should().Be("Test Item\nSome property");
     }
 
     [Fact]
