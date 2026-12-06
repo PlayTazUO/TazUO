@@ -550,6 +550,20 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
             return false;
         }
 
+        /// <summary>Whether a single item property both matches a rule by name and meets its minimum value.</summary>
+        private bool PropertySatisfiesRule(string normalizedName, double value)
+        {
+            if (_cachedNormalizedRulesProperties.TryGetValue(normalizedName, out (int MinValue, bool IsOptional) rule) &&
+                (rule.MinValue == -1 || value >= rule.MinValue))
+                return true;
+
+            foreach ((string Key, GridHighlightPattern Pattern, int MinValue, bool IsOptional) regexRule in _cachedRegexRulesProperties)
+                if (regexRule.Pattern.IsMatch(normalizedName) && (regexRule.MinValue == -1 || value >= regexRule.MinValue))
+                    return true;
+
+            return false;
+        }
+
         /// <summary>Whether a property line counts as an item property: either a known property name or
         /// one this rule claims, so a rule for a custom property still matches it.</summary>
         private bool IsKnownProperty(string normalizedName) =>
@@ -708,9 +722,9 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
 
             var filteredItemProperties = filteredItemLines.ToDictionary(line => line.Key, line => line.Value);
 
-            // No extra properties allowed: every recognized line must be claimed by a rule.
+            // No extra properties allowed: every recognized line must satisfy a rule, including its minimum value.
             foreach (KeyValuePair<string, (string Original, double Value)> line in filteredItemLines)
-                if (!HasRuleFor(line.Key))
+                if (!PropertySatisfiesRule(line.Key, line.Value.Value))
                     return false;
 
             int matchingPropertiesCount = 0;
