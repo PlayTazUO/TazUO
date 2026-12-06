@@ -5,6 +5,7 @@ All notable changes to TazUO will be recorded here.
 
 ## 12/06/26
 * ***Fix:*** A stopping Legion script no longer blocks for the full `NameAndProps` timeout when waiting on item or mobile properties - `item.NameAndProps(wait=True)` now aborts with the script like `API.ItemNameAndProps` did, since both share one implementation
+* ***Fix:*** Stopping a Legion script now reliably tears it down - a thread that exits on its own during the detach grace period no longer leaves the script stuck as a running entry that cannot be restarted, and a failure during teardown (engine shutdown, gump cleanup, stop tokens) can no longer leave the script half-detached
 
 ## 12/05/26
 * ***Fix:*** Grid highlight rules with `Allow extra properties` turned off now require every recognized property to meet its configured minimum value too - previously a property below its minimum could still let an item match when its rule was optional
