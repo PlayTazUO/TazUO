@@ -516,19 +516,37 @@ namespace ClassicUO.LegionScripting
         /// <see cref="ThreadInterruptedException" /> that surfaces on the thread's next blocking
         /// call - frequently here, taking the dispatch queue's internal lock - which would otherwise
         /// kill the thread before it schedules its own cleanup. The interrupt is one-shot and is
-        /// consumed by the throw, so a single retry cannot be interrupted again.
+        /// consumed by the throw, so a single retry cannot be interrupted again. The cleanup is
+        /// bound to the finishing thread: if the run was detached and a replacement started before
+        /// the action runs, this stale callback must not stop the new run.
         /// </summary>
         /// <param name="script">Script whose thread has finished.</param>
         private static void EnqueueThreadFinishedStop(ScriptFile script)
         {
+            Thread finishedThread = script.ScriptThread;
+
             try
             {
-                MainThreadQueue.EnqueueAction(() => StopScript(script));
+                MainThreadQueue.EnqueueAction(() => StopFinishedThread(script, finishedThread));
             }
             catch (ThreadInterruptedException)
             {
-                MainThreadQueue.EnqueueAction(() => StopScript(script));
+                MainThreadQueue.EnqueueAction(() => StopFinishedThread(script, finishedThread));
             }
+        }
+
+        /// <summary>
+        /// Stops the specific run that finished, unless it was already detached - or replaced by a
+        /// newer run - in the time since the cleanup was queued.
+        /// </summary>
+        /// <param name="script">Script whose thread finished</param>
+        /// <param name="finishedThread">The thread that completed the run</param>
+        private static void StopFinishedThread(ScriptFile script, Thread finishedThread)
+        {
+            if (!ReferenceEquals(script.ScriptThread, finishedThread))
+                return;
+
+            StopScript(script);
         }
 
         private static void ExecutePythonScript(ScriptFile script)
