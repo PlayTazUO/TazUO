@@ -95,6 +95,47 @@ public class GridHighlightMatchTests : IDisposable
         aboveMax.IsMatch(item).Should().BeFalse();
     }
 
+    [Fact]
+    public void PropertyBelowMinimumValue_RejectsMatch_WhenExtraPropertiesAreRejected()
+    {
+        GridHighlightData rule = BuildRuleWithMinimums(("Hit Lightning", 20), ("Damage Increase", 40));
+        var item = new ItemPropertiesData("a magic item\nHit Lightning 10%\nDamage Increase 50%");
+
+        rule.IsMatch(item).Should().BeFalse();
+    }
+
+    [Fact]
+    public void PropertyAtMinimumValue_Matches_WhenExtraPropertiesAreRejected()
+    {
+        GridHighlightData rule = BuildRuleWithMinimums(("Hit Lightning", 20), ("Damage Increase", 40));
+        var item = new ItemPropertiesData("a magic item\nHit Lightning 20%\nDamage Increase 50%");
+
+        rule.IsMatch(item).Should().BeTrue();
+    }
+
+    [Fact]
+    public void RegexPropertyBelowMinimumValue_RejectsMatch_WhenExtraPropertiesAreRejected()
+    {
+        GridHighlightData rule = BuildRuleWithMinimums(("$Hit .*", 20), ("Damage Increase", 40));
+        var item = new ItemPropertiesData("a magic item\nHit Lightning 10%\nDamage Increase 50%");
+
+        rule.IsMatch(item).Should().BeFalse();
+    }
+
+    private static GridHighlightData BuildRuleWithMinimums(params (string Name, int MinValue)[] properties)
+    {
+        var entry = new GridHighlightSetupEntry
+        {
+            AcceptExtraProperties = false,
+            MinimumMatchingProperty = 1
+        };
+
+        foreach ((string name, int minValue) in properties)
+            entry.Properties.Add(new GridHighlightProperty { Name = name, MinValue = minValue, IsOptional = true });
+
+        return new GridHighlightData(entry);
+    }
+
     private static GridHighlightData BuildRuleWithCounts(string propertyName, int maximumProperty)
     {
         var entry = new GridHighlightSetupEntry

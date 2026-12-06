@@ -3,6 +3,7 @@ All notable changes to TazUO will be recorded here.
 
 ---
 ## 12/05/26
+* ***Fix:*** Grid highlight rules with `Allow extra properties` turned off now require every recognized property to meet its configured minimum value too - previously a property below its minimum could still let an item match when its rule was optional
 * ***Fix:*** Receiving the death screen packet no longer crashes with a `NullReferenceException` when the player is not set or no profile is loaded
 * ***Fix:*** Loading a custom or repacked `.uop` file that contains duplicate index entries no longer crashes with `Argument_AddingDuplicateWithKey` (seen with `artLegacyMUL.uop`) - a repeated hash now uses the later entry instead of throwing
 
