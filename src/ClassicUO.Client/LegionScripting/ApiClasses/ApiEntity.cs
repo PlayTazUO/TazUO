@@ -204,25 +204,5 @@ public class ApiEntity : ApiGameObject
     /// <param name="timeout">Timeout in seconds while waiting.</param>
     /// <returns>Name and properties joined by a newline, or an empty string if unavailable.</returns>
     protected string GetNameAndProps(bool wait, int timeout)
-    {
-        if (wait)
-        {
-            System.DateTime expire = System.DateTime.UtcNow.AddSeconds(timeout);
-
-            while (!MainThreadQueue.InvokeOnMainThread(() => Client.Game.UO.World.OPL.Contains(Serial)) && System.DateTime.UtcNow < expire)
-            {
-                System.Threading.Thread.Sleep(100);
-            }
-        }
-
-        return MainThreadQueue.InvokeOnMainThread(() =>
-        {
-            if (Client.Game.UO.World.OPL.TryGetNameAndData(Serial, out string n, out string d))
-            {
-                return n + "\n" + d;
-            }
-
-            return string.Empty;
-        });
-    }
+        => NameAndPropsQuery.Get(Client.Game.UO.World, Serial, wait, timeout, LegionAPI.CurrentAbortToken);
 }

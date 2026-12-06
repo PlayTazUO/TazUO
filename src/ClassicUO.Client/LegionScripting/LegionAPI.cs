@@ -70,11 +70,31 @@ namespace ClassicUO.LegionScripting
         private readonly CancellationToken _cachedToken;
         private readonly CancellationToken _stopToken;
 
+        [ThreadStatic]
+        private static LegionAPI _currentThreadApi;
+
         #endregion
 
         #region Accessors
 
         internal ICallbackChannel CallbackChannel { get; }
+
+        /// <summary>
+        /// The API instance executing on the current thread, or null when no script is running on
+        /// it. Set when a script's scope is created so entity wrappers can honor stop requests
+        /// without carrying a reference to the owning API.
+        /// </summary>
+        internal static LegionAPI CurrentThreadApi
+        {
+            get => _currentThreadApi;
+            set => _currentThreadApi = value;
+        }
+
+        /// <summary>
+        /// Cancels when the current thread's script must abort blocking work (see
+        /// <see cref="AbortRequested" />), or a non-cancellable token outside a script.
+        /// </summary>
+        internal static CancellationToken CurrentAbortToken => _currentThreadApi?._stopToken ?? global::System.Threading.CancellationToken.None;
 
         /// <summary>
         /// Cancels when the script must abort blocking work now: at the end of the OnStop grace
@@ -3495,29 +3515,7 @@ namespace ClassicUO.LegionScripting
         /// <param name="timeout">Timeout in seconds</param>
         /// <returns>Item name and properties, or empty if we don't have them.</returns>
         public string ItemNameAndProps(uint serial, bool wait = false, int timeout = 10)
-        {
-            if (wait)
-            {
-                DateTime expire = DateTime.UtcNow.AddSeconds(timeout);
-
-                while (!OnMain(() => World.OPL.Contains(serial)) && DateTime.UtcNow < expire && !AbortRequested)
-                {
-                    Thread.Sleep(100);
-                }
-            }
-
-            return OnMain
-            (() =>
-                {
-                    if (World.OPL.TryGetNameAndData(serial, out string n, out string d))
-                    {
-                        return n + "\n" + d;
-                    }
-
-                    return string.Empty;
-                }
-            );
-        }
+            => NameAndPropsQuery.Get(World, serial, wait, timeout, _stopToken);
 
         /// <summary>
         /// Requests Object Property List (OPL) data for the specified serials.
