@@ -21,9 +21,20 @@ internal static class NameAndPropsQuery
     /// <param name="serial">Serial of the entity to look up.</param>
     /// <param name="wait">True to wait for the OPL to arrive.</param>
     /// <param name="timeout">Maximum seconds to wait when <paramref name="wait" /> is true.</param>
-    /// <param name="abortToken">Token that aborts the wait when the script must stop.</param>
+    /// <param name="abortToken">Token that aborts the polling wait when the script must stop.</param>
+    /// <param name="lifecycleToken">
+    /// Token for the final cached read. It outlives <paramref name="abortToken" /> so reads still
+    /// complete during the post-OnStop grace period.
+    /// </param>
     /// <returns>Name and properties joined by a newline, or an empty string if unavailable.</returns>
-    public static string Get(World world, uint serial, bool wait, int timeout, CancellationToken abortToken)
+    public static string Get(
+        World world,
+        uint serial,
+        bool wait,
+        int timeout,
+        CancellationToken abortToken,
+        CancellationToken lifecycleToken
+    )
     {
         if (wait)
         {
@@ -37,7 +48,8 @@ internal static class NameAndPropsQuery
             }
         }
 
-        // A cancelled token makes the invoke return default (null), which callers see as "no data".
+        // The final read is a cheap cache lookup, so it is gated by the lifecycle token rather than
+        // the abort token; a cancelled lifecycle token returns default (null), seen as "no data".
         return MainThreadQueue.InvokeOnMainThread(
                    () =>
                    {
@@ -46,7 +58,7 @@ internal static class NameAndPropsQuery
 
                        return string.Empty;
                    },
-                   abortToken
+                   lifecycleToken
                ) ?? string.Empty;
     }
 }

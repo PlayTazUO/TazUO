@@ -59,20 +59,23 @@ public class LegionApiStopTests : IDisposable
     }
 
     [Fact]
-    public async Task CurrentAbortToken_FlowsAcrossAwaitAndThread()
+    public async Task CurrentTokens_FlowAcrossAwaitAndThread()
     {
         _api.StopTokenSource.Cancel();
 
-        bool cancelled = await Task.Run(async () =>
+        bool abortAndLifecycleAreDistinct = await Task.Run(async () =>
         {
             LegionAPI.Current = _api;
 
             await Task.Yield();
 
-            return await Task.Run(() => LegionAPI.CurrentAbortToken.IsCancellationRequested);
+            return await Task.Run(() =>
+                LegionAPI.CurrentAbortToken.IsCancellationRequested
+                && !LegionAPI.CurrentLifecycleToken.IsCancellationRequested
+            );
         });
 
-        cancelled.Should().BeTrue();
+        abortAndLifecycleAreDistinct.Should().BeTrue();
     }
 
     [Fact]

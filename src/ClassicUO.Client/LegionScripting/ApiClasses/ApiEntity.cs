@@ -204,5 +204,12 @@ public class ApiEntity : ApiGameObject
     /// <param name="timeout">Timeout in seconds while waiting.</param>
     /// <returns>Name and properties joined by a newline, or an empty string if unavailable.</returns>
     protected string GetNameAndProps(bool wait, int timeout)
-        => NameAndPropsQuery.Get(Client.Game.UO.World, Serial, wait, timeout, LegionAPI.CurrentAbortToken);
+        => NameAndPropsQuery.Get(
+            Client.Game.UO.World,
+            Serial,
+            wait,
+            timeout,
+            LegionAPI.CurrentAbortToken,
+            LegionAPI.CurrentLifecycleToken
+        );
 }

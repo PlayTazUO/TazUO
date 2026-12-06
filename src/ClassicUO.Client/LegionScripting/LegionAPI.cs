@@ -101,6 +101,18 @@ namespace ClassicUO.LegionScripting
         internal static CancellationToken CurrentAbortToken => _currentApi.Value?.AbortToken ?? global::System.Threading.CancellationToken.None;
 
         /// <summary>
+        /// Cancels only when the script is torn down, so already-cached reads still complete during
+        /// the stop grace period even after <see cref="AbortToken" /> has aborted blocking waits.
+        /// </summary>
+        internal CancellationToken LifecycleToken => _cachedToken;
+
+        /// <summary>
+        /// The lifecycle token of the script that issued the call, or a non-cancellable token
+        /// outside a script.
+        /// </summary>
+        internal static CancellationToken CurrentLifecycleToken => _currentApi.Value?.LifecycleToken ?? global::System.Threading.CancellationToken.None;
+
+        /// <summary>
         /// Cancels when the script must abort blocking work now: at the end of the OnStop grace
         /// period, or immediately when no OnStop callback is registered. This is deliberately
         /// separate from <see cref="CancellationToken" />, which stays alive during graceful
@@ -3519,7 +3531,7 @@ namespace ClassicUO.LegionScripting
         /// <param name="timeout">Timeout in seconds</param>
         /// <returns>Item name and properties, or empty if we don't have them.</returns>
         public string ItemNameAndProps(uint serial, bool wait = false, int timeout = 10)
-            => NameAndPropsQuery.Get(World, serial, wait, timeout, _stopToken);
+            => NameAndPropsQuery.Get(World, serial, wait, timeout, _stopToken, LifecycleToken);
 
         /// <summary>
         /// Requests Object Property List (OPL) data for the specified serials.
