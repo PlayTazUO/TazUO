@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -29,7 +28,7 @@ namespace ClassicUO.LegionScripting
         public static LScriptSettings LScriptSettings { get; private set; }
         public static readonly List<ScriptFile> LoadedScripts = [];
         public static List<ScriptFile> RunningScripts { get; } = [];
-        public static readonly ConcurrentDictionary<int, ScriptFile> PyThreads = new();
+        public static readonly Dictionary<int, ScriptFile> PyThreads = new();
 
         public static event EventHandler<ScriptFile> ScriptStarted;
         public static event EventHandler<ScriptFile> ScriptStopped;
@@ -538,6 +537,7 @@ namespace ClassicUO.LegionScripting
             {
                 script.SetupPythonEngine();
                 script.SetupPythonScope();
+                LegionAPI.Current = script.ScopedApi;
 
                 ScriptSource source = script.PythonEngine.CreateScriptSourceFromString(script.FileContentsJoined, script.FullPath, SourceCodeKind.File);
                 source?.Execute(script.PythonScope);
@@ -568,6 +568,7 @@ namespace ClassicUO.LegionScripting
             {
                 script.SetupCSharpScript();
                 script.SetupCSharpGlobals();
+                LegionAPI.Current = script.ScopedApi;
 
                 // Execute with cancellation support
                 Task<ScriptState<object>> task = script.CSharpCompiledScript.RunAsync(
@@ -913,11 +914,11 @@ namespace ClassicUO.LegionScripting
 
             if (zombieThread != null)
             {
-                PyThreads.TryRemove(zombieThread.ManagedThreadId, out _);
+                PyThreads.Remove(zombieThread.ManagedThreadId);
                 script.ZombieThread = zombieThread;
             }
             else if (script.ScriptThread != null)
-                PyThreads.TryRemove(script.ScriptThread.ManagedThreadId, out _);
+                PyThreads.Remove(script.ScriptThread.ManagedThreadId);
 
             // Route to correct cleanup based on script type
             if (script.Type == ScriptFile.ScriptType.CSharp)

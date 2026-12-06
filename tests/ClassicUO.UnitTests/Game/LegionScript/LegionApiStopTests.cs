@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using ClassicUO.LegionScripting;
 using ClassicUO.UnitTests.Fixtures;
 using FluentAssertions;
@@ -55,6 +56,23 @@ public class LegionApiStopTests : IDisposable
         Action pause = () => _api.Pause(10);
 
         pause.Should().Throw<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task CurrentAbortToken_FlowsAcrossAwaitAndThread()
+    {
+        _api.StopTokenSource.Cancel();
+
+        bool cancelled = await Task.Run(async () =>
+        {
+            LegionAPI.Current = _api;
+
+            await Task.Yield();
+
+            return await Task.Run(() => LegionAPI.CurrentAbortToken.IsCancellationRequested);
+        });
+
+        cancelled.Should().BeTrue();
     }
 
     [Fact]

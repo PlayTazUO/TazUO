@@ -70,6 +70,8 @@ namespace ClassicUO.LegionScripting
         private readonly CancellationToken _cachedToken;
         private readonly CancellationToken _stopToken;
 
+        private static readonly AsyncLocal<LegionAPI> _currentApi = new();
+
         #endregion
 
         #region Accessors
@@ -77,19 +79,26 @@ namespace ClassicUO.LegionScripting
         internal ICallbackChannel CallbackChannel { get; }
 
         /// <summary>
+        /// The API instance whose script is executing in the current async flow, or null outside a
+        /// script. Flows across <c>await</c> and thread hops, so user code (including entity
+        /// wrappers created elsewhere) can resolve the issuing script's stop signal from any thread.
+        /// </summary>
+        internal static LegionAPI Current
+        {
+            get => _currentApi.Value;
+            set => _currentApi.Value = value;
+        }
+
+        /// <summary>
         /// Cancels when the script must abort blocking work (see <see cref="AbortRequested" />).
         /// </summary>
         internal CancellationToken AbortToken => _stopToken;
 
         /// <summary>
-        /// Cancels when the script running on the current thread must abort blocking work, or a
-        /// non-cancellable token outside a script. Resolved from the calling thread because script
-        /// API instances are often created on a different thread from the one user code runs on.
+        /// Cancels when the script that issued the call must abort blocking work, or a
+        /// non-cancellable token outside a script.
         /// </summary>
-        internal static CancellationToken CurrentAbortToken =>
-            LegionScripting.PyThreads.TryGetValue(Environment.CurrentManagedThreadId, out ScriptFile script)
-                ? script.ScopedApi?.AbortToken ?? global::System.Threading.CancellationToken.None
-                : global::System.Threading.CancellationToken.None;
+        internal static CancellationToken CurrentAbortToken => _currentApi.Value?.AbortToken ?? global::System.Threading.CancellationToken.None;
 
         /// <summary>
         /// Cancels when the script must abort blocking work now: at the end of the OnStop grace
