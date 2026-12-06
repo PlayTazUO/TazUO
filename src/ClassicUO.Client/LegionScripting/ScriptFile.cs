@@ -184,7 +184,6 @@ public partial class ScriptFile : IDisposable
         PythonScope = PythonEngine.CreateScope();
         var api = new LegionAPI(new PythonCallbackChannel(PythonEngine), this);
         ScopedApi = api;
-        LegionAPI.CurrentThreadApi = api;
         PythonEngine.GetBuiltinModule().SetVariable("API", api);
     }
 
@@ -291,7 +290,6 @@ public partial class ScriptFile : IDisposable
     {
         var api = new LegionAPI(new CSharpCallbackChannel(), this);
         ScopedApi = api;
-        LegionAPI.CurrentThreadApi = api;
     }
 
     public void CSharpScriptStopped()

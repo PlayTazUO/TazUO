@@ -70,9 +70,6 @@ namespace ClassicUO.LegionScripting
         private readonly CancellationToken _cachedToken;
         private readonly CancellationToken _stopToken;
 
-        [ThreadStatic]
-        private static LegionAPI _currentThreadApi;
-
         #endregion
 
         #region Accessors
@@ -80,21 +77,19 @@ namespace ClassicUO.LegionScripting
         internal ICallbackChannel CallbackChannel { get; }
 
         /// <summary>
-        /// The API instance executing on the current thread, or null when no script is running on
-        /// it. Set when a script's scope is created so entity wrappers can honor stop requests
-        /// without carrying a reference to the owning API.
+        /// Cancels when the script must abort blocking work (see <see cref="AbortRequested" />).
         /// </summary>
-        internal static LegionAPI CurrentThreadApi
-        {
-            get => _currentThreadApi;
-            set => _currentThreadApi = value;
-        }
+        internal CancellationToken AbortToken => _stopToken;
 
         /// <summary>
-        /// Cancels when the current thread's script must abort blocking work (see
-        /// <see cref="AbortRequested" />), or a non-cancellable token outside a script.
+        /// Cancels when the script running on the current thread must abort blocking work, or a
+        /// non-cancellable token outside a script. Resolved from the calling thread because script
+        /// API instances are often created on a different thread from the one user code runs on.
         /// </summary>
-        internal static CancellationToken CurrentAbortToken => _currentThreadApi?._stopToken ?? global::System.Threading.CancellationToken.None;
+        internal static CancellationToken CurrentAbortToken =>
+            LegionScripting.PyThreads.TryGetValue(Environment.CurrentManagedThreadId, out ScriptFile script)
+                ? script.ScopedApi?.AbortToken ?? global::System.Threading.CancellationToken.None
+                : global::System.Threading.CancellationToken.None;
 
         /// <summary>
         /// Cancels when the script must abort blocking work now: at the end of the OnStop grace
