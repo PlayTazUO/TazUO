@@ -537,7 +537,6 @@ namespace ClassicUO.LegionScripting
             {
                 script.SetupPythonEngine();
                 script.SetupPythonScope();
-                LegionAPI.Current = script.ScopedApi;
 
                 ScriptSource source = script.PythonEngine.CreateScriptSourceFromString(script.FileContentsJoined, script.FullPath, SourceCodeKind.File);
                 source?.Execute(script.PythonScope);
@@ -568,7 +567,6 @@ namespace ClassicUO.LegionScripting
             {
                 script.SetupCSharpScript();
                 script.SetupCSharpGlobals();
-                LegionAPI.Current = script.ScopedApi;
 
                 // Execute with cancellation support
                 Task<ScriptState<object>> task = script.CSharpCompiledScript.RunAsync(

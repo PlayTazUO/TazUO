@@ -1,5 +1,6 @@
 using System;
-using System.Threading.Tasks;
+using System.Threading;
+using ClassicUO.Game;
 using ClassicUO.LegionScripting;
 using ClassicUO.UnitTests.Fixtures;
 using FluentAssertions;
@@ -59,23 +60,19 @@ public class LegionApiStopTests : IDisposable
     }
 
     [Fact]
-    public async Task CurrentTokens_FlowAcrossAwaitAndThread()
+    public void NameAndProps_CachedRead_IgnoresCancelledAbortToken()
     {
-        _api.StopTokenSource.Cancel();
+        var world = new World();
+        const uint serial = 0x40000001;
+        world.OPL.Add(serial, 0, "Test Item", "Some property", 0);
 
-        bool abortAndLifecycleAreDistinct = await Task.Run(async () =>
-        {
-            LegionAPI.Current = _api;
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        using var lifecycle = new CancellationTokenSource();
 
-            await Task.Yield();
+        string result = NameAndPropsQuery.Get(world, serial, wait: false, timeout: 0, stop.Token, lifecycle.Token);
 
-            return await Task.Run(() =>
-                LegionAPI.CurrentAbortToken.IsCancellationRequested
-                && !LegionAPI.CurrentLifecycleToken.IsCancellationRequested
-            );
-        });
-
-        abortAndLifecycleAreDistinct.Should().BeTrue();
+        result.Should().Be("Test Item\nSome property");
     }
 
     [Fact]

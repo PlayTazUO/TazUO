@@ -21,12 +21,36 @@ public class ApiEntity : ApiGameObject
     /// Initializes a new instance of the <see cref="ApiEntity"/> class from an <see cref="Entity"/>.
     /// </summary>
     /// <param name="entity">The entity to wrap.</param>
-    internal ApiEntity(Entity entity) : base(entity)
+    /// <param name="api">
+    /// The script API that created the wrapper, used to observe its stop signal while waiting on OPL
+    /// data. Null for wrappers created outside a script (event args are bound when dispatched).
+    /// </param>
+    internal ApiEntity(Entity entity, LegionAPI api = null) : base(entity)
     {
+        Api = api;
+
         if (entity == null) return; //Prevent crashes for invalid entities.
 
         Serial = entity.Serial;
         this.entity = entity;
+    }
+
+    /// <summary>
+    /// Returns this wrapper if it is already bound to an API, otherwise a new wrapper of the same
+    /// kind bound to <paramref name="api" />. Used to attach the receiving script to a shared event
+    /// argument without mutating it for other scripts.
+    /// </summary>
+    /// <param name="api">The API the returned wrapper should belong to.</param>
+    internal ApiEntity Bind(LegionAPI api)
+    {
+        if (Api != null || entity == null) return this;
+
+        return entity switch
+        {
+            Mobile mobile => new ApiMobile(mobile, api),
+            Item item => new ApiItem(item, api),
+            _ => new ApiEntity(entity, api),
+        };
     }
 
     /// <summary>
@@ -177,6 +201,8 @@ public class ApiEntity : ApiGameObject
     }
 
     protected Entity entity;
+    private protected readonly LegionAPI Api;
+
     protected Entity GetEntity()
     {
         if (entity != null && !entity.IsDestroyed && entity.Serial == Serial) return entity;
@@ -209,7 +235,7 @@ public class ApiEntity : ApiGameObject
             Serial,
             wait,
             timeout,
-            LegionAPI.CurrentAbortToken,
-            LegionAPI.CurrentLifecycleToken
+            Api?.AbortToken ?? default,
+            Api?.LifecycleToken ?? default
         );
 }
