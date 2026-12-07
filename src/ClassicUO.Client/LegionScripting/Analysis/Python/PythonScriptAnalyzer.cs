@@ -61,24 +61,33 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
     /// <inheritdoc />
     public override ScriptValueProblem ValidateValue(ScriptConstantSymbol constant, string editedText)
     {
-        string rendered = constant.Value.Render(editedText);
-        var errors = new CountingErrorSink();
-        PythonAst? tree = ParseModule($"_ = {rendered}", errors);
+        // Per keystroke on arbitrary text - a throwing parser reports a problem, not escapes to the UI.
+        try
+        {
+            string rendered = constant.Value.Render(editedText);
+            var errors = new CountingErrorSink();
+            PythonAst? tree = ParseModule($"_ = {rendered}", errors);
 
-        if (tree is null || errors.Count > 0)
+            if (tree is null || errors.Count > 0)
+                return ScriptValueProblem.Syntax;
+
+            // Parsing cleanly is not enough: `5; print(1)` is two legal statements on one line, and writing
+            // it would graft the second into the declaration.
+            if (SoleAssignedValue(tree) is not { } replacement)
+                return ScriptValueProblem.Syntax;
+
+            if (constant.ValidationKind is not { } declared)
+                return ScriptValueProblem.None;
+
+            return IsAssignable(declared, PythonConstantMeta.KindOf(replacement))
+                ? ScriptValueProblem.None
+                : ScriptValueProblem.Type;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Failed to validate Python constant '{constant.Name}': {ex}");
             return ScriptValueProblem.Syntax;
-
-        // Parsing cleanly is not enough: `5; print(1)` is two legal statements on one line, and writing
-        // it would graft the second into the declaration.
-        if (SoleAssignedValue(tree) is not { } replacement)
-            return ScriptValueProblem.Syntax;
-
-        if (constant.ValidationKind is not { } declared)
-            return ScriptValueProblem.None;
-
-        return IsAssignable(declared, PythonConstantMeta.KindOf(replacement))
-            ? ScriptValueProblem.None
-            : ScriptValueProblem.Type;
+        }
     }
 
     /// <summary>Every constant assignment in the requested scopes, with its syntactic detail intact</summary>

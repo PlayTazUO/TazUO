@@ -17,6 +17,7 @@ using ClassicUO.LegionScripting.Analysis;
 using ClassicUO.LegionScripting.Analysis.CSharp;
 using ClassicUO.LegionScripting.Analysis.Python;
 using ClassicUO.Utility.Debounce;
+using ClassicUO.Utility.Logging;
 using FontStashSharp.RichText;
 using Microsoft.Xna.Framework;
 using Myra.Graphics2D;
@@ -151,9 +152,9 @@ public class ScriptConstantsEditorWindow : MyraControl
     public ScriptConstantsEditorWindow(ScriptFile script) : base(script.FileName + " " + TazLang.Get("script_constants_title_suffix", "Constants"))
     {
         _script = script;
-        _validationDebounce = new Debounce(() => MainThreadQueue.EnqueueAction(RunValidation), VALIDATION_DEBOUNCE_MS);
-        _resizeThaw = new Debounce(() => MainThreadQueue.EnqueueAction(ThawGrid), RESIZE_DEBOUNCE_MS);
-        _filterDebounce = new Debounce(() => MainThreadQueue.EnqueueAction(BuildConstantsGrid), FILTER_DEBOUNCE_MS);
+        _validationDebounce = new Debounce(() => Enqueue(RunValidation), VALIDATION_DEBOUNCE_MS);
+        _resizeThaw = new Debounce(() => Enqueue(ThawGrid), RESIZE_DEBOUNCE_MS);
+        _filterDebounce = new Debounce(() => Enqueue(BuildConstantsGrid), FILTER_DEBOUNCE_MS);
 
         Build();
         CenterInViewPort();
@@ -191,6 +192,27 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     #region Private methods
 
+    /// <summary>Queues work for the UI thread, catching a throw that would drop the frame's queue</summary>
+    /// <param name="action">Work to run on the UI thread</param>
+    /// <remarks>
+    ///     <see cref="MainThreadQueue" /> invokes queued actions unguarded. Bubbling the dispatch instead
+    ///     deadlocks - <see cref="Debounce" /> holds its lock across the call, and <see cref="Dispose" /> wants it.
+    /// </remarks>
+    private void Enqueue(Action action) => MainThreadQueue.EnqueueAction(() =>
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Script constants window action failed - {ex}");
+
+            if (!IsDisposed)
+                ShowStatus(TazLang.GetEx("script_constants_error", "Error: {0}", [ex.Message]), 5);
+        }
+    });
+
     #region Layout
 
     /// <summary>Builds the window's content and fixes its size behavior</summary>
@@ -220,8 +242,9 @@ public class ScriptConstantsEditorWindow : MyraControl
 
         ApplyInitialSize();
 
-        // Frozen on the leading edge, so the first frame of a drag is already cheap.
-        _rootWindow.SizeChanged += (_, _) =>
+        // Frozen on the leading edge, so the first frame of a drag is already cheap. Resized, not
+        // SizeChanged - Myra fires the latter for resets and restores too, stranding the grid frozen.
+        _rootWindow.Resized += (_, _) =>
         {
             _constantsPanel.IsLayoutFrozen = true;
             _resizeThaw.Invoke();
@@ -284,7 +307,9 @@ public class ScriptConstantsEditorWindow : MyraControl
         includeLocals.IsCheckedChanged += (_, _) =>
         {
             _includeCallableScope = includeLocals.IsChecked;
-            BeginAnalysis();
+
+            // Only changes what is listed, so unsaved edits survive it.
+            BeginAnalysis(preserveEdits: true);
         };
 
         toolbar.Widgets.Add(includeLocals);
@@ -412,24 +437,17 @@ public class ScriptConstantsEditorWindow : MyraControl
     ///     Analyzes the script on a worker and rebuilds the grid when it lands. Lines are snapshotted
     ///     first, so the worker never reads a field the UI thread may replace under it.
     /// </summary>
+    /// <param name="preserveEdits">Carry unsaved edits onto the new symbols; for a re-list that leaves the file untouched</param>
     /// <remarks>Each call takes a new generation; a superseded result is discarded, not rendered</remarks>
-    private void BeginAnalysis()
+    private void BeginAnalysis(bool preserveEdits = false)
     {
         int generation = ++_analysisGeneration;
 
-        // Nothing on screen yet means there is nothing worth keeping during the parse.
-        bool isFirstAnalysis = _constants.Count == 0;
-
-        // Nulled with the list, or a filter rebuilding mid-parse renders the empty state over the
-        // "analyzing" message.
-        _analyzer = null;
-        _constants.Clear();
-        _validators.Clear();
         _filterDebounce.Cancel();
 
-        // A re-analysis leaves the existing rows up until the new ones replace them; clearing first
-        // collapses and regrows the grid, which for a millisecond parse is pure flicker.
-        if (isFirstAnalysis)
+        // Existing rows stay up until the new ones replace them. Clearing here would both flicker and
+        // strand a mid-parse edit on an entry no longer in _constants, which OnEntryChanged reads as clean.
+        if (_constants.Count == 0)
         {
             _constantsPanel.Widgets.Clear();
             _constantsPanel.Widgets.Add(new MyraLabel(TazLang.Get("script_constants_analyzing"), MyraLabel.TextStyle.P));
@@ -447,7 +465,7 @@ public class ScriptConstantsEditorWindow : MyraControl
             ScriptAnalyzer analyzer = isCSharp ? new CSharpScriptAnalyzer(lines) : new PythonScriptAnalyzer(lines);
             ScriptConstantSymbol[] symbols = analyzer.GetConstants(scopes);
 
-            MainThreadQueue.EnqueueAction(() => OnAnalysisComplete(generation, analyzer, lines, symbols));
+            Enqueue(() => OnAnalysisComplete(generation, analyzer, lines, symbols, preserveEdits));
         });
     }
 
@@ -458,6 +476,11 @@ public class ScriptConstantsEditorWindow : MyraControl
     /// <remarks>
     ///     Re-read rather than trusting the cached array: the script editor, another constants window or
     ///     an external editor may have replaced the contents since.
+    ///     <para>
+    ///         On the UI thread despite the IO - <see cref="ScriptFile.ReadFromFile" /> also rebuilds
+    ///         <c>FileContentsJoined</c> and drops the compiled script, state a running script shares.
+    ///         A side-effect-free read belongs with the wider <c>ReadFromFile</c> cleanup.
+    ///     </para>
     /// </remarks>
     private string[] ReadCurrentLines()
     {
@@ -474,11 +497,13 @@ public class ScriptConstantsEditorWindow : MyraControl
     /// <param name="analyzer">Analyzer that produced the symbols; kept for validating edits</param>
     /// <param name="lines">The lines the symbols were located against</param>
     /// <param name="symbols">The constants found</param>
+    /// <param name="preserveEdits">Whether unsaved edits carry over onto the new symbols</param>
     private void OnAnalysisComplete(
         int generation,
         ScriptAnalyzer analyzer,
         string[] lines,
-        ScriptConstantSymbol[] symbols
+        ScriptConstantSymbol[] symbols,
+        bool preserveEdits
     )
     {
         // Analysis runs off-thread and several can overlap, so only the newest invocation's results
@@ -486,13 +511,53 @@ public class ScriptConstantsEditorWindow : MyraControl
         if (IsDisposed || generation != _analysisGeneration)
             return;
 
+        // The entries hold the edits, so snapshot before replacing them.
+        Dictionary<string, string>? preserved = preserveEdits ? DirtyEditsByName() : null;
+
         _analyzer = analyzer;
         _analyzedLines = lines;
         _constants.Clear();
         _constants.AddRange(symbols.Select(symbol => new ScriptConstantEdit(symbol)));
-        SetDirty(false);
+
+        SetDirty(preserved is not null && RestoreEdits(preserved) > 0);
 
         BuildConstantsGrid();
+    }
+
+    /// <summary>The unsaved edits, keyed by scope-qualified name</summary>
+    /// <returns>Each dirty entry's edited value</returns>
+    /// <remarks>First occurrence wins - Python can bind one module-level name twice</remarks>
+    private Dictionary<string, string> DirtyEditsByName()
+    {
+        var edits = new Dictionary<string, string>();
+
+        foreach (ScriptConstantEdit entry in _constants)
+            if (entry.IsDirty)
+                edits.TryAdd(entry.Constant.FullName, entry.EditValue);
+
+        return edits;
+    }
+
+    /// <summary>Re-applies unsaved edits to new entries carrying the same name</summary>
+    /// <param name="edits">Edited values, keyed by scope-qualified name</param>
+    /// <returns>How many entries ended up dirty</returns>
+    /// <remarks>An edit whose name is gone from the new set is dropped - it has no row left to live in</remarks>
+    private int RestoreEdits(Dictionary<string, string> edits)
+    {
+        int dirty = 0;
+
+        foreach (ScriptConstantEdit entry in _constants)
+        {
+            if (!edits.TryGetValue(entry.Constant.FullName, out string? edited))
+                continue;
+
+            entry.EditValue = edited;
+
+            if (entry.IsDirty)
+                dirty++;
+        }
+
+        return dirty;
     }
 
     #endregion
@@ -761,18 +826,49 @@ public class ScriptConstantsEditorWindow : MyraControl
         ShowStatus(TazLang.Get("script_constants_refreshed"), 3);
     }
 
-    /// <summary>
-    ///     Writes every edited value back, replacing only its initializer span. Aborts before touching
-    ///     the file if any span no longer matches what was analyzed, which means the file changed
-    ///     underneath the window and blind offsets would corrupt it.
-    /// </summary>
+    /// <summary>Saves any edits done by the user, prompting for confirmation if any failed validation</summary>
     private void SaveConstants()
+    {
+        if (!_hasUnsavedChanges)
+            return;
+
+        // Debounced, so a click soon after a keystroke would otherwise judge a value nobody has checked.
+        RunValidation();
+
+        int invalid = _constants.Count(entry => entry.IsDirty && entry.Problem != ScriptValueProblem.None);
+
+        if (invalid == 0)
+        {
+            WriteConstants();
+            return;
+        }
+
+        UIManager.Add(new ConfirmationModal(
+            TazLang.Get("script_constants_invalid_title"),
+            TazLang.GetEx(
+                "script_constants_invalid_question",
+                "{0} value(s) are not valid. Saving them may break the script.",
+                [invalid.ToString()]
+            ),
+            // Modal outlives this call, so the window may be gone when it answers.
+            confirmed =>
+            {
+                if (confirmed && !IsDisposed)
+                    WriteConstants();
+            },
+            TazLang.Get("script_constants_invalid_confirm")
+        ));
+    }
+
+    /// <summary>Writes every edited value into the analyzed lines and saves the script</summary>
+    /// <remarks>
+    ///     Aborts before touching the file if any span drifted - the file changed underneath, and blind
+    ///     offsets would corrupt it.
+    /// </remarks>
+    private void WriteConstants()
     {
         try
         {
-            if (!_hasUnsavedChanges)
-                return;
-
             // No analyzed lines means no spans to trust, so there is nothing safe to write.
             if (_analyzedLines.Length == 0)
             {

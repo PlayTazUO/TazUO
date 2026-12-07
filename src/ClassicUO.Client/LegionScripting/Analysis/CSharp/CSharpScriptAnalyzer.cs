@@ -52,29 +52,38 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
     /// <inheritdoc />
     public override ScriptValueProblem ValidateValue(ScriptConstantSymbol constant, string editedText)
     {
-        string rendered = constant.Value.Render(editedText);
+        // Per keystroke on arbitrary text - a throwing parser reports a problem, not escapes to the UI.
+        try
+        {
+            string rendered = constant.Value.Render(editedText);
 
-        // Wrapped in an assignment, so a value that is not an expression fails to parse rather than
-        // being silently accepted the way a bare expression parse would.
-        SyntaxTree tree = CSharpSyntaxTree.ParseText(
-            $"_ = {rendered};",
-            new CSharpParseOptions(kind: SourceCodeKind.Script)
-        );
+            // Wrapped in an assignment, so a value that is not an expression fails to parse rather than
+            // being silently accepted the way a bare expression parse would.
+            SyntaxTree tree = CSharpSyntaxTree.ParseText(
+                $"_ = {rendered};",
+                new CSharpParseOptions(kind: SourceCodeKind.Script)
+            );
 
-        if (tree.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+            if (tree.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+                return ScriptValueProblem.Syntax;
+
+            // Parsing cleanly is not enough: `5; DoThing()` is two legal statements, and writing it would
+            // graft the second into the declaration.
+            if (!IsSoleAssignment(tree.GetRoot(), out ExpressionSyntax? replacement))
+                return ScriptValueProblem.Syntax;
+
+            if (constant.ValidationKind is not { } declared)
+                return ScriptValueProblem.None;
+
+            return IsAssignable(declared, CSharpConstantMeta.KindOf(replacement))
+                ? ScriptValueProblem.None
+                : ScriptValueProblem.Type;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Failed to validate C# constant '{constant.Name}': {ex}");
             return ScriptValueProblem.Syntax;
-
-        // Parsing cleanly is not enough: `5; DoThing()` is two legal statements, and writing it would
-        // graft the second into the declaration.
-        if (!IsSoleAssignment(tree.GetRoot(), out ExpressionSyntax? replacement))
-            return ScriptValueProblem.Syntax;
-
-        if (constant.ValidationKind is not { } declared)
-            return ScriptValueProblem.None;
-
-        return IsAssignable(declared, CSharpConstantMeta.KindOf(replacement))
-            ? ScriptValueProblem.None
-            : ScriptValueProblem.Type;
+        }
     }
 
     /// <summary>Whether a validation probe parsed as nothing but the assignment it was wrapped in</summary>
