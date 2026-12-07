@@ -2,6 +2,29 @@
 All notable changes to TazUO will be recorded here.
 
 ---
+
+## 12/06/26
+* ***Fix:*** A stopping Legion script no longer blocks for the full `NameAndProps` timeout when waiting on item or mobile properties - `item.NameAndProps(wait=True)` now aborts with the script like `API.ItemNameAndProps` did, since both share one implementation
+* ***Fix:*** Stopping a Legion script now reliably tears it down - a thread that exits on its own during the detach grace period no longer leaves the script stuck as a running entry that cannot be restarted, and a failure during teardown (engine shutdown, gump cleanup, stop tokens) can no longer leave the script half-detached
+
+## 12/05/26
+* ***Fix:*** Grid highlight rules with `Allow extra properties` turned off now require every recognized property to meet its configured minimum value too - previously a property below its minimum could still let an item match when its rule was optional
+* ***Fix:*** Receiving the death screen packet no longer crashes with a `NullReferenceException` when the player is not set or no profile is loaded
+* ***Fix:*** Loading a custom or repacked `.uop` file that contains duplicate index entries no longer crashes with `Argument_AddingDuplicateWithKey` (seen with `artLegacyMUL.uop`) - a repeated hash now uses the later entry instead of throwing
+
+## 12/04/26
+* ***Feature:*** Auto loot and Scavenger's `Add Manual Entry` now opens in its own dialog instead of expanding a row inside the assistant window, keeping that window uncluttered
+* ***Fix:*** Labeled inputs in quick options windows are now aligned to a common label width, so rows with wider input boxes no longer start further right than the others
+* ***Feature:*** Auto loot and Scavenger now ask for confirmation before adding an entry that filters nothing (any graphic, any hue, no regex), since such an entry matches every item the agent sees - cancelling leaves the add form filled in so the filters can be narrowed
+* ***Feature:*** Auto loot and Scavenger's `Import from Character` control is now a searchable dropdown in the action row, listing each character with their entry count - picking one imports that character's list immediately
+* ***Legion:*** Item and mobile wrappers now compare by serial, so `item1 == item2` is true when they refer to the same in-world object even if the two were obtained from separate API calls, and they can be used as set/dict keys - `is` still checks whether they are the same Python object
+* ***Fix:*** Party chat now shows the sender's name when the member is out of range or on another facet, including after they relog - the name is remembered from when they were last seen and refreshed from the party status packets the server sends for members that are not loaded
+
+## 12/03/26
+* ***Feature:*** Scavenger lists are now per character instead of shared across every character on a server, and the Scavenger tab has an `Import from Character` option to bring another character's entries into the selected list. Existing server-wide lists are copied to every character on the server the first time the client loads them, so nothing is lost
+* ***Feature:*** Grid highlight configs can now match item names and properties with regular expressions - prefix an item name, property, disqualifying property or rarity filter with `$` (for example `$ring of`) to match it as a case-insensitive regex, while entries without the prefix still match literally
+* ***Fix:*** Grid highlight rules with `Allow extra properties` turned off no longer match items carrying skill bonuses that are not in the rule - skill lines (including skills a server adds or renames) are now counted as item properties, can be configured as properties themselves, and appear in the property suggestion list
+
 ## 11/28/26
 * ***Legion:*** Script shutdown is now graceful: `API.StopRequested` becomes true while an `OnStop` callback runs, and the main-thread cancellation token is only cancelled when the script is torn down - so `API.SysMsg` and other main-thread calls still work inside `OnStop`, `with` and `try-finally` cleanup
 * ***Legion:*** `API.Pause` and blocking API waits now abort when the `OnStop` grace period ends instead of as soon as a stop is requested, letting cleanup code use the API during the grace window (up to 5 seconds)

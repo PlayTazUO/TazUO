@@ -17,6 +17,8 @@ namespace ClassicUO.IO
         private const uint UOP_MAGIC_NUMBER = 0x50594D;
         private readonly bool _hasExtra;
         private readonly string _pattern;
+        // Indexed rather than added: shard-repacked/custom UOPs can contain duplicate hashes,
+        // and the later entry is the newer one. Add() would throw Argument_AddingDuplicateWithKey.
         private readonly Dictionary<ulong, UOFileIndex> _hashes = new Dictionary<ulong, UOFileIndex>();
 
         public UOFileUop(string path, string pattern, bool hasextra = false) : base(path)
@@ -95,38 +97,30 @@ namespace ClassicUO.IO
                         int extra1 = ReadInt32();
                         int extra2 = ReadInt32();
 
-                        _hashes.Add
+                        _hashes[hash] = new UOFileIndex
                         (
-                            hash,
-                            new UOFileIndex
-                            (
-                                null,
-                                offset + 8,
-                                compressedLength - 8,
-                                decompressedLength,
-                                (CompressionType)flag,
-                                extra1,
-                                extra2
-                            )
+                            null,
+                            offset + 8,
+                            compressedLength - 8,
+                            decompressedLength,
+                            (CompressionType)flag,
+                            extra1,
+                            extra2
                         );
 
                         Seek(pos, System.IO.SeekOrigin.Begin);
                     }
                     else
                     {
-                        _hashes.Add
+                        _hashes[hash] = new UOFileIndex
                         (
-                            hash,
-                            new UOFileIndex
-                            (
-                                null,
-                                offset,
-                                compressedLength,
-                                decompressedLength,
-                                (CompressionType)flag,
-                                0,
-                                0
-                            )
+                            null,
+                            offset,
+                            compressedLength,
+                            decompressedLength,
+                            (CompressionType)flag,
+                            0,
+                            0
                         );
                     }
                 }

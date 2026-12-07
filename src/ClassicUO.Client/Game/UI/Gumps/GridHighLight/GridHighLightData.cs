@@ -185,11 +185,14 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
         }
 
         private List<string> _cachedNormalizedRulesExcludeNegatives;
+        private List<GridHighlightPattern> _cachedRegexRulesExcludeNegatives;
         private HashSet<string> _cachedNormalizedRulesRequiredRarities;
+        private List<GridHighlightPattern> _cachedRegexRulesRequiredRarities;
         private HashSet<string> _cachedNormalizedAllRarities;
         private HashSet<string> _cachedNormalizedAllProperties;
         private HashSet<string> _cachedNormalizedAllNegatives;
         private Dictionary<string, (int MinValue, bool IsOptional)> _cachedNormalizedRulesProperties;
+        private List<(string Key, GridHighlightPattern Pattern, int MinValue, bool IsOptional)> _cachedRegexRulesProperties;
         private static readonly List<ItemPropertiesData> _reusableItemData = new(3);
         private static readonly List<uint> _reusableRequeueItems = new();
         private bool _cacheValid = false;
@@ -392,26 +395,32 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
 
         public bool DoesPropertyMatch(ItemPropertiesData.SinglePropertyData property)
         {
-            foreach (GridHighlightProperty rule in Properties)
+            EnsureCache();
+
+            string nProp = Normalize(property.Name);
+            string nOriginal = Normalize(property.OriginalString);
+
+            foreach (KeyValuePair<string, (int MinValue, bool IsOptional)> rule in _cachedNormalizedRulesProperties)
             {
-                string nProp = Normalize(property.Name);
-                string nRule = Normalize(rule.Name);
+                if (!nProp.Contains(rule.Key, StringComparison.OrdinalIgnoreCase) &&
+                    !nOriginal.Contains(rule.Key, StringComparison.OrdinalIgnoreCase))
+                    continue;
 
-                bool nameMatch = nProp.Equals(nRule, StringComparison.OrdinalIgnoreCase) ||
-                                 nProp.Contains(nRule, StringComparison.OrdinalIgnoreCase) ||
-                                 Normalize(property.OriginalString).Contains(nRule, StringComparison.OrdinalIgnoreCase);
+                if (rule.Value.MinValue == -1 || (property.FirstValue.HasValue && property.FirstValue.Value >= rule.Value.MinValue))
+                    return true;
+            }
 
-                bool valueMatch = rule.MinValue == -1 || (property.FirstValue.HasValue && property.FirstValue.Value >= rule.MinValue);
+            foreach ((string Key, GridHighlightPattern Pattern, int MinValue, bool IsOptional) rule in _cachedRegexRulesProperties)
+            {
+                if (!rule.Pattern.MatchesEither(nProp, nOriginal))
+                    continue;
 
-                if (nameMatch && valueMatch)
+                if (rule.MinValue == -1 || (property.FirstValue.HasValue && property.FirstValue.Value >= rule.MinValue))
                     return true;
             }
 
             // rarities
-            if (RequiredRarities.Any(r => Normalize(property.Name).Equals(Normalize(r), StringComparison.OrdinalIgnoreCase)))
-                return true;
-
-            return false;
+            return IsRequiredRarity(nProp);
         }
 
         public void InvalidateCache()
@@ -428,15 +437,38 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
             _cachedNormalizedAllRarities = new HashSet<string>(
                 GridHighlightRules.RarityProperties.Select(Normalize), StringComparer.OrdinalIgnoreCase) ?? new();
             _cachedNormalizedAllProperties = new HashSet<string>(
-                GridHighlightRules.Properties.Concat(GridHighlightRules.SlayerProperties).Concat(GridHighlightRules.SuperSlayerProperties).Select(Normalize), StringComparer.OrdinalIgnoreCase) ?? new();
+                GridHighlightRules.Properties
+                    .Concat(GridHighlightRules.SlayerProperties)
+                    .Concat(GridHighlightRules.SuperSlayerProperties)
+                    .Concat(GridHighlightRules.SkillProperties)
+                    .Select(Normalize),
+                StringComparer.OrdinalIgnoreCase) ?? new();
             _cachedNormalizedAllNegatives = new HashSet<string>(
                 GridHighlightRules.NegativeProperties.Select(Normalize), StringComparer.OrdinalIgnoreCase) ?? new();
 
-            // Rules
-            _cachedNormalizedRulesExcludeNegatives = ExcludeNegatives.Select(Normalize).ToList() ?? new List<string>();
-            _cachedNormalizedRulesRequiredRarities = new HashSet<string>(
-                RequiredRarities.Select(Normalize), StringComparer.OrdinalIgnoreCase) ?? new();
-            _cachedNormalizedRulesProperties = Properties
+            // Rules: literal rules go into lookups, '$'-prefixed rules into regex lists. Regex bodies are
+            // parsed raw so escapes survive; literals get the same normalization as item property names.
+            _cachedNormalizedRulesExcludeNegatives = new List<string>();
+            _cachedRegexRulesExcludeNegatives = new List<GridHighlightPattern>();
+            PartitionPatterns(ExcludeNegatives, _cachedNormalizedRulesExcludeNegatives, _cachedRegexRulesExcludeNegatives);
+
+            _cachedNormalizedRulesRequiredRarities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _cachedRegexRulesRequiredRarities = new List<GridHighlightPattern>();
+            if (RequiredRarities != null)
+            {
+                foreach (string rarity in RequiredRarities)
+                {
+                    if (GridHighlightPattern.IsRegex(rarity))
+                        _cachedRegexRulesRequiredRarities.Add(GridHighlightPattern.Parse(rarity));
+                    else
+                        _cachedNormalizedRulesRequiredRarities.Add(Normalize(rarity));
+                }
+            }
+
+            List<GridHighlightProperty> properties = Properties ?? new List<GridHighlightProperty>();
+
+            _cachedNormalizedRulesProperties = properties
+                .Where(p => !GridHighlightPattern.IsRegex(p.Name))
                 .GroupBy(p => Normalize(p.Name)) // dedupe if config had repeats
                 .ToDictionary(g => g.Key,
                               g =>
@@ -448,7 +480,114 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
                               },
                               StringComparer.OrdinalIgnoreCase) ?? new();
 
+            _cachedRegexRulesProperties = properties
+                .Where(p => GridHighlightPattern.IsRegex(p.Name))
+                .GroupBy(p => p.Name, StringComparer.Ordinal) // dedupe identical patterns, same rule as above
+                .Select(g => (
+                    Key: g.Key,
+                    Pattern: GridHighlightPattern.Parse(g.Key),
+                    MinValue: g.Max(x => x.MinValue),
+                    IsOptional: g.All(x => x.IsOptional)))
+                .ToList();
+
             _cacheValid = true;
+        }
+
+        /// <summary>Splits config strings into literal values (normalized) and compiled regexes.</summary>
+        private void PartitionPatterns(IEnumerable<string> patterns, List<string> literals, List<GridHighlightPattern> regexes)
+        {
+            if (patterns == null)
+                return;
+
+            foreach (string pattern in patterns)
+            {
+                GridHighlightPattern parsed = GridHighlightPattern.Parse(pattern);
+
+                if (parsed.IsRegexRule)
+                    regexes.Add(parsed);
+                else
+                    literals.Add(Normalize(pattern));
+            }
+        }
+
+        /// <summary>Whether <paramref name="normalizedName"/> equals a configured required rarity.</summary>
+        private bool IsRequiredRarity(string normalizedName)
+        {
+            if (_cachedNormalizedRulesRequiredRarities.Contains(normalizedName))
+                return true;
+
+            foreach (GridHighlightPattern rarity in _cachedRegexRulesRequiredRarities)
+                if (rarity.IsMatch(normalizedName))
+                    return true;
+
+            return false;
+        }
+
+        /// <summary>Whether <paramref name="normalizedName"/> matches any disqualifying property.</summary>
+        private bool IsExcludedProperty(string normalizedName, string normalizedOriginal)
+        {
+            foreach (string pattern in _cachedNormalizedRulesExcludeNegatives)
+                if (normalizedName.Contains(pattern, StringComparison.OrdinalIgnoreCase) ||
+                    normalizedOriginal.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+            foreach (GridHighlightPattern pattern in _cachedRegexRulesExcludeNegatives)
+                if (pattern.MatchesEither(normalizedName, normalizedOriginal))
+                    return true;
+
+            return false;
+        }
+
+        private bool HasRuleFor(string normalizedName)
+        {
+            if (_cachedNormalizedRulesProperties.ContainsKey(normalizedName))
+                return true;
+
+            foreach ((string Key, GridHighlightPattern Pattern, int MinValue, bool IsOptional) rule in _cachedRegexRulesProperties)
+                if (rule.Pattern.IsMatch(normalizedName))
+                    return true;
+
+            return false;
+        }
+
+        /// <summary>Whether a single item property both matches a rule by name and meets its minimum value.</summary>
+        private bool PropertySatisfiesRule(string normalizedName, double value)
+        {
+            if (_cachedNormalizedRulesProperties.TryGetValue(normalizedName, out (int MinValue, bool IsOptional) rule) &&
+                (rule.MinValue == -1 || value >= rule.MinValue))
+                return true;
+
+            foreach ((string Key, GridHighlightPattern Pattern, int MinValue, bool IsOptional) regexRule in _cachedRegexRulesProperties)
+                if (regexRule.Pattern.IsMatch(normalizedName) && (regexRule.MinValue == -1 || value >= regexRule.MinValue))
+                    return true;
+
+            return false;
+        }
+
+        /// <summary>Whether a property line counts as an item property: either a known property name or
+        /// one this rule claims, so a rule for a custom property still matches it.</summary>
+        private bool IsKnownProperty(string normalizedName) =>
+            _cachedNormalizedAllProperties.Contains(normalizedName) || HasRuleFor(normalizedName);
+
+        /// <summary>Whether an exact-name item property satisfies the rule's minimum value.</summary>
+        private static bool RuleValueMatches(
+            Dictionary<string, (string Original, double Value)> itemProperties,
+            string normalizedName,
+            int minValue) =>
+            itemProperties.TryGetValue(normalizedName, out (string Original, double Value) property) &&
+            (minValue == -1 || property.Value >= minValue);
+
+        /// <summary>Whether any item property matched by the regex rule satisfies its minimum value.</summary>
+        private static bool RuleValueMatches(
+            Dictionary<string, (string Original, double Value)> itemProperties,
+            GridHighlightPattern pattern,
+            int minValue)
+        {
+            foreach (KeyValuePair<string, (string Original, double Value)> property in itemProperties)
+                if (pattern.IsMatch(property.Key) && (minValue == -1 || property.Value.Value >= minValue))
+                    return true;
+
+            return false;
         }
 
         private bool IsMatchFromProperties(ItemPropertiesData itemData)
@@ -457,16 +596,6 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
 
             if (!IsItemNameMatch(itemData.Name) || (itemData.item != null && !MatchesSlot(itemData.item.ItemData.Layer)))
                 return false;
-
-            // Rules
-            Dictionary<string, (int MinValue, bool IsOptional)> normalizedRulesProperties = _cachedNormalizedRulesProperties;
-            List<string> normalizedRulesExcludeNegatives = _cachedNormalizedRulesExcludeNegatives;
-            HashSet<string> normalizedRulesRequiredRarities = _cachedNormalizedRulesRequiredRarities;
-
-            // All
-            HashSet<string> normalizedAllRarities = _cachedNormalizedAllRarities;
-            HashSet<string> normalizedAllProperties = _cachedNormalizedAllProperties;
-
 
             // --- Preprocess item data once (normalize both Name and OriginalString)
             var normalizedItemProperties = itemData.singlePropertyData
@@ -477,22 +606,24 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
                 );
 
             // --- Combined overweight, exclusion, and rarity scan
-            bool hasRequiredRarity = normalizedRulesRequiredRarities.Count == 0;
-            foreach (KeyValuePair<string, (string Original, double Value)> normalizedItemProperty in normalizedItemProperties)
+            bool hasRequiredRarity = _cachedNormalizedRulesRequiredRarities.Count == 0 &&
+                                     _cachedRegexRulesRequiredRarities.Count == 0;
+
+            foreach (KeyValuePair<string, (string Original, double Value)> itemProperty in normalizedItemProperties)
             {
-                string propertyName = normalizedItemProperty.Key;
-                string original = normalizedItemProperty.Value.Original;
+                string propertyName = itemProperty.Key;
+                string original = itemProperty.Value.Original;
 
                 // weight check
                 if (Overweight && !IsWeightInRange(original, MinimumWeight, MaximumWeight))
                     return false;
 
-                // exclusion check (hash-based lookup)
-                if (normalizedRulesExcludeNegatives.Any(pattern => propertyName.Contains(pattern) || original.Contains(pattern)))
+                // exclusion check
+                if (IsExcludedProperty(propertyName, original))
                     return false;
 
                 // rarity check
-                if (!hasRequiredRarity && normalizedAllRarities.Contains(propertyName) && normalizedRulesRequiredRarities.Contains(propertyName))
+                if (!hasRequiredRarity && _cachedNormalizedAllRarities.Contains(propertyName) && IsRequiredRarity(propertyName))
                     hasRequiredRarity = true;
             }
 
@@ -503,38 +634,44 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
             var matchedProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var matchedRequiredProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (KeyValuePair<string, (int MinValue, bool IsOptional)> normalizedRulesProperty in normalizedRulesProperties)
+            foreach (KeyValuePair<string, (int MinValue, bool IsOptional)> rule in _cachedNormalizedRulesProperties)
             {
-                string normalizedPropertyName = normalizedRulesProperty.Key;
-                int propertyMinValue = normalizedRulesProperty.Value.MinValue;
-                bool isPropertyOptional = normalizedRulesProperty.Value.IsOptional;
-
-                if (!normalizedItemProperties.TryGetValue(normalizedPropertyName, out (string Original, double Value) normalizedItemProperty))
+                if (!RuleValueMatches(normalizedItemProperties, rule.Key, rule.Value.MinValue))
                     continue;
 
-                if (propertyMinValue == -1 || normalizedItemProperty.Value >= propertyMinValue)
-                {
-                    matchedProperties.Add(normalizedPropertyName);
-                    if (!isPropertyOptional)
-                        matchedRequiredProperties.Add(normalizedPropertyName);
-                }
+                matchedProperties.Add(rule.Key);
+                if (!rule.Value.IsOptional)
+                    matchedRequiredProperties.Add(rule.Key);
+            }
+
+            foreach ((string Key, GridHighlightPattern Pattern, int MinValue, bool IsOptional) rule in _cachedRegexRulesProperties)
+            {
+                if (!RuleValueMatches(normalizedItemProperties, rule.Pattern, rule.MinValue))
+                    continue;
+
+                matchedProperties.Add(rule.Key);
+                if (!rule.IsOptional)
+                    matchedRequiredProperties.Add(rule.Key);
             }
 
             // --- Validate required properties
-            if (normalizedRulesProperties.Any(p => !p.Value.IsOptional && !matchedRequiredProperties.Contains(p.Key)))
-                return false;
+            foreach (KeyValuePair<string, (int MinValue, bool IsOptional)> rule in _cachedNormalizedRulesProperties)
+                if (!rule.Value.IsOptional && !matchedRequiredProperties.Contains(rule.Key))
+                    return false;
 
+            foreach ((string Key, GridHighlightPattern Pattern, int MinValue, bool IsOptional) rule in _cachedRegexRulesProperties)
+                if (!rule.IsOptional && !matchedRequiredProperties.Contains(rule.Key))
+                    return false;
 
             if (!IsMatchingCount(matchedProperties.Count, MinimumMatchingProperty, MaximumMatchingProperty))
                 return false;
 
             // --- Included property count
-            var includedProps = new HashSet<string>(normalizedItemProperties.Keys.Intersect(normalizedAllProperties), StringComparer.OrdinalIgnoreCase);
+            var includedProps = new HashSet<string>(
+                normalizedItemProperties.Keys.Where(IsKnownProperty),
+                StringComparer.OrdinalIgnoreCase);
 
-            if (!IsMatchingCount(includedProps.Count, MinimumProperty, MaximumProperty))
-                return false;
-
-            return true;
+            return IsMatchingCount(includedProps.Count, MinimumProperty, MaximumProperty);
         }
 
         private bool IsMatchFromItemPropertiesData(ItemPropertiesData itemData)
@@ -554,94 +691,66 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
                     g => (Original: Normalize(g.First().OriginalString), Value: g.Max(x => x.FirstValue) ?? 0)
                 );
 
-            // Rules
-            Dictionary<string, (int MinValue, bool IsOptional)> normalizedRulesProperties = _cachedNormalizedRulesProperties;
-            List<string> normalizedRulesExcludeNegatives = _cachedNormalizedRulesExcludeNegatives;
-            HashSet<string> normalizedRulesRequiredRarities = _cachedNormalizedRulesRequiredRarities;
+            bool hasRequiredRarities = _cachedNormalizedRulesRequiredRarities.Count > 0 ||
+                                       _cachedRegexRulesRequiredRarities.Count > 0;
 
-            // All
-            HashSet<string> normalizedAllRarities = _cachedNormalizedAllRarities;
-            HashSet<string> normalizedAllProperties = _cachedNormalizedAllProperties;
+            bool hasRequiredRarity = !hasRequiredRarities;
+            bool hasKnownProperty = false;
 
+            foreach (KeyValuePair<string, (string Original, double Value)> line in normalizedItemLines)
+            {
+                if (Overweight && !IsWeightInRange(line.Value.Original, MinimumWeight, MaximumWeight))
+                    return false;
 
-            var itemNegatives = normalizedItemLines.Where(p =>
-                normalizedRulesExcludeNegatives.Any(rule =>
-                    rule.Equals(p.Key, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (IsExcludedProperty(line.Key, line.Value.Original))
+                    return false;
 
-            var itemRarities = normalizedItemLines.Where(p =>
-                normalizedRulesRequiredRarities.Any(rule =>
-                    rule.Equals(p.Key, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (IsKnownProperty(line.Key))
+                    hasKnownProperty = true;
 
-            var itemProperties = normalizedItemLines.Where(p =>
-                 normalizedAllProperties.Any(rule =>
-                     rule.Equals(p.Key, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (!hasRequiredRarity && IsRequiredRarity(line.Key))
+                    hasRequiredRarity = true;
+            }
 
-            if (!itemProperties.Any() && !itemNegatives.Any() && !itemRarities.Any())
+            // Nothing to highlight when the item carries no property this configuration understands.
+            if (!hasRequiredRarity || (!hasKnownProperty && !hasRequiredRarities))
                 return false;
 
-            if (Overweight && normalizedItemLines.Any(prop => !IsWeightInRange(prop.Value.Original, MinimumWeight, MaximumWeight)))
-            {
-                return false;
-            }
+            var filteredItemLines = normalizedItemLines
+                .Where(p => IsKnownProperty(p.Key))
+                .ToList();
 
-            foreach (string normalizedRulesExcludeNegative in normalizedRulesExcludeNegatives)
-            {
-                if (itemProperties.Any(p => p.Key.IndexOf(normalizedRulesExcludeNegative, StringComparison.OrdinalIgnoreCase) >= 0) ||
-                    itemNegatives.Any(p => p.Key.IndexOf(normalizedRulesExcludeNegative, StringComparison.OrdinalIgnoreCase) >= 0))
+            var filteredItemProperties = filteredItemLines.ToDictionary(line => line.Key, line => line.Value);
+
+            // No extra properties allowed: every recognized line must satisfy a rule, including its minimum value.
+            foreach (KeyValuePair<string, (string Original, double Value)> line in filteredItemLines)
+                if (!PropertySatisfiesRule(line.Key, line.Value.Value))
                     return false;
-            }
-
-            if (normalizedRulesRequiredRarities.Count > 0)
-            {
-                bool hasRequired = itemRarities.Any(r =>
-                    normalizedRulesRequiredRarities.Any(req =>
-                        r.Key.Equals(req, StringComparison.OrdinalIgnoreCase)));
-
-                if (!hasRequired)
-                    return false;
-            }
 
             int matchingPropertiesCount = 0;
 
-            var filteredItemLines = normalizedItemLines
-                .Where(p => normalizedAllProperties.Contains(p.Key))
-                .ToList();
-
-            var filteredNotOptionalRules = normalizedRulesProperties
-                .Where(p => !p.Value.IsOptional)
-                .ToList();
-
-            var filteredOptionalRules = normalizedRulesProperties
-                .Where(p => p.Value.IsOptional)
-                .ToList();
-
-            // Checking if all the itemLines is in a rule (No extra properties allowed)
-            foreach (KeyValuePair<string, (string Original, double Value)> filteredItemLine in filteredItemLines)
+            foreach (KeyValuePair<string, (int MinValue, bool IsOptional)> rule in _cachedNormalizedRulesProperties)
             {
-                if (!normalizedRulesProperties.TryGetValue(filteredItemLine.Key, out (int MinValue, bool IsOptional) rule))
-                    return false;
-            }
+                if (!RuleValueMatches(filteredItemProperties, rule.Key, rule.Value.MinValue))
+                {
+                    if (!rule.Value.IsOptional)
+                        return false;
 
-            // Checking if all the required properties are present
-            foreach (KeyValuePair<string, (int MinValue, bool IsOptional)> filteredNotOptionalRule in filteredNotOptionalRules)
-            {
-                double minValue = filteredNotOptionalRule.Value.MinValue;
-
-                KeyValuePair<string, (string Original, double Value)> filteredItemLine = filteredItemLines.FirstOrDefault(x => x.Key == filteredNotOptionalRule.Key);
-                if (string.IsNullOrEmpty(filteredItemLine.Key) || (minValue != -1 && filteredItemLine.Value.Value < minValue))
-                    return false;
+                    continue;
+                }
 
                 matchingPropertiesCount++;
             }
 
-            // Adding optional matching rules
-            foreach (KeyValuePair<string, (int MinValue, bool IsOptional)> filteredOptionalRule in filteredOptionalRules)
+            foreach ((string Key, GridHighlightPattern Pattern, int MinValue, bool IsOptional) rule in _cachedRegexRulesProperties)
             {
-                double minValue = filteredOptionalRule.Value.MinValue;
+                if (!RuleValueMatches(filteredItemProperties, rule.Pattern, rule.MinValue))
+                {
+                    if (!rule.IsOptional)
+                        return false;
 
-                KeyValuePair<string, (string Original, double Value)> filteredItemLine = filteredItemLines.FirstOrDefault(x => x.Key == filteredOptionalRule.Key);
-                if (string.IsNullOrEmpty(filteredItemLine.Key) || (minValue != -1 && filteredItemLine.Value.Value < minValue))
                     continue;
+                }
 
                 matchingPropertiesCount++;
             }
@@ -649,10 +758,7 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
             if (!IsMatchingCount(matchingPropertiesCount, MinimumMatchingProperty, MaximumMatchingProperty))
                 return false;
 
-            if (!IsMatchingCount(filteredItemLines.Count, MinimumProperty, MaximumProperty))
-                return false;
-
-            return true;
+            return IsMatchingCount(filteredItemLines.Count, MinimumProperty, MaximumProperty);
         }
 
         /// <summary>Returns enabled rules that match an item in configuration order.</summary>
@@ -734,11 +840,26 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
 
         private bool IsItemNameMatch(string itemName)
         {
-            if (ItemNames.Count == 0)
+            if (ItemNames == null || ItemNames.Count == 0)
                 return true;
 
             string cleanedUpItemName = CleanItemName(itemName);
-            return ItemNames.Any(name => string.Equals(cleanedUpItemName, name.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            foreach (string name in ItemNames)
+            {
+                if (string.IsNullOrEmpty(name))
+                    continue;
+
+                // '$Name' matches by regex against the cleaned name; anything else must match exactly.
+                bool matches = GridHighlightPattern.IsRegex(name)
+                    ? GridHighlightPattern.Parse(name).IsMatch(cleanedUpItemName)
+                    : string.Equals(cleanedUpItemName, name.Trim(), StringComparison.OrdinalIgnoreCase);
+
+                if (matches)
+                    return true;
+            }
+
+            return false;
         }
 
         private static bool IsWeightInRange(string propertyString, int minWeight, int maxWeight)

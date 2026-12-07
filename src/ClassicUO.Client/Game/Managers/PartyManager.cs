@@ -254,6 +254,13 @@ namespace ClassicUO.Game.Managers
                         _name = TazLang.Get("not_seeing");
                     }
                 }
+                else if (string.IsNullOrEmpty(_name) && FriendliesSQLManager.Instance.TryGetName(Serial, out string cachedName))
+                {
+                    // The member is out of range (or on another facet) so no Mobile exists to resolve
+                    // the name from. Fall back to the name cached when they were last in range, which
+                    // is what keeps party chat sender names intact across relogs.
+                    _name = cachedName;
+                }
 
                 return _name;
             }

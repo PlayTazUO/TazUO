@@ -516,19 +516,37 @@ namespace ClassicUO.LegionScripting
         /// <see cref="ThreadInterruptedException" /> that surfaces on the thread's next blocking
         /// call - frequently here, taking the dispatch queue's internal lock - which would otherwise
         /// kill the thread before it schedules its own cleanup. The interrupt is one-shot and is
-        /// consumed by the throw, so a single retry cannot be interrupted again.
+        /// consumed by the throw, so a single retry cannot be interrupted again. The cleanup is
+        /// bound to the finishing thread: if the run was detached and a replacement started before
+        /// the action runs, this stale callback must not stop the new run.
         /// </summary>
         /// <param name="script">Script whose thread has finished.</param>
         private static void EnqueueThreadFinishedStop(ScriptFile script)
         {
+            Thread finishedThread = script.ScriptThread;
+
             try
             {
-                MainThreadQueue.EnqueueAction(() => StopScript(script));
+                MainThreadQueue.EnqueueAction(() => StopFinishedThread(script, finishedThread));
             }
             catch (ThreadInterruptedException)
             {
-                MainThreadQueue.EnqueueAction(() => StopScript(script));
+                MainThreadQueue.EnqueueAction(() => StopFinishedThread(script, finishedThread));
             }
+        }
+
+        /// <summary>
+        /// Stops the specific run that finished, unless it was already detached - or replaced by a
+        /// newer run - in the time since the cleanup was queued.
+        /// </summary>
+        /// <param name="script">Script whose thread finished</param>
+        /// <param name="finishedThread">The thread that completed the run</param>
+        private static void StopFinishedThread(ScriptFile script, Thread finishedThread)
+        {
+            if (!ReferenceEquals(script.ScriptThread, finishedThread))
+                return;
+
+            StopScript(script);
         }
 
         private static void ExecutePythonScript(ScriptFile script)
@@ -860,11 +878,11 @@ namespace ClassicUO.LegionScripting
 
         /// <summary>
         /// Schedules a main-thread check (without blocking it) for a script that was just asked to
-        /// stop. If that same thread is still alive after the grace period - stuck in a loop the
-        /// interrupt couldn't land in - it is detached. A thread that exits on its own is cleaned up
-        /// by its own follow-up stop, so nothing is done here. The check is bound to the specific
-        /// thread being stopped: if the script is stopped and restarted within the grace period, a
-        /// stale check must not mistake the new run's live thread for the one that failed to stop.
+        /// stop. After the grace period the captured thread is detached whether or not it is still
+        /// alive: a thread that exited on its own may have raced its follow-up stop into the
+        /// <see cref="LegionAPI.IsStopPending" /> no-op, leaving this timer as the only cleanup. The
+        /// check is bound to the specific thread being stopped, so a detached or restarted run lands
+        /// as an identity mismatch and is left alone.
         /// </summary>
         private static void ScheduleDetachCheck(ScriptFile script)
         {
@@ -878,12 +896,17 @@ namespace ClassicUO.LegionScripting
 
                 MainThreadQueue.EnqueueAction(() =>
                 {
-                    // A newer run may have replaced this thread (see PlayScript), or the thread
-                    // already exited and was cleaned up by its follow-up stop.
-                    if (!ReferenceEquals(script.ScriptThread, stoppedThread) || !stoppedThread.IsAlive)
+                    // Only act on the run this timer was scheduled for. A detached run has
+                    // ScriptThread == null and a restarted one has a different thread, so both land
+                    // here as a mismatch.
+                    if (!ReferenceEquals(script.ScriptThread, stoppedThread))
                         return;
 
-                    DetachScript(script, stoppedThread, warn: true);
+                    // The thread may have exited on its own before its follow-up stop ran, in which
+                    // case that stop no-ops on IsStopPending and this timer is the only cleanup left.
+                    // Detach either way; only treat it as a zombie (and warn) when it is still alive.
+                    bool stillAlive = stoppedThread.IsAlive;
+                    DetachScript(script, stillAlive ? stoppedThread : null, warn: stillAlive);
                 });
             };
 
@@ -903,11 +926,27 @@ namespace ClassicUO.LegionScripting
             if (script.ScriptThread == null)
                 return;
 
-            // The stop token is cancelled when the grace period ends; cancel both here for the
-            // paths that detach without going through StopScript's teardown branch.
-            script.ScopedApi?.StopTokenSource.Cancel();
-            script.ScopedApi?.CancellationToken.Cancel();
-            script.PythonEngine?.Runtime.Shutdown();
+            // Teardown can throw (IronPython shutdown, a gump close during Dispose, a token
+            // callback, ...). Each step is best-effort: a failure is logged but must not abort
+            // detach, or the run would be left half-torn-down with no timer left to retry it.
+            TryDetachStep(script, "stop-token cancel", () => script.ScopedApi?.StopTokenSource.Cancel());
+            TryDetachStep(script, "token cancel", () => script.ScopedApi?.CancellationToken.Cancel());
+            TryDetachStep(script, "engine shutdown", () => script.PythonEngine?.Runtime.Shutdown());
+
+            // Route to correct cleanup based on script type
+            TryDetachStep(
+                script,
+                "script stopped cleanup",
+                () =>
+                {
+                    if (script.Type == ScriptFile.ScriptType.CSharp)
+                        script.CSharpScriptStopped();
+                    else
+                        script.PythonScriptStopped();
+                }
+            );
+
+            // The state transition must always complete, even if a teardown step above failed.
             RunningScripts.Remove(script);
 
             if (zombieThread != null)
@@ -918,17 +957,31 @@ namespace ClassicUO.LegionScripting
             else if (script.ScriptThread != null)
                 PyThreads.Remove(script.ScriptThread.ManagedThreadId);
 
-            // Route to correct cleanup based on script type
-            if (script.Type == ScriptFile.ScriptType.CSharp)
-                script.CSharpScriptStopped();
-            else
-                script.PythonScriptStopped();
-
             script.ScriptThread = null;
-            ScriptStopped?.Invoke(null, script);
+
+            TryDetachStep(script, "stopped event", () => ScriptStopped?.Invoke(null, script));
 
             if (warn)
                 GameActions.Print(_world, $"Script '{script.FileName}' did not stop and keeps running in the background. It is inert and will exit when the client closes or it exits itself.", Constants.HUE_WARN);
+        }
+
+        /// <summary>
+        /// Runs one detach teardown step, logging instead of propagating a failure so a single bad
+        /// step cannot leave the run half-detached.
+        /// </summary>
+        /// <param name="script">The script being detached, used for the log message</param>
+        /// <param name="step">Short description of the step for the log</param>
+        /// <param name="action">The teardown step to run</param>
+        private static void TryDetachStep(ScriptFile script, string step, Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                Log.Warn($"Legion script '{script.FileName}' detach step '{step}' failed: {e}");
+            }
         }
 
         /// <summary>

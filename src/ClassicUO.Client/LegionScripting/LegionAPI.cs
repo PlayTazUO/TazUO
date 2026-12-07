@@ -77,6 +77,17 @@ namespace ClassicUO.LegionScripting
         internal ICallbackChannel CallbackChannel { get; }
 
         /// <summary>
+        /// Cancels when the script must abort blocking work (see <see cref="AbortRequested" />).
+        /// </summary>
+        internal CancellationToken AbortToken => _stopToken;
+
+        /// <summary>
+        /// Cancels only when the script is torn down, so already-cached reads still complete during
+        /// the stop grace period even after <see cref="AbortToken" /> has aborted blocking waits.
+        /// </summary>
+        internal CancellationToken LifecycleToken => _cachedToken;
+
+        /// <summary>
         /// Cancels when the script must abort blocking work now: at the end of the OnStop grace
         /// period, or immediately when no OnStop callback is registered. This is deliberately
         /// separate from <see cref="CancellationToken" />, which stays alive during graceful
@@ -141,6 +152,12 @@ namespace ClassicUO.LegionScripting
 
         internal void ScheduleCallbacks(object[] callbacks, params object[] args)
         {
+            // Event args are shared across every subscribed script; give each API its own bound copy
+            // so a wrapper waits on the stop signal of the script whose callback is running.
+            for (int i = 0; i < args.Length; i++)
+                if (args[i] is ApiEntity entity)
+                    args[i] = entity.Bind(this);
+
             var wrappedCallbacks = new Action[callbacks.Length];
             for (int i = 0; i < callbacks.Length; i++)
                 wrappedCallbacks[i] = WrapScriptCallback(callbacks[i], args);
@@ -945,7 +962,7 @@ namespace ClassicUO.LegionScripting
                     Item bp = World.Player.Backpack;
                     ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
                     Found = i.Serial;
-                    return new ApiItem(i);
+                    return new ApiItem(i, this);
                 }
 
                 Found = 0;
@@ -980,7 +997,7 @@ namespace ClassicUO.LegionScripting
                     Item bp = World.Player.Backpack;
                     ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
                     Found = i.Serial;
-                    return new ApiItem(i);
+                    return new ApiItem(i, this);
                 }
 
                 Found = 0;
@@ -1964,7 +1981,7 @@ namespace ClassicUO.LegionScripting
             if (i != null)
             {
                 Found = i.Serial;
-                return new ApiItem(i);
+                return new ApiItem(i, this);
             }
 
             Found = 0;
@@ -1999,7 +2016,7 @@ namespace ClassicUO.LegionScripting
                         if (i.Amount >= minamount && !_ignoreList.Contains(i))
                         {
                             Found = i.Serial;
-                            return new ApiItem(i);
+                            return new ApiItem(i, this);
                         }
                     }
 
@@ -2033,7 +2050,7 @@ namespace ClassicUO.LegionScripting
                     List<ApiItem> result = new();
                     foreach (Item item in list)
                     {
-                        result.Add(new ApiItem(item));
+                        result.Add(new ApiItem(item, this));
                     }
 
                     return result.ToArray();
@@ -2066,7 +2083,7 @@ namespace ClassicUO.LegionScripting
                     if (item != null)
                     {
                         Found = item.Serial;
-                        return new ApiItem(item);
+                        return new ApiItem(item, this);
                     }
                 }
 
@@ -2105,7 +2122,7 @@ namespace ClassicUO.LegionScripting
                     if (graphic != uint.MaxValue && item.Graphic != graphic)
                         continue;
 
-                    resultList.Add(new ApiItem(item));
+                    resultList.Add(new ApiItem(item, this));
                 }
 
                 return resultList.Count > 0 ? resultList : null;
@@ -2134,7 +2151,7 @@ namespace ClassicUO.LegionScripting
                 List<ApiItem> result = new();
                 foreach (Item item in list)
                 {
-                    result.Add(new ApiItem(item));
+                    result.Add(new ApiItem(item, this));
                 }
                 return result.ToArray();
             }
@@ -2149,7 +2166,7 @@ namespace ClassicUO.LegionScripting
 
                 foreach (Item item in Utility.FindItems(parentContainer: current))
                 {
-                    results.Add(new ApiItem(item));
+                    results.Add(new ApiItem(item, this));
                     containers.Push(item.Serial);
                 }
             }
@@ -3061,12 +3078,12 @@ namespace ClassicUO.LegionScripting
                         if (SerialHelper.IsMobile(info.Serial))
                         {
                             Mobile mobile = World.Mobiles.Get(info.Serial);
-                            return mobile is null ? null : new ApiMobile(mobile);
+                            return mobile is null ? null : new ApiMobile(mobile, this);
                         }
                         else
                         {
                             Item item = World.Items.Get(info.Serial);
-                            return item is null ? null : new ApiItem(item);
+                            return item is null ? null : new ApiItem(item, this);
                         }
                     }
 
@@ -3495,29 +3512,7 @@ namespace ClassicUO.LegionScripting
         /// <param name="timeout">Timeout in seconds</param>
         /// <returns>Item name and properties, or empty if we don't have them.</returns>
         public string ItemNameAndProps(uint serial, bool wait = false, int timeout = 10)
-        {
-            if (wait)
-            {
-                DateTime expire = DateTime.UtcNow.AddSeconds(timeout);
-
-                while (!OnMain(() => World.OPL.Contains(serial)) && DateTime.UtcNow < expire && !AbortRequested)
-                {
-                    Thread.Sleep(100);
-                }
-            }
-
-            return OnMain
-            (() =>
-                {
-                    if (World.OPL.TryGetNameAndData(serial, out string n, out string d))
-                    {
-                        return n + "\n" + d;
-                    }
-
-                    return string.Empty;
-                }
-            );
-        }
+            => NameAndPropsQuery.Get(World, serial, wait, timeout, _stopToken, LifecycleToken);
 
         /// <summary>
         /// Requests Object Property List (OPL) data for the specified serials.
@@ -4329,7 +4324,7 @@ namespace ClassicUO.LegionScripting
                 if (e != null && e.Distance <= maxDistance)
                 {
                     Found = e.Serial;
-                    return new ApiEntity(e);
+                    return new ApiEntity(e, this);
                 }
 
                 return null;
@@ -4375,7 +4370,7 @@ namespace ClassicUO.LegionScripting
                     if (mob != null)
                     {
                         Found = mob.Serial;
-                        return new ApiMobile(mob);
+                        return new ApiMobile(mob, this);
                     }
 
                     return null;
@@ -4404,7 +4399,7 @@ namespace ClassicUO.LegionScripting
             if (c != null)
             {
                 Found = c.Serial;
-                return new ApiItem(c);
+                return new ApiItem(c, this);
             }
 
             return null;
@@ -4440,7 +4435,7 @@ namespace ClassicUO.LegionScripting
                      ((Notoriety)(byte)m.NotorietyFlag) && m.Distance <= maxDistance && !OnIgnoreList(m)
                 ).OrderBy(m => m.Distance).ToArray();
 
-                return list.Select(m => new ApiMobile(m)).ToArray();
+                return list.Select(m => new ApiMobile(m, this)).ToArray();
             }
         );
 
@@ -4466,7 +4461,7 @@ namespace ClassicUO.LegionScripting
             if (mob != null)
             {
                 Found = mob.Serial;
-                return new ApiMobile(mob);
+                return new ApiMobile(mob, this);
             }
 
             return null;
@@ -4574,7 +4569,7 @@ namespace ClassicUO.LegionScripting
                 _ => mobiles.OrderBy(m => m.Distance),
             };
 
-            return mobiles.Select(m => new ApiMobile(m)).ToArray();
+            return mobiles.Select(m => new ApiMobile(m, this)).ToArray();
         });
 
         /// <summary>

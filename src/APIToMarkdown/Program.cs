@@ -364,6 +364,11 @@ public static partial class GenDoc
                 if (!method.Modifiers.Any(SyntaxKind.PublicKeyword))
                     continue;
 
+                // CLR equality plumbing surfaced by overriding object members; it is not part of the
+                // script-facing API surface (Python's == uses it transparently), so leave it out.
+                if (method.Identifier.Text is "Equals" or "GetHashCode")
+                    continue;
+
                 string methodSummary = GetXmlSummary(method);
 
                 sb.AppendLf($"### {method.Identifier.Text}");

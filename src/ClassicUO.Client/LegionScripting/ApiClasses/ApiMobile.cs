@@ -50,18 +50,19 @@ public class ApiMobile : ApiEntity
     /// <summary>
     /// Get the mobile's Backpack item
     /// </summary>
-    public ApiItem Backpack => Read(static m => m.Backpack != null ? new ApiItem(m.Backpack) : null);
+    public ApiItem Backpack => Read(m => m.Backpack != null ? new ApiItem(m.Backpack, Api) : null);
 
     /// <summary>
     /// Get the mobile's Mount item (if mounted)
     /// </summary>
-    public ApiItem Mount => Read(static m => m.Mount != null ? new ApiItem(m.Mount) : null);
+    public ApiItem Mount => Read(m => m.Mount != null ? new ApiItem(m.Mount, Api) : null);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ApiMobile"/> class from a <see cref="Mobile"/>.
     /// </summary>
     /// <param name="mobile">The mobile to wrap.</param>
-    internal ApiMobile(Mobile mobile) : base(mobile)
+    /// <param name="api">The script API that created the wrapper, propagated to child wrappers.</param>
+    internal ApiMobile(Mobile mobile, LegionAPI api = null) : base(mobile, api)
     {
         if (mobile == null) return; //Prevent crashes for invalid mobiles
 
