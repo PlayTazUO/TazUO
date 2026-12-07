@@ -121,6 +121,25 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         return parser.ParseFile(false);
     }
 
+    /// <summary>The assigned expression of a validation probe, if that is all the probe holds</summary>
+    /// <param name="tree">The parsed probe module</param>
+    /// <returns>The assigned expression, or null when the module holds anything else</returns>
+    private static Expression? SoleAssignedValue(PythonAst tree)
+    {
+        Statement body = tree.Body;
+
+        // A module body is a suite; anything past the first statement came from the edited value.
+        if (body is SuiteStatement suite)
+        {
+            if (suite.Statements.Count != 1)
+                return null;
+
+            body = suite.Statements[0];
+        }
+
+        return body is AssignmentStatement { Left.Count: 1 } assignment ? assignment.Right : null;
+    }
+
     /// <summary>Walks a module collecting constant assignments, tracking the enclosing scope chain</summary>
     /// <remarks>
     ///     Everything is collected first and judged afterwards, which is what makes
@@ -331,24 +350,5 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
             if (severity is Severity.Error or Severity.FatalError)
                 Count++;
         }
-    }
-
-    /// <summary>The assigned expression of a validation probe, if that is all the probe holds</summary>
-    /// <param name="tree">The parsed probe module</param>
-    /// <returns>The assigned expression, or null when the module holds anything else</returns>
-    private static Expression? SoleAssignedValue(PythonAst tree)
-    {
-        Statement body = tree.Body;
-
-        // A module body is a suite; anything past the first statement came from the edited value.
-        if (body is SuiteStatement suite)
-        {
-            if (suite.Statements.Count != 1)
-                return null;
-
-            body = suite.Statements[0];
-        }
-
-        return body is AssignmentStatement { Left.Count: 1 } assignment ? assignment.Right : null;
     }
 }

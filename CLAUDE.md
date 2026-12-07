@@ -92,6 +92,12 @@ Indent/charset/EOL come from `.editorconfig`; this section covers what it can't 
   ```
 
 ### Comments/Docs
+
+Reader: a seasoned dev reading this file cold, who needs to not break it — not to fully understand it.
+
+Keep docs short. Uniform terseness is what makes a long block mean something — an emergent property,
+never an instrument to reach for. A tangled mechanism can warrant half a page; rare, not a licence.
+
 - XMLDocs: public/internal always, with `<param>`/`<returns>`/`<exception>`. Private/protected when
   non-trivial. Inline comments welcome on non-trivial code.
 - Missing `<summary>` (or `<returns>`/`<exception>` where applicable) = undocumented, not partial.
@@ -99,17 +105,30 @@ Indent/charset/EOL come from `.editorconfig`; this section covers what it can't 
 - Class docs: purpose + what a consumer needs to use it safely (ownership, lifetime, threading).
   Nothing else; don't restate the declaration.
 - Method docs: serve the caller. Impl rationale goes on the private member it constrains, or inline.
-- `<remarks>` holds what the summary shouldn't, within the limits above — not an escape hatch.
+- `<remarks>` absent by default. Add when something is not self-evident to that reader.
+- Deletion test, per doc: delete it mentally, ask what the reader then assumes. Keep it when that
+  assumption is wrong or absent — wrong thread, wrong order, wrong cost, or not seeing why a
+  deliberate choice beat the obvious one. "Merely less informed" is not a reason. Weigh likelihood
+  against cost.
+- Chase the "why" to its root before writing. Two levels is nearly always enough; past that,
+  `<see cref>` the mechanism rather than re-deriving it.
+- Compose one sentence; don't staple findings together. Grammatical order is whatever reads easiest.
+  `Bubbling deadlocks - Debounce holds its lock across the call, and Dispose wants it`
+  → `The debouncer holds an internal lock, so a bubbling dispatch here can deadlock`
+- Baseline is the code plus the rest of the doc. Restatement is a tail that defines the head:
+  `Cached per instance, so each instance computes it only once` → `Cached per instance`. A tail
+  adding a fact the head doesn't imply stays: `Cached per instance; the computation allocates, so
+  don't call it per frame`. Re-angling one fact is padding unless the idea is genuinely hard — and
+  effort spent understanding is not evidence of hardness.
+- Write the rationale, never the reasoning about the doc. Not `kept because removing it would let
+  someone reintroduce the deadlock`.
 - **No meta-references, ever** — "per discussion", review rounds, chat deltas, "as requested".
 - History back-references ("used to be", "ported from") age into noise. Avoid as a rule; keep only
   where the history explains a still-live constraint.
-- Length scales with the code. Inline 1-2 lines, XMLDoc `<summary>` 1-2; a 10-liner is occasionally
-  warranted, ~95% of the time not. Boilerplate → one-liner, no rationale essay. Say it once.
-- A genuinely tangled mechanism (re-entrancy, ordering, multi-hop flow) earns extra elaboration —
-  code block, remarks, diagram, whatever actually clarifies.
 - Acronyms use standard casing in prose — `ID`, `UO`, `JSON`. Code identifiers keep theirs.
 - Docs for LLM consumption (design refs, system overviews): as terse as possible, never at the cost
   of correctness or load-bearing context.
+- Before reporting done, re-read the docs added. Pruning is a separate pass from writing.
 
 ### Readability
 - Brevity yes, not at cost of clarity — dense one-liners that hurt reading → normal loop/block.
