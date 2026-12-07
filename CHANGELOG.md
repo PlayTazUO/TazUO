@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/08/26
+* ***Fix:*** Several bugs in Script Constants Editor Window and missing C# support - [P.R 1265](https://github.com/PlayTazUO/TazUO/pull/1265) ([yuval-po](https://github.com/yuval-po))
+
 ## 12/06/26
 * ***Fix:*** A stopping Legion script no longer blocks for the full `NameAndProps` timeout when waiting on item or mobile properties - `item.NameAndProps(wait=True)` now aborts with the script like `API.ItemNameAndProps` did, since both share one implementation
 * ***Fix:*** Stopping a Legion script now reliably tears it down - a thread that exits on its own during the detach grace period no longer leaves the script stuck as a running entry that cannot be restarted, and a failure during teardown (engine shutdown, gump cleanup, stop tokens) can no longer leave the script half-detached
