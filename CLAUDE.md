@@ -93,15 +93,18 @@ Indent/charset/EOL come from `.editorconfig`; this section covers what it can't 
 
 ### Comments/Docs
 
-Reader: a seasoned dev reading this file cold, who needs to not break it — not to fully understand it.
+Code docs. Reader: a seasoned dev reading this file cold, who needs to not break it — not to
+fully understand it.
 
 Keep docs short. Uniform terseness is what makes a long block mean something — an emergent property,
 never an instrument to reach for. A tangled mechanism can warrant half a page; rare, not a licence.
+A short diagram or code block often beats the prose. Terse, not cryptic: a doc needing a second read to
+parse has failed, so spend the words.
 
 - XMLDocs: public/internal always, with `<param>`/`<returns>`/`<exception>`. Private/protected when
   non-trivial. Inline comments welcome on non-trivial code.
 - Missing `<summary>` (or `<returns>`/`<exception>` where applicable) = undocumented, not partial.
-- Content: the why, the pitfall, the constraint. Restating the name is noise. Must stand alone.
+- A mandatory summary still has to earn its line; restating the member's name doesn't.
 - Class docs: purpose + what a consumer needs to use it safely (ownership, lifetime, threading).
   Nothing else; don't restate the declaration.
 - Method docs: serve the caller. Impl rationale goes on the private member it constrains, or inline.
@@ -126,9 +129,12 @@ never an instrument to reach for. A tangled mechanism can warrant half a page; r
 - History back-references ("used to be", "ported from") age into noise. Avoid as a rule; keep only
   where the history explains a still-live constraint.
 - Acronyms use standard casing in prose — `ID`, `UO`, `JSON`. Code identifiers keep theirs.
-- Docs for LLM consumption (design refs, system overviews): as terse as possible, never at the cost
-  of correctness or load-bearing context.
-- Before reporting done, re-read the docs added. Pruning is a separate pass from writing.
+- Single-line docs don't end in a period; multi-line prose does.
+- Before reporting done, re-read the docs added or changed. Pruning is a separate pass from writing.
+
+### Markdown Docs
+- Design refs, system overviews and similar are read mostly by LLMs: as terse as possible, never at
+  the cost of correctness or load-bearing context.
 
 ### Readability
 - Brevity yes, not at cost of clarity — dense one-liners that hurt reading → normal loop/block.
