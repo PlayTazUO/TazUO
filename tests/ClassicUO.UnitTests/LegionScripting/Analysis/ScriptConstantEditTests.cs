@@ -41,6 +41,22 @@ public class ScriptConstantEditTests
         return elements;
     }
 
+    private static List<ScriptConstantElementEdit> Removed(ScriptConstantEdit edit, int index)
+    {
+        List<ScriptConstantElementEdit> elements = [..edit.Elements];
+        elements.RemoveAt(index);
+
+        return elements;
+    }
+
+    private static List<ScriptConstantElementEdit> Added(ScriptConstantEdit edit, string text)
+    {
+        List<ScriptConstantElementEdit> elements = [..edit.Elements];
+        elements.Add(new ScriptConstantElementEdit(string.Empty, text, string.Empty));
+
+        return elements;
+    }
+
     [Fact]
     public void Python_List_KeepsItsBracketsAndSeparator()
     {
@@ -213,6 +229,47 @@ public class ScriptConstantEditTests
 
         edit.CanEditElements.Should().BeFalse();
         edit.DisplayValue.Should().Be("1, 2");
+    }
+
+    [Theory]
+    // A tuple of one needs the comma whatever the original had: without it the value is an integer.
+    [InlineData("IDS = (1, 2)", "(1,)")]
+    [InlineData("IDS = [1, 2]", "[1]")]
+    public void Python_DownToOneElement_KeepsTheCollectionItWas(string line, string expected)
+    {
+        ScriptConstantEdit edit = PyEdit(line);
+
+        Committed(edit, Removed(edit, 1)).Should().Be(expected);
+    }
+
+    [Fact]
+    public void PythonEmptyTuple_GainsTheCommaWithItsFirstElement()
+    {
+        ScriptConstantEdit edit = PyEdit("IDS = ()");
+
+        Committed(edit, Added(edit, "1")).Should().Be("(1,)");
+    }
+
+    [Fact]
+    public void CSharpSingleElementArray_GainsNoComma()
+    {
+        ScriptConstantEdit edit = CsEdit("int[] IDS = [1, 2];");
+
+        Committed(edit, Removed(edit, 1)).Should().Be("[1]");
+    }
+
+    [Fact]
+    public void CSharpSpread_IsOfferedAsSourceTextOnly()
+    {
+        // The element list cannot hold `..OTHER`, and rebuilding the brackets without it would
+        // silently drop those values.
+        ScriptConstantEdit edit = CsEdit("int[] IDS = [1, ..OTHER];");
+
+        edit.Constant.Elements.Should().BeEmpty();
+        edit.Constant.ElementsRange.Should().BeNull();
+        edit.CanEditElements.Should().BeFalse();
+        edit.ShowsElementList.Should().BeFalse();
+        edit.DisplayValue.Should().Be("[1, ..OTHER]");
     }
 
     [Fact]

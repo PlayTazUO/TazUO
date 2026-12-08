@@ -69,7 +69,8 @@ public class ZipScriptFile : ScriptFile
         }
     }
 
-    public override void OverrideFileContents(string contents)
+    /// <inheritdoc />
+    public override bool OverrideFileContents(string contents)
     {
         try
         {
@@ -86,10 +87,14 @@ public class ZipScriptFile : ScriptFile
             FileContents = ReadFromFile();
 
             GameActions.Print(World, $"Saved {FileName}.");
+
+            return true;
         }
         catch (Exception ex)
         {
             GameActions.Print(World, ex.ToString());
+
+            return false;
         }
     }
 

@@ -46,6 +46,8 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         if (value is null)
             return null;
 
+        bool structured = kind == ScriptValueKind.Collection && HasOnlyPlainElements(Initializer);
+
         return new ScriptConstantSymbol
         {
             Name = Name,
@@ -54,8 +56,8 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
             DeclarationRange = Range,
             Value = value,
             Kind = kind,
-            Elements = kind == ScriptValueKind.Collection ? ReduceElements(context) : [],
-            ElementsRange = kind == ScriptValueKind.Collection ? ElementsRangeOf(Initializer) : null,
+            Elements = structured ? ReduceElements(context) : [],
+            ElementsRange = structured ? ElementsRangeOf(Initializer) : null,
             DeclaredType = DeclaredType,
             ValidationKind = ResolveValidationKind(kind, DeclaredType),
             Comments = BuildComments()
@@ -130,6 +132,17 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         "string" or "String" or "char" or "Char" => ScriptValueKind.String,
         _ => null
     };
+
+    /// <summary>Whether every element of a collection is a plain expression, and so round-trips</summary>
+    /// <param name="collection">Collection initializer to inspect</param>
+    /// <returns>False when it holds an element the element list cannot represent</returns>
+    /// <remarks>
+    ///     A collection expression admits a spread - <c>[1, ..extra]</c> - which no element list can hold,
+    ///     so rebuilding the brackets from one would drop it. Such a collection is offered as source text.
+    /// </remarks>
+    private static bool HasOnlyPlainElements(ExpressionSyntax collection) =>
+        collection is not CollectionExpressionSyntax expression
+        || expression.Elements.All(element => element is ExpressionElementSyntax);
 
     /// <summary>Element spans of a collection initializer, dropping any the line array rejects</summary>
     /// <param name="context">What the reduction validates its spans against</param>

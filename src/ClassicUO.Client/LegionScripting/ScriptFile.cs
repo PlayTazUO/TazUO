@@ -164,7 +164,10 @@ public partial class ScriptFile : IDisposable
             Type = ScriptType.Python;
     }
 
-    public virtual void OverrideFileContents(string contents)
+    /// <summary>Replaces the script's contents on disk and re-reads them</summary>
+    /// <param name="contents">New contents, newline-joined</param>
+    /// <returns>Whether the write landed; a failure is logged to the game window and nothing changes</returns>
+    public virtual bool OverrideFileContents(string contents)
     {
         string temp = System.IO.Path.GetTempFileName();
 
@@ -179,10 +182,14 @@ public partial class ScriptFile : IDisposable
             FileContents = ReadFromFile();
 
             GameActions.Print(World, $"Saved {FileName}.");
+
+            return true;
         }
         catch (Exception ex)
         {
             GameActions.Print(World, ex.ToString());
+
+            return false;
         }
     }
 

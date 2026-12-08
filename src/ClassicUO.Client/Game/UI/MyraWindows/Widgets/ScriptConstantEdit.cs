@@ -18,6 +18,20 @@ internal readonly record struct ScriptConstantElementEdit(string Prefix, string 
     public string Render() => Prefix + Text + Suffix;
 }
 
+/// <summary>Identity of one constant declaration, stable across a re-analysis of an unchanged file</summary>
+/// <param name="FullName">Scope-qualified name</param>
+/// <param name="At">Where the declaration starts</param>
+internal readonly record struct ScriptConstantKey(string FullName, ScriptPosition At);
+
+/// <summary>An unsaved value, kept apart from the rows so it outlives a re-list that hides its own</summary>
+/// <param name="Symbol">Declaration the value belongs to, carrying the span a save writes into</param>
+/// <param name="Value">The edited value, in source form, without the declaration's string delimiters</param>
+/// <remarks>
+///     The span stays usable only while the file is untouched, which is what the save path verifies
+///     before it writes anything.
+/// </remarks>
+internal readonly record struct ScriptConstantDraft(ScriptConstantSymbol Symbol, string Value);
+
 /// <summary>
 ///     A parsed constant plus the value currently shown in the editor. The analyzed symbol is immutable,
 ///     so every user change lives here, and nothing is written until the window saves.
@@ -99,7 +113,7 @@ internal sealed class ScriptConstantEdit
     /// </summary>
     /// <param name="elements">Elements to write, in order</param>
     /// <returns>The replacement value text, without the declaration's own delimiters</returns>
-    private string RenderElements(IReadOnlyList<ScriptConstantElementEdit> elements)
+    private string RenderElements(List<ScriptConstantElementEdit> elements)
     {
         string text = Constant.Value.Text;
 
@@ -117,8 +131,11 @@ internal sealed class ScriptConstantEdit
         string joined = string.Join(SeparatorIn(original), elements.Select(element => element.Render()));
 
         // A tuple of one is only a tuple because of its trailing comma; dropping it would quietly
-        // turn `(1,)` into the integer `1`.
-        if (joined.Length > 0 && original.TrimEnd().EndsWith(','))
+        // turn `(1,)` into the integer `1`. Parentheses only ever delimit a Python tuple here - every
+        // C# collection form the analyzer reports uses brackets or braces.
+        bool isSingleTuple = elements.Count == 1 && start > 0 && text[start - 1] == '(';
+
+        if (joined.Length > 0 && (isSingleTuple || original.TrimEnd().EndsWith(',')))
             joined += ",";
 
         (string padLeft, string padRight) = PaddingIn(original);

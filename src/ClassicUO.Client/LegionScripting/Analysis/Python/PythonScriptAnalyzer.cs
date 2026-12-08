@@ -65,6 +65,12 @@ public sealed class PythonScriptAnalyzer : ScriptAnalyzer
         try
         {
             string rendered = constant.Value.Render(editedText);
+
+            // The probe would end at the comment, hiding that the same comment, spliced back into the
+            // script, swallows the declaration's line from that point on.
+            if (PythonCommentIndex.ContainsComment(_parseEngine.Value, rendered))
+                return ScriptValueProblem.Syntax;
+
             var errors = new CountingErrorSink();
             PythonAst? tree = ParseModule($"_ = {rendered}", errors);
 

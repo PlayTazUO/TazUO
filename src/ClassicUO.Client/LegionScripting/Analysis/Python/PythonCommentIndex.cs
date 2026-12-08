@@ -31,9 +31,7 @@ internal sealed class PythonCommentIndex
     public static PythonCommentIndex Build(ScriptEngine engine, string source, string[] lines)
     {
         var index = new PythonCommentIndex();
-        ScriptSource script = engine.CreateScriptSourceFromString(source, SourceCodeKind.File);
-        var tokenizer = new Tokenizer(ErrorSink.Null, new PythonCompilerOptions { Verbatim = true });
-        tokenizer.Initialize(HostingHelpers.GetSourceUnit(script));
+        Tokenizer tokenizer = CreateTokenizer(engine, source);
 
         while (true)
         {
@@ -60,6 +58,40 @@ internal sealed class PythonCommentIndex
         }
 
         return index;
+    }
+
+    /// <summary>Whether a snippet holds a comment</summary>
+    /// <param name="engine">Engine used only to build a source unit; no code is executed</param>
+    /// <param name="source">Snippet to scan</param>
+    /// <returns>True when a comment is present</returns>
+    /// <remarks>A comment runs to the end of its line, so splicing one in swallows whatever followed</remarks>
+    public static bool ContainsComment(ScriptEngine engine, string source)
+    {
+        Tokenizer tokenizer = CreateTokenizer(engine, source);
+
+        while (true)
+        {
+            Token token = tokenizer.GetNextToken();
+
+            if (token.Kind == TokenKind.EndOfFile)
+                return false;
+
+            if (token is CommentToken)
+                return true;
+        }
+    }
+
+    /// <summary>A tokenizer positioned at the start of the source, in the only mode that emits comments</summary>
+    /// <param name="engine">Engine used only to build a source unit; no code is executed</param>
+    /// <param name="source">Source to tokenize</param>
+    /// <returns>The tokenizer</returns>
+    private static Tokenizer CreateTokenizer(ScriptEngine engine, string source)
+    {
+        ScriptSource script = engine.CreateScriptSourceFromString(source, SourceCodeKind.File);
+        var tokenizer = new Tokenizer(ErrorSink.Null, new PythonCompilerOptions { Verbatim = true });
+        tokenizer.Initialize(HostingHelpers.GetSourceUnit(script));
+
+        return tokenizer;
     }
 
     /// <summary>The comment sitting after code on a line, if any</summary>

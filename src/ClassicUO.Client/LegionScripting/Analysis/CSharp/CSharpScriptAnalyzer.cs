@@ -72,6 +72,11 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
             if (!IsSoleAssignment(tree.GetRoot(), out ExpressionSyntax? replacement))
                 return ScriptValueProblem.Syntax;
 
+            // An implicitly typed array needs an element to infer from; `new[] {  }` is CS0826, which a
+            // syntax-only parse accepts.
+            if (replacement is ImplicitArrayCreationExpressionSyntax { Initializer.Expressions.Count: 0 })
+                return ScriptValueProblem.Syntax;
+
             if (constant.ValidationKind is not { } declared)
                 return ScriptValueProblem.None;
 
@@ -90,12 +95,26 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
     /// <param name="root">Root of the probe's tree</param>
     /// <param name="replacement">The assigned expression, or null when the shape does not match</param>
     /// <returns>False when the probe holds anything besides that one assignment</returns>
+    /// <remarks>
+    ///     The semicolon has to still be there: a script's final expression may omit it, so a value ending
+    ///     in <c>// x</c> comments the terminator away and still parses - the declaration's would go too.
+    /// </remarks>
     private static bool IsSoleAssignment(SyntaxNode root, [NotNullWhen(true)] out ExpressionSyntax? replacement)
     {
         replacement = null;
         SyntaxNode[] statements = root.ChildNodes().ToArray();
 
-        if (statements is not [GlobalStatementSyntax { Statement: ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } }])
+        if (statements is not
+            [
+                GlobalStatementSyntax
+                {
+                    Statement: ExpressionStatementSyntax
+                    {
+                        SemicolonToken.IsMissing: false,
+                        Expression: AssignmentExpressionSyntax assignment
+                    }
+                }
+            ])
             return false;
 
         replacement = assignment.Right;

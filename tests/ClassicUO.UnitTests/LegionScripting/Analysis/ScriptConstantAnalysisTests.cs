@@ -760,6 +760,14 @@ public class ScriptConstantAnalysisTests
     [InlineData("const int MAX = 10;", "5; System.Console.Write(1)", ScriptValueProblem.Syntax)]
     [InlineData("const int MAX = 10;", "5;", ScriptValueProblem.Syntax)]
     [InlineData("const int M = OTHER * 2;", "1; Evil()", ScriptValueProblem.Syntax)]
+    // A comment runs to the end of the line, taking the declaration's own `;` with it.
+    [InlineData("const int MAX = 10;", "5 // tuned", ScriptValueProblem.Syntax)]
+    [InlineData("const int MAX = 10;", "5 /* tuned */", ScriptValueProblem.None)]
+    [InlineData("const string S = \"a\";", "a//b", ScriptValueProblem.None)]
+    // `new[] {  }` has nothing to infer an element type from - CS0826.
+    [InlineData("var IDS = new[] { 1 };", "new[] {  }", ScriptValueProblem.Syntax)]
+    [InlineData("var IDS = new[] { 1 };", "new[] { 2 }", ScriptValueProblem.None)]
+    [InlineData("int[] IDS = [1];", "[]", ScriptValueProblem.None)]
     public void CSharp_Validation_DefersToTheParser(string line, string edited, ScriptValueProblem expected)
     {
         var analyzer = new CSharpScriptAnalyzer([line]);
@@ -786,6 +794,9 @@ public class ScriptConstantAnalysisTests
     // Python allows `;`-separated statements on one line, so these parse clean too.
     [InlineData("MAX = 10", "5; print(1)", ScriptValueProblem.Syntax)]
     [InlineData("MAX = OTHER * 2", "1; evil()", ScriptValueProblem.Syntax)]
+    // A comment runs to the end of the line, so it would swallow whatever followed the assignment.
+    [InlineData("MAX = 10", "3 # tuned", ScriptValueProblem.Syntax)]
+    [InlineData("NAME = \"a\"", "a#b", ScriptValueProblem.None)]
     public void Python_Validation_DefersToTheParser(string line, string edited, ScriptValueProblem expected)
     {
         var analyzer = new PythonScriptAnalyzer([line]);

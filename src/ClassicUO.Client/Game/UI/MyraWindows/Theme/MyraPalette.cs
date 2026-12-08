@@ -17,6 +17,12 @@ namespace ClassicUO.Game.UI.MyraWindows.Theme;
 /// </summary>
 public sealed class MyraPalette
 {
+    /// <summary>Colours of a control whose action destroys something</summary>
+    /// <param name="Fill">Backing at rest</param>
+    /// <param name="Hover">Backing while the pointer is over it</param>
+    /// <param name="Accent">The edge that sets it apart from an ordinary button</param>
+    public readonly record struct DangerColors(Color Fill, Color Hover, Color Accent);
+
     #region Public accessors
 
     /// <summary>Name shown wherever a theme is chosen.</summary>
@@ -56,6 +62,10 @@ public sealed class MyraPalette
     /// <summary>Backing behind a widget that cannot be used - what makes a control read as
     /// unavailable rather than merely dark.</summary>
     public required Color DisabledFill { get; init; }
+
+    /// <summary>What a destructive action is painted with - the confirm button of a dialog, and
+    /// anything else that cannot be undone.</summary>
+    public required DangerColors Danger { get; init; }
 
     #endregion
 

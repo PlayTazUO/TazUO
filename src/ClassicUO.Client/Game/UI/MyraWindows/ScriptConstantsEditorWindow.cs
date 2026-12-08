@@ -112,6 +112,12 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     private readonly ScriptFile _script;
     private readonly List<ScriptConstantEdit> _constants = [];
+
+    /// <summary>
+    ///     Every unsaved value, including those whose row the current scope selection leaves out. Held
+    ///     here rather than on the rows, which a re-list replaces.
+    /// </summary>
+    private readonly Dictionary<ScriptConstantKey, ScriptConstantDraft> _drafts = [];
     private readonly List<Action> _validators = [];
     private readonly FreezableStackPanel _constantsPanel = new() { Spacing = 2 };
     private readonly Debounce _validationDebounce;
@@ -121,7 +127,6 @@ public class ScriptConstantsEditorWindow : MyraControl
     private ScriptAnalyzer? _analyzer;
     private string _filterText = string.Empty;
     private bool _includeCallableScope;
-    private bool _hasUnsavedChanges;
     private DateTime _statusUntil = DateTime.MinValue;
 
     /// <summary>
@@ -511,54 +516,69 @@ public class ScriptConstantsEditorWindow : MyraControl
         if (IsDisposed || generation != _analysisGeneration)
             return;
 
-        // The entries hold the edits, so snapshot before replacing them.
-        Dictionary<string, string>? preserved = preserveEdits ? DirtyEditsByName() : null;
+        if (!preserveEdits)
+            _drafts.Clear();
 
         _analyzer = analyzer;
         _analyzedLines = lines;
         _constants.Clear();
         _constants.AddRange(symbols.Select(symbol => new ScriptConstantEdit(symbol)));
 
-        SetDirty(preserved is not null && RestoreEdits(preserved) > 0);
+        ApplyDrafts();
+        SetDirty(_drafts.Count > 0);
 
         BuildConstantsGrid();
     }
 
-    /// <summary>The unsaved edits, keyed by scope-qualified name</summary>
-    /// <returns>Each dirty entry's edited value</returns>
-    /// <remarks>First occurrence wins - Python can bind one module-level name twice</remarks>
-    private Dictionary<string, string> DirtyEditsByName()
+    /// <summary>Puts each stored draft back on its row, where that row exists</summary>
+    /// <remarks>
+    ///     A draft that turns out to match the source is dropped, so re-analysing a value someone edited
+    ///     back to what it was does not leave the window claiming unsaved changes.
+    /// </remarks>
+    private void ApplyDrafts()
     {
-        var edits = new Dictionary<string, string>();
-
-        foreach (ScriptConstantEdit entry in _constants)
-            if (entry.IsDirty)
-                edits.TryAdd(entry.Constant.FullName, entry.EditValue);
-
-        return edits;
-    }
-
-    /// <summary>Re-applies unsaved edits to new entries carrying the same name</summary>
-    /// <param name="edits">Edited values, keyed by scope-qualified name</param>
-    /// <returns>How many entries ended up dirty</returns>
-    /// <remarks>An edit whose name is gone from the new set is dropped - it has no row left to live in</remarks>
-    private int RestoreEdits(Dictionary<string, string> edits)
-    {
-        int dirty = 0;
-
         foreach (ScriptConstantEdit entry in _constants)
         {
-            if (!edits.TryGetValue(entry.Constant.FullName, out string? edited))
+            ScriptConstantKey key = KeyOf(entry);
+
+            if (!_drafts.TryGetValue(key, out ScriptConstantDraft draft))
                 continue;
 
-            entry.EditValue = edited;
+            entry.EditValue = draft.Value;
 
             if (entry.IsDirty)
-                dirty++;
+                // Re-point at the symbol this analysis produced, so only a draft with no row left can
+                // be holding a span from an earlier one.
+                _drafts[key] = draft with { Symbol = entry.Constant };
+            else
+                _drafts.Remove(key);
         }
-
-        return dirty;
     }
+
+    /// <summary>The drafts with a row in the grid, and the drafts without one</summary>
+    /// <returns>Both sets; together they are every draft</returns>
+    private (List<ScriptConstantDraft> Listed, List<ScriptConstantDraft> Hidden) SplitDrafts()
+    {
+        var rows = new HashSet<ScriptConstantKey>();
+
+        foreach (ScriptConstantEdit entry in _constants)
+            rows.Add(KeyOf(entry));
+
+        var listed = new List<ScriptConstantDraft>();
+        var hidden = new List<ScriptConstantDraft>();
+
+        foreach ((ScriptConstantKey key, ScriptConstantDraft draft) in _drafts)
+            (rows.Contains(key) ? listed : hidden).Add(draft);
+
+        return (listed, hidden);
+    }
+
+    /// <summary>Identifies one entry's declaration across a re-analysis of the same file</summary>
+    /// <param name="entry">Entry to key</param>
+    /// <returns>Its key</returns>
+    /// <remarks>The position is what separates two rows sharing a name - Python can bind one name twice</remarks>
+    private static ScriptConstantKey KeyOf(ScriptConstantEdit entry) =>
+        new(entry.Constant.FullName, entry.Constant.DeclarationRange.Start);
 
     #endregion
 
@@ -760,11 +780,21 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     #region Editing and saving
 
-    /// <summary>Takes an edit to any value: updates unsaved state and queues validation</summary>
+    /// <summary>Takes an edit to any value: records the draft, updates unsaved state, queues validation</summary>
     private void OnEntryChanged()
     {
-        // IsDirty is cached per entry, so this scan is bool reads rather than string compares.
-        SetDirty(_constants.Any(entry => entry.IsDirty));
+        // IsDirty is cached per entry, so the scan itself is bool reads rather than string compares.
+        foreach (ScriptConstantEdit entry in _constants)
+        {
+            ScriptConstantKey key = KeyOf(entry);
+
+            if (entry.IsDirty)
+                _drafts[key] = new ScriptConstantDraft(entry.Constant, entry.EditValue);
+            else
+                _drafts.Remove(key);
+        }
+
+        SetDirty(_drafts.Count > 0);
         _validationDebounce.Invoke();
     }
 
@@ -772,7 +802,6 @@ public class ScriptConstantsEditorWindow : MyraControl
     /// <param name="dirty">Whether any value differs from what was analyzed</param>
     private void SetDirty(bool dirty)
     {
-        _hasUnsavedChanges = dirty;
         _saveButton.Enabled = dirty;
         _unsavedLabel.Visible = dirty;
     }
@@ -826,20 +855,77 @@ public class ScriptConstantsEditorWindow : MyraControl
         ShowStatus(TazLang.Get("script_constants_refreshed"), 3);
     }
 
-    /// <summary>Saves any edits done by the user, prompting for confirmation if any failed validation</summary>
+    /// <summary>
+    ///     Saves any edits done by the user, prompting first about edits the current scope selection
+    ///     leaves off the grid, then about any that failed validation.
+    /// </summary>
     private void SaveConstants()
     {
-        if (!_hasUnsavedChanges)
+        if (_drafts.Count == 0)
             return;
 
         // Debounced, so a click soon after a keystroke would otherwise judge a value nobody has checked.
         RunValidation();
 
-        int invalid = _constants.Count(entry => entry.IsDirty && entry.Problem != ScriptValueProblem.None);
+        (List<ScriptConstantDraft> listed, List<ScriptConstantDraft> hidden) = SplitDrafts();
+
+        if (hidden.Count == 0)
+        {
+            ConfirmInvalidThenWrite(listed);
+
+            return;
+        }
+
+        UIManager.Add(new ChoiceModal(
+            TazLang.Get("script_constants_hidden_title"),
+            TazLang.GetEx(
+                "script_constants_hidden_question",
+                "{0} change(s) are on constants not listed right now.\nSave those too?",
+                [hidden.Count.ToString()]
+            ),
+            OnHiddenDraftsAnswered,
+            TazLang.Get("script_constants_hidden_save_all"),
+            TazLang.Get("script_constants_hidden_discard")
+        ));
+    }
+
+    /// <summary>Acts on the answer to the hidden-drafts prompt</summary>
+    /// <param name="choice">What the user picked</param>
+    /// <remarks>
+    ///     Re-splits rather than closing over the sets the prompt was built from: the window stays live
+    ///     behind a modal, so they may have moved on. Discarded drafts die with the save's re-analysis,
+    ///     which their spans could not have survived anyway.
+    /// </remarks>
+    private void OnHiddenDraftsAnswered(ModalChoice choice)
+    {
+        if (IsDisposed || choice == ModalChoice.Cancel)
+            return;
+
+        (List<ScriptConstantDraft> listed, List<ScriptConstantDraft> hidden) = SplitDrafts();
+
+        if (choice == ModalChoice.Primary)
+            listed.AddRange(hidden);
+
+        ConfirmInvalidThenWrite(listed);
+    }
+
+    /// <summary>Writes the given drafts, asking first if any of them is not a valid value</summary>
+    /// <param name="drafts">Drafts to write</param>
+    /// <remarks>
+    ///     Validates here rather than reading each row's last verdict: a row the filter or the row cap
+    ///     left unbuilt was never checked, and a hidden draft has no row to check at all.
+    /// </remarks>
+    private void ConfirmInvalidThenWrite(List<ScriptConstantDraft> drafts)
+    {
+        if (drafts.Count == 0 || _analyzer is null)
+            return;
+
+        int invalid = drafts.Count(draft => _analyzer.ValidateValue(draft.Symbol, draft.Value) != ScriptValueProblem.None);
 
         if (invalid == 0)
         {
-            WriteConstants();
+            WriteConstants(drafts);
+
             return;
         }
 
@@ -854,18 +940,19 @@ public class ScriptConstantsEditorWindow : MyraControl
             confirmed =>
             {
                 if (confirmed && !IsDisposed)
-                    WriteConstants();
+                    WriteConstants(drafts);
             },
             TazLang.Get("script_constants_invalid_confirm")
         ));
     }
 
-    /// <summary>Writes every edited value into the analyzed lines and saves the script</summary>
+    /// <summary>Writes the given values into the analyzed lines and saves the script</summary>
+    /// <param name="drafts">Drafts to write</param>
     /// <remarks>
-    ///     Aborts before touching the file if any span drifted - the file changed underneath, and blind
-    ///     offsets would corrupt it.
+    ///     Aborts before touching the file if it no longer matches what was analyzed - the spans are
+    ///     plain offsets, and writing them into shifted lines would corrupt it.
     /// </remarks>
-    private void WriteConstants()
+    private void WriteConstants(List<ScriptConstantDraft> drafts)
     {
         try
         {
@@ -877,24 +964,39 @@ public class ScriptConstantsEditorWindow : MyraControl
                 return;
             }
 
+            // ScriptSpanWriter only checks the text it is about to overwrite, which the clone below
+            // still matches however far the file has moved on. So compare against the file itself.
+            if (!ReadCurrentLines().SequenceEqual(_analyzedLines))
+            {
+                ShowStatus(TazLang.Get("script_constants_stale"), 5);
+
+                return;
+            }
+
             // The array the spans were measured against, not whatever the script holds now.
             string[] updatedLines = (string[])_analyzedLines.Clone();
 
             // Right to left, so an earlier write cannot shift the offsets of a span to its right.
-            IEnumerable<ScriptConstantEdit> edited = _constants
-                .Where(entry => entry.IsDirty)
-                .OrderByDescending(entry => entry.Constant.Value.Range.Start.Column);
+            IEnumerable<ScriptConstantDraft> ordered = drafts
+                .OrderByDescending(draft => draft.Symbol.Value.Range.Start.Column);
 
-            foreach (ScriptConstantEdit entry in edited)
-                if (!ScriptSpanWriter.TryWrite(updatedLines, entry.Constant.Value, entry.EditValue))
+            foreach (ScriptConstantDraft draft in ordered)
+                if (!ScriptSpanWriter.TryWrite(updatedLines, draft.Symbol.Value, draft.Value))
                 {
                     ShowStatus(TazLang.Get("script_constants_stale"), 5);
 
                     return;
                 }
 
+            // A rejected write leaves the file as it was, so the edits stay on screen to retry with.
+            if (!_script.OverrideFileContents(string.Join("\n", updatedLines)))
+            {
+                ShowStatus(TazLang.Get("script_constants_save_failed"), 5);
+
+                return;
+            }
+
             // The spans moved, and only a fresh analysis knows where to.
-            _script.OverrideFileContents(string.Join("\n", updatedLines));
             BeginAnalysis();
             ShowStatus(TazLang.Get("script_constants_saved"), 3);
         }
