@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/08/26
+* ***Fix:*** Spell name display no longer replaces the wrong part of the message when a spell's localized name is the same length as the `{spell}` placeholder, so Bombard shows `Corp Por Ylem [Bombard]` instead of `Bombardr Ylem [{spell}]`
 * ***Feature:*** The new status gump styles now have a stat lock button beside the buff button - it opens a quick options window showing whether Strength, Dexterity and Intelligence are free to rise, free to fall or locked, with a dropdown per stat that applies a new choice to the server immediately
 * ***Feature:*** The buff gump button on every status bar now has an `Open Buff Gump` tooltip
 
