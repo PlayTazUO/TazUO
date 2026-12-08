@@ -2002,35 +2002,11 @@ public class WorldMapGump : ResizableGump
         if (!string.IsNullOrEmpty(hiddenFile))
             markerFile.Hidden = true;
 
-        string mapFileExtension = Path.GetExtension(mapFilePath);
-
         int skippedMarkers = 0;
 
         try
         {
-            if (mapFileExtension.Equals(".xml", StringComparison.OrdinalIgnoreCase)) // Ultima Mapper
-            {
-                markerFile.Markers = LoadXmlMarkers(mapFilePath, out skippedMarkers);
-            }
-            else if (mapFileExtension.Equals(".map", StringComparison.OrdinalIgnoreCase)) //UOAM
-            {
-                markerFile.Markers = UoamMarkerParser.LoadFile(mapFilePath, out skippedMarkers);
-
-                foreach (WMapMarker uoamMarker in markerFile.Markers)
-                    uoamMarker.MarkerIcon = ResolveMarkerIcon(uoamMarker.MarkerIconName);
-            }
-            else if (mapFileExtension.Equals(".usr", StringComparison.OrdinalIgnoreCase))
-            {
-                markerFile.Markers = LoadUserMarkers(out skippedMarkers);
-                markerFile.IsEditable = true;
-            }
-            else //CSV x,y,mapindex,name of marker,iconname,color,zoom
-            {
-                // CSV files share the exact same line format as user markers (.usr),
-                // so they can be edited and saved back to their own path losslessly.
-                markerFile.IsEditable = true;
-                markerFile.Markers = LoadCsvMarkers(mapFilePath, out skippedMarkers);
-            }
+            skippedMarkers = ReloadMarkerFile(markerFile);
         }
         catch (Exception e)
         {
@@ -2051,6 +2027,56 @@ public class WorldMapGump : ResizableGump
                 Constants.HUE_WARN);
 
         return markerFile;
+    }
+
+    /// <summary>
+    ///     Re-reads one marker file from disk into <paramref name="markerFile" />, using the parser its
+    ///     extension calls for and resolving every icon against the loaded icon set.
+    /// </summary>
+    /// <remarks>
+    ///     Markers are replaced on the instance the caller already holds, not on a fresh one: the world
+    ///     map draws from that list and open windows hold the same object. This is also how a file is
+    ///     refreshed after something rewrote it on disk, such as the <c>.map</c> facet-format
+    ///     conversion.
+    /// </remarks>
+    /// <param name="markerFile">File to refill; its <see cref="WMapMarkerFile.FullPath" /> must be set.</param>
+    /// <returns>Number of marker lines that were malformed and skipped.</returns>
+    /// <exception cref="Exception">
+    ///     The file could not be read or parsed. Callers decide whether that is fatal to loading.
+    /// </exception>
+    internal static int ReloadMarkerFile(WMapMarkerFile markerFile)
+    {
+        string mapFileExtension = Path.GetExtension(markerFile.FullPath);
+
+        int skippedMarkers;
+
+        if (mapFileExtension.Equals(".xml", StringComparison.OrdinalIgnoreCase)) // Ultima Mapper
+        {
+            markerFile.Markers = LoadXmlMarkers(markerFile.FullPath, out skippedMarkers);
+            markerFile.IsEditable = false;
+        }
+        else if (mapFileExtension.Equals(".map", StringComparison.OrdinalIgnoreCase)) //UOAM
+        {
+            markerFile.Markers = UoamMarkerParser.LoadFile(markerFile.FullPath, out skippedMarkers);
+            markerFile.IsEditable = false;
+
+            foreach (WMapMarker uoamMarker in markerFile.Markers)
+                uoamMarker.MarkerIcon = ResolveMarkerIcon(uoamMarker.MarkerIconName);
+        }
+        else if (mapFileExtension.Equals(".usr", StringComparison.OrdinalIgnoreCase))
+        {
+            markerFile.Markers = LoadUserMarkers(out skippedMarkers);
+            markerFile.IsEditable = true;
+        }
+        else //CSV x,y,mapindex,name of marker,iconname,color,zoom
+        {
+            // CSV files share the exact same line format as user markers (.usr),
+            // so they can be edited and saved back to their own path losslessly.
+            markerFile.IsEditable = true;
+            markerFile.Markers = LoadCsvMarkers(markerFile.FullPath, out skippedMarkers);
+        }
+
+        return skippedMarkers;
     }
 
     /// <summary>

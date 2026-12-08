@@ -2,7 +2,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 using ClassicUO.Assets;
 using ClassicUO.Utility.Logging;
@@ -148,6 +150,71 @@ public static partial class UoamMarkerParser
     }
 
     /// <summary>
+    ///     Rewrites a <c>.map</c> file whose facet field holds a direct map index - the reading this
+    ///     client used before facets were decoded - into UOAM's facet numbering.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///     Every marker's facet is raised by one, which turns map index <c>n</c> back into the facet
+    ///     naming that same map: <c>0</c> Felucca becomes <c>1</c> Felucca, <c>2</c> Ilshenar becomes
+    ///     <c>3</c> Ilshenar, and so on. Only the facet digits are replaced, so sign, icon, coordinates,
+    ///     padding and name survive byte-for-byte.
+    ///     </para>
+    ///     <para>
+    ///     Facet <c>0</c> does not become the shared Britannia facet. A file written under the old
+    ///     reading meant Felucca by <c>0</c>, never "both maps", so that marker must land on Felucca
+    ///     alone - which is what <c>1</c> does.
+    ///     </para>
+    ///     <para>
+    ///     Lines that are not markers pass through untouched, as does a marker whose facet is not a map
+    ///     index (negative, or outside the range of an <see cref="int" />). <see cref="LoadFile" />
+    ///     already reports those as malformed, and raising <c>-1</c> to the shared facet <c>0</c> would
+    ///     invent a second marker rather than repair one.
+    ///     </para>
+    ///     <para>
+    ///     The file is written to a sibling temporary path and then moved over the original, so an
+    ///     interrupted write cannot leave a half-converted file behind.
+    ///     </para>
+    /// </remarks>
+    /// <param name="mapFilePath">Full path of the file to rewrite.</param>
+    /// <returns>
+    ///     Number of marker lines whose facet was raised; zero when the file already holds no marker
+    ///     line this method could read, in which case the file is not touched at all.
+    /// </returns>
+    /// <exception cref="IOException">The file could not be read or rewritten.</exception>
+    public static int ConvertLegacyFacetIndexes(string mapFilePath)
+    {
+        // Latin1 maps every byte to one char and back, so a name written in an unknown legacy code
+        // page survives untouched. Decoding as UTF-8 would replace those bytes with U+FFFD and write
+        // the damage back to the player's file.
+        string[] lines = File.ReadAllLines(mapFilePath, Encoding.Latin1);
+        int converted = 0;
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Match match = MarkerLineRegex().Match(lines[i]);
+
+            if (!match.Success)
+                continue;
+
+            Group facet = match.Groups["mapId"];
+
+            if (!int.TryParse(facet.ValueSpan, out int mapIndex) || mapIndex < 0)
+                continue;
+
+            string corrected = (mapIndex + 1).ToString(CultureInfo.InvariantCulture);
+
+            lines[i] = string.Concat(lines[i].AsSpan(0, facet.Index), corrected, lines[i].AsSpan(facet.Index + facet.Length));
+            converted++;
+        }
+
+        if (converted > 0)
+            WriteConvertedFile(mapFilePath, lines);
+
+        return converted;
+    }
+
+    /// <summary>
     ///     Parses one UOAM line, shaped <c>+Icon Name: X Y MapId Marker Name</c>, appending every
     ///     marker it yields.
     /// </summary>
@@ -259,6 +326,33 @@ public static partial class UoamMarkerParser
         MarkerIcon = source.MarkerIcon,
         MarkerIconName = source.MarkerIconName
     };
+
+    /// <summary>
+    ///     Writes rewritten lines beside the original and moves the result over it.
+    /// </summary>
+    /// <remarks>
+    ///     The temporary file sits in the same directory so the move stays on one volume and is a
+    ///     rename rather than a copy; the move replaces the original atomically. A leftover temporary
+    ///     file from a failed write is removed so it cannot be mistaken for a marker file later.
+    /// </remarks>
+    /// <param name="mapFilePath">Original file to replace.</param>
+    /// <param name="lines">Complete contents of the converted file.</param>
+    /// <exception cref="IOException">The temporary file or the original could not be written.</exception>
+    private static void WriteConvertedFile(string mapFilePath, string[] lines)
+    {
+        string temporaryPath = mapFilePath + ".tmp";
+
+        try
+        {
+            File.WriteAllLines(temporaryPath, lines, Encoding.Latin1);
+            File.Move(temporaryPath, mapFilePath, true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+                File.Delete(temporaryPath);
+        }
+    }
 
     /// <summary>
     ///     Decides why a line failed <see cref="MARKER_LINE_PATTERN" />, separating lines that never

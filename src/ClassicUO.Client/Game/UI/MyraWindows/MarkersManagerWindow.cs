@@ -134,12 +134,86 @@ public sealed class MarkersManagerWindow : MyraControl
 
         var body = new VerticalStackPanel { Spacing = MyraStyle.STANDARD_SPACING };
 
+        if (IsUoamFile(file))
+            body.Widgets.Add(BuildUoamConvertBar(file));
+
         if (editable)
             body.Widgets.Add(BuildBulkBar());
 
         body.Widgets.Add(new ScrollViewer { MaxHeight = 400, Content = BuildListGrid(file, editable) });
 
         return body;
+    }
+
+    /// <summary>Whether the file is a UOAM <c>.map</c> file, the only marker format carrying a facet.</summary>
+    private static bool IsUoamFile(WMapMarkerFile file) =>
+        string.Equals(Path.GetExtension(file.FullPath), ".map", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    ///     Builds the bar shown above a UOAM tab, offering to rewrite the file's facet field when a
+    ///     manual edit left it holding direct map indexes instead of facets.
+    /// </summary>
+    /// <param name="file">UOAM file the tab is showing.</param>
+    private Widget BuildUoamConvertBar(WMapMarkerFile file)
+    {
+        var button = new MyraButton(TazLang.Get("marker_convert_map_format"), () => ConfirmConvertUoamFormat(file))
+        {
+            Tooltip = TazLang.Get("marker_convert_map_format_tooltip")
+        };
+
+        return new HorizontalStackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Widgets = { button } };
+    }
+
+    /// <summary>
+    ///     Asks before rewriting a file the player may have deliberately edited, since the conversion
+    ///     cannot tell a legacy file from one already in the correct format.
+    /// </summary>
+    /// <param name="file">UOAM file the confirmation is about.</param>
+    private void ConfirmConvertUoamFormat(WMapMarkerFile file)
+    {
+        UIManager.Add(
+            new ConfirmationModal(
+                TazLang.Get("marker_convert_map_format_confirm_title"),
+                string.Format(TazLang.Get("marker_convert_map_format_confirm"), file.Name),
+                confirmed =>
+                {
+                    if (confirmed)
+                        ConvertUoamFormat(file);
+                }
+            )
+        );
+    }
+
+    /// <summary>
+    ///     Rewrites the tab's UOAM file to facet numbering, then reloads its markers so the map reflects
+    ///     the corrected facets immediately.
+    /// </summary>
+    /// <param name="file">UOAM file to rewrite and reload.</param>
+    private void ConvertUoamFormat(WMapMarkerFile file)
+    {
+        try
+        {
+            int converted = UoamMarkerParser.ConvertLegacyFacetIndexes(file.FullPath);
+
+            WorldMapGump.ReloadMarkerFile(file);
+
+            GameActions.Print(
+                _world,
+                string.Format(TazLang.Get("marker_convert_map_format_success"), Path.GetFileName(file.FullPath), converted),
+                0x2B
+            );
+
+            RebuildCurrentTab();
+        }
+        catch (Exception e)
+        {
+            Log.Error($"Failed to convert .map marker file {file.FullPath}: {e}");
+            GameActions.Print(
+                _world,
+                string.Format(TazLang.Get("marker_convert_map_format_failed"), Path.GetFileName(file.FullPath)),
+                Constants.HUE_WARN
+            );
+        }
     }
 
     private Widget BuildListGrid(WMapMarkerFile file, bool editable)
