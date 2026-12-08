@@ -3,6 +3,10 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/08/26
+* ***Feature:*** The new status gump styles now have a stat lock button beside the buff button - it opens a quick options window showing whether Strength, Dexterity and Intelligence are free to rise, free to fall or locked, with a dropdown per stat that applies a new choice to the server immediately
+* ***Feature:*** The buff gump button on every status bar now has an `Open Buff Gump` tooltip
+
 ## 12/06/26
 * ***Fix:*** A stopping Legion script no longer blocks for the full `NameAndProps` timeout when waiting on item or mobile properties - `item.NameAndProps(wait=True)` now aborts with the script like `API.ItemNameAndProps` did, since both share one implementation
 * ***Fix:*** Stopping a Legion script now reliably tears it down - a thread that exits on its own during the detach grace period no longer leaves the script stuck as a running entry that cannot be restarted, and a failure during teardown (engine shutdown, gump cleanup, stop tokens) can no longer leave the script half-detached

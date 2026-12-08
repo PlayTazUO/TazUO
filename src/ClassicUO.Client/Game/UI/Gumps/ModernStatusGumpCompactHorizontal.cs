@@ -33,6 +33,7 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly List<TextBox>[] _columnLabels;
         private readonly AlphaBlendControl _background;
         private readonly Button _buffButton;
+        private readonly Button _statLockButton;
 
         public StatusGumpCompactHorizontal(World world) : base(world)
         {
@@ -103,12 +104,13 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             }
 
-            _buffButton = new Button((int)ButtonType.BuffIcon, BUFF_BUTTON_NORMAL, BUFF_BUTTON_PRESSED, BUFF_BUTTON_PRESSED)
-            {
-                X = PADDING,
-                ButtonAction = ButtonAction.Activate
-            };
-            Add(_buffButton);
+            (_buffButton, _statLockButton) = AddStatusButtons(
+                PADDING,
+                0,
+                BUFF_BUTTON_NORMAL,
+                BUFF_BUTTON_PRESSED,
+                BUFF_BUTTON_PRESSED
+            );
 
             UpdateLabels();
             UpdateLayout();
@@ -149,6 +151,7 @@ namespace ClassicUO.Game.UI.Gumps
             _background.Width = Width;
             _background.Height = Height;
             _buffButton.Y = Height - _buffButton.Height - PADDING;
+            PlaceBeside(_buffButton, _statLockButton);
             WantUpdateSize = false;
         }
 
