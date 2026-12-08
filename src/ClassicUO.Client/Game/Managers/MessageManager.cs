@@ -174,14 +174,10 @@ namespace ClassicUO.Game.Managers
                         {
                             if (currentProfile != null && currentProfile.EnabledSpellFormat && !string.IsNullOrWhiteSpace(currentProfile.SpellDisplayFormat))
                             {
-                                var sb = new ValueStringBuilder(currentProfile.SpellDisplayFormat.AsSpan());
-                                {
-                                    sb.Replace("{power}".AsSpan(), spell.PowerWords.AsSpan());
-                                    sb.Replace("{spell}".AsSpan(), spell.GetLocalizedName().AsSpan());
-
-                                    text = sb.ToString().Trim();
-                                }
-                                sb.Dispose();
+                                text = currentProfile.SpellDisplayFormat
+                                    .Replace("{power}", spell.PowerWords, StringComparison.Ordinal)
+                                    .Replace("{spell}", spell.GetLocalizedName(), StringComparison.Ordinal)
+                                    .Trim();
                             }
 
                             //server hue color per default if not enabled
