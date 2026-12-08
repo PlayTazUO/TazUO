@@ -43,15 +43,7 @@ namespace ClassicUO.Game.UI.Gumps
                 WantUpdateSize = false;
             }
 
-            Add
-            (
-                new Button((int)ButtonType.BuffIcon, BUFF_BUTTON_NORMAL, BUFF_BUTTON_PRESSED, BUFF_BUTTON_PRESSED)
-                {
-                    X = 5,
-                    Y = 5,
-                    ButtonAction = ButtonAction.Activate
-                }
-            );
+            AddStatusButtons(5, 5, BUFF_BUTTON_NORMAL, BUFF_BUTTON_PRESSED, BUFF_BUTTON_PRESSED);
 
             _formats[(int)MobileStats.Name] = "{0}";
             AddCenteredLabel(0, 5, MobileStats.Name, NAME_FONT_SIZE, LABEL_HUE, Width);
