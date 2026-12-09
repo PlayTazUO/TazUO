@@ -643,4 +643,140 @@ public class UoamMarkerParserTests
     }
 
     #endregion
+
+    #region Legacy facet conversion
+
+    /// <summary>
+    /// Files written while this client read the facet field as a direct map index hold 0 for Felucca,
+    /// 1 for Trammel and so on; raising each by one restores the map the marker was always meant for.
+    /// </summary>
+    [Fact]
+    public void ConversionRaisesDirectMapIndexesBackToFacets()
+    {
+        string path = WriteTempMapFile(
+        [
+            "3",
+            "+bank: 1425 1690 0 The First Bank of Britain",
+            "-teleporter: 791 1548 1 Moongate",
+            "-point of interest: 63 1447 2 Alchemy Room",
+            "+rune: 100 200 3 Rune",
+        ]);
+
+        try
+        {
+            UoamMarkerParser.ConvertLegacyFacetIndexes(path).Should().Be(4);
+
+            List<WorldMapGump.WMapMarker> markers = UoamMarkerParser.LoadFile(path, out int skippedLines);
+
+            skippedLines.Should().Be(0);
+            markers.Select(marker => marker.MapId).Should().Equal(0, 1, 2, 3);
+            markers.Select(marker => marker.Name).Should()
+                .Equal("The First Bank of Britain", "Moongate", "Alchemy Room", "Rune");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// Only the facet digits may change. The sign, icon, coordinates, padding and name are the
+    /// player's own data and survive verbatim, as do lines that are not markers.
+    /// </summary>
+    [Fact]
+    public void ConversionRewritesOnlyTheFacetDigits()
+    {
+        string path = WriteTempMapFile(
+        [
+            "3",
+            "",
+            "-point of interest:   63   1447   2  Some  Spaced Name  ",
+            "+NoColonHere",
+        ]);
+
+        try
+        {
+            UoamMarkerParser.ConvertLegacyFacetIndexes(path).Should().Be(1);
+
+            string converted = File.ReadAllText(path);
+
+            converted.Should().Contain("-point of interest:   63   1447   3  Some  Spaced Name  ");
+            converted.Should().Contain("+NoColonHere");
+            converted.Should().NotContain(".tmp");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// Facet 0 meant Felucca under the old reading, so raising it to 1 must keep the marker on Felucca
+    /// alone rather than inventing UOAM's shared Felucca+Trammel marker the file never had.
+    /// </summary>
+    [Fact]
+    public void ConvertedZeroDoesNotBecomeTheSharedFacet()
+    {
+        string path = WriteTempMapFile(["3", "+bank: 1425 1690 0 The First Bank of Britain"]);
+
+        try
+        {
+            UoamMarkerParser.ConvertLegacyFacetIndexes(path).Should().Be(1);
+
+            List<WorldMapGump.WMapMarker> markers = UoamMarkerParser.LoadFile(path, out _);
+
+            markers.Should().ContainSingle();
+            markers[0].MapId.Should().Be(0);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// A facet that never named a map, negative in this case, is left alone. Raising -1 to 0 would
+    /// turn a rejected line into UOAM's shared-facet marker and add a marker the file did not have.
+    /// </summary>
+    [Fact]
+    public void NegativeFacetIsLeftAlone()
+    {
+        string path = WriteTempMapFile(["3", "+bank: 1 2 -1 Negative"]);
+
+        try
+        {
+            UoamMarkerParser.ConvertLegacyFacetIndexes(path).Should().Be(0);
+
+            File.ReadAllText(path).Should().Contain("+bank: 1 2 -1 Negative");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// A file holding no marker line this parser recognises is reported as unconverted and left
+    /// exactly as it was, so pointing the conversion at the wrong file cannot damage it.
+    /// </summary>
+    [Fact]
+    public void FileWithoutMarkersIsLeftUntouched()
+    {
+        string path = WriteTempMapFile(["3", "not a marker at all"]);
+        byte[] before = File.ReadAllBytes(path);
+
+        try
+        {
+            UoamMarkerParser.ConvertLegacyFacetIndexes(path).Should().Be(0);
+
+            File.ReadAllBytes(path).Should().Equal(before);
+            File.Exists(path + ".tmp").Should().BeFalse();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    #endregion
 }

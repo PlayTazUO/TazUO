@@ -5,6 +5,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Game.UI.MyraWindows;
 using ClassicUO.Input;
 using ClassicUO.Assets;
 using ClassicUO.Utility;
@@ -29,6 +30,7 @@ namespace ClassicUO.Game.UI.Gumps
         protected const ushort LOCK_UP_GRAPHIC = 0x0984;
         protected const ushort LOCK_DOWN_GRAPHIC = 0x0986;
         protected const ushort LOCK_LOCKED_GRAPHIC = 0x082C;
+        private const int STAT_BUTTON_GAP = 2;
 
 
         protected StatusGumpBase(World world) : base(world, 0, 0)
@@ -89,6 +91,11 @@ namespace ClassicUO.Game.UI.Gumps
                             gump.BringOnTop();
                         }
                     }
+
+                    break;
+
+                case ButtonType.StatLockIcon:
+                    ShowStatLockOptions();
 
                     break;
             }
@@ -238,6 +245,165 @@ namespace ClassicUO.Game.UI.Gumps
             UIManager.Add(AddStatusGump(world, position.X, position.Y));
         }
 
+        /// <summary>
+        /// Builds the buff-gump button every status bar layout carries, with its tooltip attached.
+        /// Centralised so the icon and its tooltip stay identical across layouts; callers only position it.
+        /// </summary>
+        /// <param name="normal">Normal state graphic.</param>
+        /// <param name="pressed">Pressed state graphic.</param>
+        /// <param name="hover">Hover state graphic.</param>
+        /// <returns>A button that opens the buff gump when activated.</returns>
+        protected static Button CreateBuffButton(ushort normal, ushort pressed, ushort hover)
+        {
+            var button = new Button((int)ButtonType.BuffIcon, normal, pressed, hover)
+            {
+                ButtonAction = ButtonAction.Activate
+            };
+
+            button.SetTooltip(TazLang.Get("status_gump_open_buffs", "Open Buff Gump"));
+
+            return button;
+        }
+
+        /// <summary>
+        /// Creates and adds the buff and stat-lock buttons as a pair, so every layout shares the same
+        /// spacing and the lock button always sits beside the buff one.
+        /// </summary>
+        /// <param name="x">Left position of the buff button.</param>
+        /// <param name="y">Top position of the buff button.</param>
+        /// <param name="buffNormal">Normal buff button graphic.</param>
+        /// <param name="buffPressed">Pressed buff button graphic.</param>
+        /// <param name="buffHover">Hover buff button graphic.</param>
+        /// <returns>Both buttons, so layouts that reposition them later can keep the pair together.</returns>
+        protected (Button Buff, Button StatLock) AddStatusButtons(
+            int x,
+            int y,
+            ushort buffNormal,
+            ushort buffPressed,
+            ushort buffHover
+        )
+        {
+            Button buff = CreateBuffButton(buffNormal, buffPressed, buffHover);
+            buff.X = x;
+            buff.Y = y;
+            Add(buff);
+
+            var statLock = new Button(
+                (int)ButtonType.StatLockIcon,
+                LOCK_LOCKED_GRAPHIC,
+                LOCK_LOCKED_GRAPHIC,
+                LOCK_LOCKED_GRAPHIC
+            )
+            {
+                ButtonAction = ButtonAction.Activate
+            };
+
+            statLock.SetTooltip(TazLang.Get("status_gump_stat_locks", "Stat Locks"));
+            PlaceBeside(buff, statLock);
+            Add(statLock);
+
+            return (buff, statLock);
+        }
+
+        /// <summary>
+        /// Places <paramref name="control"/> to the right of <paramref name="anchor"/>, vertically
+        /// centred against it.
+        /// </summary>
+        /// <param name="anchor">Control the position is derived from.</param>
+        /// <param name="control">Control to move.</param>
+        protected static void PlaceBeside(Control anchor, Control control)
+        {
+            control.X = anchor.X + anchor.Width + STAT_BUTTON_GAP;
+            control.Y = anchor.Y + ((anchor.Height - control.Height) >> 1);
+        }
+
+        /// <summary>
+        /// Opens the stat lock quick options, or focuses it when already open. Each stat offers the
+        /// three lock states and applies a new choice to the player and the server immediately.
+        /// </summary>
+        private void ShowStatLockOptions()
+        {
+            string title = TazLang.Get("status_gump_stat_locks", "Stat Locks");
+
+            var existing = QuickOptionsWindow.GetExisting(title);
+
+            if (existing != null)
+            {
+                existing.CenterInScreen();
+                existing.BringOnTop();
+
+                return;
+            }
+
+            var player = World.Player;
+
+            if (player == null)
+            {
+                return;
+            }
+
+            string[] states =
+            [
+                TazLang.Get("status_gump_lock_up", "Up"),
+                TazLang.Get("status_gump_lock_down", "Down"),
+                TazLang.Get("status_gump_lock_locked", "Locked")
+            ];
+
+            var window = new QuickOptionsWindow(title);
+
+            AddStatLockRow(
+                window,
+                states,
+                TazLang.Get("strength", "Strength"),
+                0,
+                player.StrLock,
+                state => player.StrLock = state
+            );
+            AddStatLockRow(
+                window,
+                states,
+                TazLang.Get("dexterity", "Dexterity"),
+                1,
+                player.DexLock,
+                state => player.DexLock = state
+            );
+            AddStatLockRow(
+                window,
+                states,
+                TazLang.Get("intelligence", "Intelligence"),
+                2,
+                player.IntLock,
+                state => player.IntLock = state
+            );
+        }
+
+        /// <summary>
+        /// Adds one stat's lock dropdown to <paramref name="window"/>. It starts on <paramref name="current"/>
+        /// and forwards a new choice to <paramref name="assign"/> and to the server.
+        /// </summary>
+        /// <param name="window">Window the row is added to.</param>
+        /// <param name="states">Localized lock state labels, in <see cref="Lock"/> order.</param>
+        /// <param name="label">Stat name shown beside the dropdown.</param>
+        /// <param name="statIndex">Stat index sent to the server when the lock changes.</param>
+        /// <param name="current">Lock state the dropdown starts on.</param>
+        /// <param name="assign">Applies the chosen state to the player locally.</param>
+        private static void AddStatLockRow(
+            QuickOptionsWindow window,
+            string[] states,
+            string label,
+            byte statIndex,
+            Lock current,
+            Action<Lock> assign
+        )
+        {
+            window.AddDropdown(label, states, (int)current, index =>
+            {
+                var state = (Lock)index;
+                assign(state);
+                GameActions.ChangeStatLock(statIndex, state);
+            });
+        }
+
         protected static ushort GetStatLockGraphic(Lock lockStatus)
         {
             switch (lockStatus)
@@ -268,7 +434,8 @@ namespace ClassicUO.Game.UI.Gumps
         protected enum ButtonType
         {
             BuffIcon,
-            MinimizeMaximize
+            MinimizeMaximize,
+            StatLockIcon
         }
 
         protected enum StatType
@@ -303,15 +470,10 @@ namespace ClassicUO.Game.UI.Gumps
 
             if (Client.Game.UO.Version >= ClientVersion.CV_5020)
             {
-                Add
-                (
-                    new Button((int)ButtonType.BuffIcon, 0x7538, 0x7539, 0x7539)
-                    {
-                        X = 20,
-                        Y = 42,
-                        ButtonAction = ButtonAction.Activate
-                    }
-                );
+                Button buffButton = CreateBuffButton(0x7538, 0x7539, 0x7539);
+                buffButton.X = 20;
+                buffButton.Y = 42;
+                Add(buffButton);
             }
 
             Lock status = World.Player.StrLock;
@@ -664,15 +826,10 @@ namespace ClassicUO.Game.UI.Gumps
 
                 if (Client.Game.UO.Version >= ClientVersion.CV_5020)
                 {
-                    Add
-                    (
-                        new Button((int)ButtonType.BuffIcon, Settings.Graphic_BuffIcon_Normal, Settings.Graphic_BuffIcon_Pressed, Settings.Graphic_BuffIcon_Hover)
-                        {
-                            X = 40,
-                            Y = 50,
-                            ButtonAction = ButtonAction.Activate
-                        }
-                    );
+                    Button buffButton = CreateBuffButton(Settings.Graphic_BuffIcon_Normal, Settings.Graphic_BuffIcon_Pressed, Settings.Graphic_BuffIcon_Hover);
+                    buffButton.X = 40;
+                    buffButton.Y = 50;
+                    Add(buffButton);
                 }
 
                 Lock status = World.Player.StrLock;
