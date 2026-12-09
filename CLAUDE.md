@@ -43,6 +43,23 @@ ClassicUO.sln
 - Falling back to hyper-specificity → say so explicitly, up front, before writing it.
 - Any highly specific/hardcoded solution or workaround → state it as such when presenting it.
 
+## Reviewing Your Own Changes
+
+Before ending a turn that changed code - once over the whole change, not per edit:
+
+- Read each hunk cold, trace the flows, then check the outcome against the intent, in that order.
+  The intent says what the code should do; it does not get to say whether it does.
+- Per promise the change makes or leans on, in either direction: what must be true, and who can make
+  it false? A promise nothing but good conduct protects is where the bugs sit - a stale argument, an
+  ignored failure, a precondition the callee cannot check, a guard one call site has and its sibling
+  does not. Spend the effort there.
+- Fix what this turns up. Raise it instead when the fix adds branching or state the reader must
+  hold; diff width is not cost. Data loss or corruption earns a far larger budget, not an unlimited
+  one - a fix that expensive usually means the design is wrong, worth raising on its own.
+- Say what the change leaves uncovered, as functionality and what covering it would need - "the
+  modal save flows, needs a UI harness". Files may come alongside it, never instead, and only if
+  fewer than ten.
+
 ## Code Style Rules
 
 Applies to new code. Don't refactor existing code to match unless asked.
