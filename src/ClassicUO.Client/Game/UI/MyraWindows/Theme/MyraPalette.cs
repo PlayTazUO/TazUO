@@ -17,11 +17,17 @@ namespace ClassicUO.Game.UI.MyraWindows.Theme;
 /// </summary>
 public sealed class MyraPalette
 {
-    /// <summary>Colours of a control whose action destroys something</summary>
-    /// <param name="Fill">Backing at rest</param>
-    /// <param name="Hover">Backing while the pointer is over it</param>
-    /// <param name="Accent">The edge that sets it apart from an ordinary button</param>
-    public readonly record struct DangerColors(Color Fill, Color Hover, Color Accent);
+    /// <summary>Colours of anything whose action destroys something, by the role it plays</summary>
+    /// <param name="ButtonMain">Backing of a destructive button at rest</param>
+    /// <param name="ButtonHighlight">Backing of one the pointer is over</param>
+    /// <param name="ButtonAccent">The edge that sets such a button apart from an ordinary one</param>
+    /// <param name="Text">A line warning that something cannot be undone</param>
+    public readonly record struct DangerColors(
+        Color ButtonMain,
+        Color ButtonHighlight,
+        Color ButtonAccent,
+        Color Text
+    );
 
     #region Public accessors
 

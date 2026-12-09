@@ -77,14 +77,14 @@ internal static class ScriptConstantElementsDialog
         box.TextChangedByUser += (_, _) => elements[index] = elements[index] with { Text = box.Text ?? string.Empty };
         row.Widgets.Add(box);
 
-        row.Widgets.Add(MyraStyle.ApplyButtonDangerStyle(new MyraButton("X", () =>
+        row.Widgets.Add(new DangerButton("X", () =>
         {
             elements.RemoveAt(index);
             rebuild();
         })
         {
             Tooltip = TazLang.Get("script_constants_remove_element"),
-        }));
+        });
 
         return row;
     }

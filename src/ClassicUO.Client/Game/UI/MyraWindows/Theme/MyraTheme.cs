@@ -100,9 +100,10 @@ public static class MyraTheme
         // Raw constructor rather than FromNonPremultiplied, unlike the rest of this palette:
         // correcting the blend here would change what a confirm button looks like.
         Danger = new MyraPalette.DangerColors(
-            Fill: new Color(220, 20, 60, 150),
-            Hover: new Color(240, 20, 60, 50),
-            Accent: new Color(185, 20, 60, 120)
+            ButtonMain: new Color(220, 20, 60, 150),
+            ButtonHighlight: new Color(240, 20, 60, 50),
+            ButtonAccent: new Color(185, 20, 60, 120),
+            Text: Color.OrangeRed
         )
     };
 

@@ -29,8 +29,8 @@ public class DangerButton : MyraButton
         MyraPalette.DangerColors danger = MyraTheme.Current.Danger;
 
         BorderThickness = new Thickness(0, 0, 0, ACCENT_THICKNESS);
-        Border = new SolidBrush(danger.Accent);
-        Background = new SolidBrush(danger.Fill);
-        OverBackground = new SolidBrush(danger.Hover);
+        Border = new SolidBrush(danger.ButtonAccent);
+        Background = new SolidBrush(danger.ButtonMain);
+        OverBackground = new SolidBrush(danger.ButtonHighlight);
     }
 }
