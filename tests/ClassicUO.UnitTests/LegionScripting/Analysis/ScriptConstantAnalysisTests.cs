@@ -768,6 +768,12 @@ public class ScriptConstantAnalysisTests
     [InlineData("var IDS = new[] { 1 };", "new[] {  }", ScriptValueProblem.Syntax)]
     [InlineData("var IDS = new[] { 1 };", "new[] { 2 }", ScriptValueProblem.None)]
     [InlineData("int[] IDS = [1];", "[]", ScriptValueProblem.None)]
+    // `new int[2] { 1 }` is CS0847 - an explicit length has to keep matching the element count.
+    [InlineData("var IDS = new int[2] { 1, 2 };", "new int[2] { 1 }", ScriptValueProblem.Syntax)]
+    [InlineData("var IDS = new int[2] { 1, 2 };", "new int[2] { 3, 4 }", ScriptValueProblem.None)]
+    [InlineData("var IDS = new int[2] { 1, 2 };", "new int[1] { 3 }", ScriptValueProblem.None)]
+    // A length that is not a literal cannot be compared, so it is left alone.
+    [InlineData("var IDS = new int[SIZE] { 1, 2 };", "new int[SIZE] { 1 }", ScriptValueProblem.None)]
     public void CSharp_Validation_DefersToTheParser(string line, string edited, ScriptValueProblem expected)
     {
         var analyzer = new CSharpScriptAnalyzer([line]);

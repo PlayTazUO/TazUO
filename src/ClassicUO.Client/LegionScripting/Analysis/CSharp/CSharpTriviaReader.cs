@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
@@ -92,12 +93,12 @@ internal static partial class CSharpTriviaReader
     {
         string text = raw.Trim();
 
-        if (text.StartsWith("/*"))
+        if (text.StartsWith("/*", StringComparison.Ordinal))
         {
-            text = text.Substring(2);
+            text = text[2..];
 
-            if (text.EndsWith("*/"))
-                text = text.Substring(0, text.Length - 2);
+            if (text.EndsWith("*/", StringComparison.Ordinal))
+                text = text[..^2];
         }
 
         return CommentMarkerRegex().Replace(text, string.Empty).Trim();

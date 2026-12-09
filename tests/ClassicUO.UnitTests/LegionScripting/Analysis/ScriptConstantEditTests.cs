@@ -231,11 +231,69 @@ public class ScriptConstantEditTests
         edit.DisplayValue.Should().Be("1, 2");
     }
 
+    #region Corruption guards
+
+    // Every case here is a rewrite that compiled, or parsed, while meaning something else than the
+    // declaration it replaced. The editor must refuse the edit rather than produce the rewrite.
+
+    [Fact]
+    public void CSharpSpread_IsNeverRebuiltFromAnElementList()
+    {
+        // Rebuilding `[1, ..OTHER]` from the one element the list can hold would delete ..OTHER.
+        ScriptConstantEdit edit = CsEdit("int[] IDS = [1, ..OTHER];");
+
+        edit.Constant.Elements.Should().BeEmpty();
+        edit.Constant.ElementsRange.Should().BeNull();
+        edit.CanEditElements.Should().BeFalse();
+        edit.ShowsElementList.Should().BeFalse();
+        edit.DisplayValue.Should().Be("[1, ..OTHER]");
+    }
+
     [Theory]
-    // A tuple of one needs the comma whatever the original had: without it the value is an integer.
+    [InlineData("int[] IDS = [1, /* keep */ 2];")]
+    [InlineData("int[] IDS = [1, // keep\n    2];")]
+    [InlineData("var IDS = new[] { 1, /* a */ 2, /* b */ 3 };")]
+    public void CSharpCollectionWithAComment_IsNeverRebuiltFromAnElementList(string source)
+    {
+        // One separator is reused between every pair, so a rebuild copies the first comment over the
+        // rest and drops the others.
+        ScriptConstantEdit edit = new(
+            new CSharpScriptAnalyzer(source.Split('\n'))
+                .GetConstants(ScriptConstantScopes.Default)
+                .Single()
+        );
+
+        edit.CanEditElements.Should().BeFalse();
+        edit.Constant.ElementsRange.Should().BeNull();
+    }
+
+    [Fact]
+    public void CommentBeforeACollection_StillAllowsTheElementEditor()
+    {
+        // The declaration's own comment is outside the brackets, so a rebuild cannot touch it.
+        ScriptConstantEdit edit = CsEdit("int[] IDS = /* why */ [1, 2];");
+
+        edit.CanEditElements.Should().BeTrue();
+        Committed(edit, Replaced(edit, 0, "9")).Should().Be("[9, 2]");
+    }
+
+    [Fact]
+    public void UntouchedCollectionDialog_LeavesTheValueAlone()
+    {
+        // Re-rendering normalizes the gaps, which would show as an edit the user never made.
+        ScriptConstantEdit edit = CsEdit("var IDS = new[] {1,  2,3};");
+
+        edit.CommitElements([..edit.Elements]);
+
+        edit.IsDirty.Should().BeFalse();
+        edit.EditValue.Should().Be("new[] {1,  2,3}");
+    }
+
+    [Theory]
+    // A tuple of one is only a tuple because of its comma; without it the value is an integer.
     [InlineData("IDS = (1, 2)", "(1,)")]
     [InlineData("IDS = [1, 2]", "[1]")]
-    public void Python_DownToOneElement_KeepsTheCollectionItWas(string line, string expected)
+    public void PythonDownToOneElement_KeepsTheCollectionItWas(string line, string expected)
     {
         ScriptConstantEdit edit = PyEdit(line);
 
@@ -259,18 +317,24 @@ public class ScriptConstantEditTests
     }
 
     [Fact]
-    public void CSharpSpread_IsOfferedAsSourceTextOnly()
+    public void CSharpArrayCreation_IsNeverTurnedIntoACollectionExpression()
     {
-        // The element list cannot hold `..OTHER`, and rebuilding the brackets without it would
-        // silently drop those values.
-        ScriptConstantEdit edit = CsEdit("int[] IDS = [1, ..OTHER];");
+        ScriptConstantEdit edit = CsEdit("var IDS = new int[] { 1, 2 };");
 
-        edit.Constant.Elements.Should().BeEmpty();
-        edit.Constant.ElementsRange.Should().BeNull();
-        edit.CanEditElements.Should().BeFalse();
-        edit.ShowsElementList.Should().BeFalse();
-        edit.DisplayValue.Should().Be("[1, ..OTHER]");
+        Committed(edit, Replaced(edit, 0, "9")).Should().StartWith("new int[] {");
     }
+
+    [Fact]
+    public void PythonBracketlessTuple_IsNeverTurnedIntoAList()
+    {
+        // DisplayValue normalizes to brackets; the editable value must stay as written.
+        ScriptConstantEdit edit = PyEdit("PAIR = 1, 2");
+
+        edit.CanEditElements.Should().BeFalse();
+        edit.EditValue.Should().Be("1, 2");
+    }
+
+    #endregion
 
     [Fact]
     public void EditedEntry_ReportsItselfDirtyOnlyAfterAChange()

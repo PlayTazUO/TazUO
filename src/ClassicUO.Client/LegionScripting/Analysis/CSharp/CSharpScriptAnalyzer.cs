@@ -74,7 +74,7 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
 
             // An implicitly typed array needs an element to infer from; `new[] {  }` is CS0826, which a
             // syntax-only parse accepts.
-            if (replacement is ImplicitArrayCreationExpressionSyntax { Initializer.Expressions.Count: 0 })
+            if (replacement is ImplicitArrayCreationExpressionSyntax { Initializer.Expressions.Count: 0 } || !ArrayBoundMatchesElements(replacement))
                 return ScriptValueProblem.Syntax;
 
             if (constant.ValidationKind is not { } declared)
@@ -89,6 +89,28 @@ public sealed class CSharpScriptAnalyzer : ScriptAnalyzer
             Log.Error($"Failed to validate C# constant '{constant.Name}': {ex}");
             return ScriptValueProblem.Syntax;
         }
+    }
+
+    /// <summary>Whether an array written with an explicit length still has that many elements</summary>
+    /// <param name="replacement">The replacement expression</param>
+    /// <returns>False only when the two provably disagree</returns>
+    /// <remarks>
+    ///     <c>new int[2] { 1 }</c> is CS0847, which a syntax-only parse accepts. A length that is not a
+    ///     plain literal cannot be compared, so it is left alone rather than guessed at.
+    /// </remarks>
+    private static bool ArrayBoundMatchesElements(ExpressionSyntax replacement)
+    {
+        if (replacement is not ArrayCreationExpressionSyntax { Initializer: not null } array)
+            return true;
+
+        ExpressionSyntax[] sizes = array.Type.RankSpecifiers.Count == 0
+            ? []
+            : array.Type.RankSpecifiers[0].Sizes.ToArray();
+
+        if (sizes is not [LiteralExpressionSyntax { Token.Value: int declared }])
+            return true;
+
+        return declared == array.Initializer.Expressions.Count;
     }
 
     /// <summary>Whether a validation probe parsed as nothing but the assignment it was wrapped in</summary>

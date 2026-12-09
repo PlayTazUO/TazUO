@@ -46,7 +46,9 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
         if (value is null)
             return null;
 
-        bool structured = kind == ScriptValueKind.Collection && HasOnlyPlainElements(Initializer);
+        bool structured = kind == ScriptValueKind.Collection
+                          && HasOnlyPlainElements(Initializer)
+                          && !HasInteriorComment(Initializer);
 
         return new ScriptConstantSymbol
         {
@@ -143,6 +145,23 @@ internal sealed class CSharpConstantMeta : ScriptSymbolMeta, IReducible<ScriptCo
     private static bool HasOnlyPlainElements(ExpressionSyntax collection) =>
         collection is not CollectionExpressionSyntax expression
         || expression.Elements.All(element => element is ExpressionElementSyntax);
+
+    /// <summary>Whether a collection carries a comment between its brackets</summary>
+    /// <param name="collection">Collection initializer to inspect</param>
+    /// <returns>True when one is present</returns>
+    /// <remarks>
+    ///     An element list has nowhere to keep a comment that sat between two elements, and rebuilding
+    ///     from one would copy the first gap over every later one. Such a collection is offered as
+    ///     source text. Only C# needs the check - a Python comment runs to end of line, so a
+    ///     single-line collection cannot hold one, and a multi-line one is already read-only.
+    /// </remarks>
+    private static bool HasInteriorComment(ExpressionSyntax collection) =>
+        collection.DescendantTrivia().Any(trivia =>
+            // Leading trivia sits before the node starts. A comment ahead of the initializer is the
+            // declaration's, and survives untouched - only what the brackets hold is at risk.
+            trivia.SpanStart >= collection.SpanStart
+            && (trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia))
+        );
 
     /// <summary>Element spans of a collection initializer, dropping any the line array rejects</summary>
     /// <param name="context">What the reduction validates its spans against</param>

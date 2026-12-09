@@ -99,8 +99,15 @@ internal sealed class ScriptConstantEdit
 
     /// <summary>Accepts an edited element list and rebuilds the value from it</summary>
     /// <param name="edited">Elements to keep, in order</param>
+    /// <remarks>
+    ///     An unchanged list leaves the value alone. Re-rendering it would normalize the spacing the
+    ///     declaration was written with, which reads as an edit nobody made.
+    /// </remarks>
     public void CommitElements(IReadOnlyList<ScriptConstantElementEdit> edited)
     {
+        if (Elements.SequenceEqual(edited))
+            return;
+
         _elements = [..edited];
         EditValue = RenderElementsCodeFragment(_elements);
     }

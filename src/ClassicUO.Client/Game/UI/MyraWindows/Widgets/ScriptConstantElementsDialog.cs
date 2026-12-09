@@ -52,7 +52,8 @@ internal static class ScriptConstantElementsDialog
 
         string title = TazLang.GetEx("script_constants_elements_title", "Elements: {0}", [entry.Constant.Name]);
 
-        new MyraDialog(title, content, accepted =>
+        // Registers itself with the UIManager, so nothing here has to hold it.
+        _ = new MyraDialog(title, content, accepted =>
         {
             if (!accepted)
                 return;

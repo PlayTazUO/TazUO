@@ -906,6 +906,8 @@ public class ScriptConstantsEditorWindow : MyraControl
             return;
         }
 
+        int revision = _draftRevision;
+
         UIManager.Add(new ChoiceModal(
             TazLang.Get("script_constants_hidden_title"),
             TazLang.GetEx(
@@ -913,7 +915,7 @@ public class ScriptConstantsEditorWindow : MyraControl
                 "{0} change(s) are on constants not listed right now.\nSave those too?",
                 [hidden.Count.ToString()]
             ),
-            OnHiddenDraftsAnswered,
+            choice => OnHiddenDraftsAnswered(choice, revision),
             TazLang.Get("script_constants_hidden_save_all"),
             TazLang.Get("script_constants_hidden_discard")
         ));
@@ -921,14 +923,21 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     /// <summary>Acts on the answer to the hidden-drafts prompt</summary>
     /// <param name="choice">What the user picked</param>
+    /// <param name="revision">Draft revision the prompt was built from</param>
     /// <remarks>
-    ///     Re-splits rather than closing over the sets the prompt was built from: the window stays live
-    ///     behind a modal, so they may have moved on.
+    ///     The window stays live behind a modal, so an answer can arrive describing a set that has
+    ///     moved. Discarding then throws away drafts the prompt never counted, so ask again instead.
     /// </remarks>
-    private void OnHiddenDraftsAnswered(ModalChoice choice)
+    private void OnHiddenDraftsAnswered(ModalChoice choice, int revision)
     {
         if (IsDisposed || choice == ModalChoice.Cancel)
             return;
+
+        if (revision != _draftRevision)
+        {
+            SaveConstants();
+            return;
+        }
 
         (List<ScriptConstantDraft> listed, List<ScriptConstantDraft> hidden) = SplitDrafts();
 
