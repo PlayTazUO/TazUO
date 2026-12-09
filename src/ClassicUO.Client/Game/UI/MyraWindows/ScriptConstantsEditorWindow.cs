@@ -126,6 +126,10 @@ public class ScriptConstantsEditorWindow : MyraControl
 
     private ScriptAnalyzer? _analyzer;
     private string _filterText = string.Empty;
+
+    /// <summary>Bumped whenever <see cref="_drafts" /> changes, so a dialog can tell its answer is late</summary>
+    private int _draftRevision;
+
     private bool _includeCallableScope;
     private DateTime _statusUntil = DateTime.MinValue;
 
@@ -463,6 +467,7 @@ public class ScriptConstantsEditorWindow : MyraControl
         string[] lines = ReadCurrentLines();
         bool isCSharp = _script.Type == ScriptFile.ScriptType.CSharp;
         ScriptConstantScopes scopes = _includeCallableScope ? ScriptConstantScopes.All : ScriptConstantScopes.Default;
+        bool carryDrafts = preserveEdits && DraftsSurvive(lines);
 
         Task.Run(() =>
         {
@@ -470,8 +475,28 @@ public class ScriptConstantsEditorWindow : MyraControl
             ScriptAnalyzer analyzer = isCSharp ? new CSharpScriptAnalyzer(lines) : new PythonScriptAnalyzer(lines);
             ScriptConstantSymbol[] symbols = analyzer.GetConstants(scopes);
 
-            Enqueue(() => OnAnalysisComplete(generation, analyzer, lines, symbols, preserveEdits));
+            Enqueue(() => OnAnalysisComplete(generation, analyzer, lines, symbols, carryDrafts));
         });
+    }
+
+    /// <summary>Whether the stored drafts can outlive a re-analysis of these lines</summary>
+    /// <param name="lines">Lines the new analysis will run against</param>
+    /// <returns>False once a draft has been dropped, so the caller must not preserve any</returns>
+    /// <remarks>
+    ///     A draft holds a plain offset into the lines it was measured against. Let one cross a file
+    ///     that moved underneath and it writes into whatever now sits at that offset, which
+    ///     <see cref="ScriptSpanWriter" /> waves through whenever the text there happens to match.
+    /// </remarks>
+    private bool DraftsSurvive(string[] lines)
+    {
+        if (_drafts.Count == 0 || lines.SequenceEqual(_analyzedLines))
+            return true;
+
+        _drafts.Clear();
+        _draftRevision++;
+        ShowStatus(TazLang.Get("script_constants_stale_dropped"), 5);
+
+        return false;
     }
 
     /// <summary>
@@ -525,6 +550,7 @@ public class ScriptConstantsEditorWindow : MyraControl
         _constants.AddRange(symbols.Select(symbol => new ScriptConstantEdit(symbol)));
 
         ApplyDrafts();
+        _draftRevision++;
         SetDirty(_drafts.Count > 0);
 
         BuildConstantsGrid();
@@ -577,8 +603,12 @@ public class ScriptConstantsEditorWindow : MyraControl
     /// <param name="entry">Entry to key</param>
     /// <returns>Its key</returns>
     /// <remarks>The position is what separates two rows sharing a name - Python can bind one name twice</remarks>
-    private static ScriptConstantKey KeyOf(ScriptConstantEdit entry) =>
-        new(entry.Constant.FullName, entry.Constant.DeclarationRange.Start);
+    private static ScriptConstantKey KeyOf(ScriptConstantEdit entry) => KeyOf(entry.Constant);
+
+    /// <inheritdoc cref="KeyOf(ScriptConstantEdit)" />
+    /// <param name="symbol">Declaration to key</param>
+    private static ScriptConstantKey KeyOf(ScriptConstantSymbol symbol) =>
+        new(symbol.FullName, symbol.DeclarationRange.Start);
 
     #endregion
 
@@ -794,6 +824,7 @@ public class ScriptConstantsEditorWindow : MyraControl
                 _drafts.Remove(key);
         }
 
+        _draftRevision++;
         SetDirty(_drafts.Count > 0);
         _validationDebounce.Invoke();
     }
@@ -872,7 +903,6 @@ public class ScriptConstantsEditorWindow : MyraControl
         if (hidden.Count == 0)
         {
             ConfirmInvalidThenWrite(listed);
-
             return;
         }
 
@@ -893,8 +923,7 @@ public class ScriptConstantsEditorWindow : MyraControl
     /// <param name="choice">What the user picked</param>
     /// <remarks>
     ///     Re-splits rather than closing over the sets the prompt was built from: the window stays live
-    ///     behind a modal, so they may have moved on. Discarded drafts die with the save's re-analysis,
-    ///     which their spans could not have survived anyway.
+    ///     behind a modal, so they may have moved on.
     /// </remarks>
     private void OnHiddenDraftsAnswered(ModalChoice choice)
     {
@@ -904,7 +933,19 @@ public class ScriptConstantsEditorWindow : MyraControl
         (List<ScriptConstantDraft> listed, List<ScriptConstantDraft> hidden) = SplitDrafts();
 
         if (choice == ModalChoice.Primary)
+        {
             listed.AddRange(hidden);
+        }
+        else
+        {
+            // Dropped here rather than left to the save's re-analysis, which never runs when the
+            // discarded drafts were the only ones there were.
+            foreach (ScriptConstantDraft draft in hidden)
+                _drafts.Remove(KeyOf(draft.Symbol));
+
+            _draftRevision++;
+            SetDirty(_drafts.Count > 0);
+        }
 
         ConfirmInvalidThenWrite(listed);
     }
@@ -925,9 +966,10 @@ public class ScriptConstantsEditorWindow : MyraControl
         if (invalid == 0)
         {
             WriteConstants(drafts);
-
             return;
         }
+
+        int revision = _draftRevision;
 
         UIManager.Add(new ConfirmationModal(
             TazLang.Get("script_constants_invalid_title"),
@@ -939,7 +981,14 @@ public class ScriptConstantsEditorWindow : MyraControl
             // Modal outlives this call, so the window may be gone when it answers.
             confirmed =>
             {
-                if (confirmed && !IsDisposed)
+                if (!confirmed || IsDisposed)
+                    return;
+
+                // An edit made while the dialog was up leaves both this list and the count the dialog
+                // quoted describing values the user has moved past. Ask again about what is there now.
+                if (revision != _draftRevision)
+                    SaveConstants();
+                else
                     WriteConstants(drafts);
             },
             TazLang.Get("script_constants_invalid_confirm")
@@ -960,7 +1009,6 @@ public class ScriptConstantsEditorWindow : MyraControl
             if (_analyzedLines.Length == 0)
             {
                 ShowStatus(TazLang.Get("script_constants_stale"), 5);
-
                 return;
             }
 
@@ -969,7 +1017,6 @@ public class ScriptConstantsEditorWindow : MyraControl
             if (!ReadCurrentLines().SequenceEqual(_analyzedLines))
             {
                 ShowStatus(TazLang.Get("script_constants_stale"), 5);
-
                 return;
             }
 
@@ -984,7 +1031,6 @@ public class ScriptConstantsEditorWindow : MyraControl
                 if (!ScriptSpanWriter.TryWrite(updatedLines, draft.Symbol.Value, draft.Value))
                 {
                     ShowStatus(TazLang.Get("script_constants_stale"), 5);
-
                     return;
                 }
 
@@ -992,7 +1038,6 @@ public class ScriptConstantsEditorWindow : MyraControl
             if (!_script.OverrideFileContents(string.Join("\n", updatedLines)))
             {
                 ShowStatus(TazLang.Get("script_constants_save_failed"), 5);
-
                 return;
             }
 

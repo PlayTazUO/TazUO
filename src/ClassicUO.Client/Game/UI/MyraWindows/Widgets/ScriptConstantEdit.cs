@@ -77,9 +77,7 @@ internal sealed class ScriptConstantEdit
     private List<ScriptConstantElementEdit>? _elements;
 
     /// <summary>Whether the element editor can be offered: single-line, with brackets to write into</summary>
-    public bool CanEditElements => Constant.Kind == ScriptValueKind.Collection
-                                   && Constant.IsEditableInPlace
-                                   && Constant.ElementsRange is not null;
+    public bool CanEditElements => Constant is { Kind: ScriptValueKind.Collection, IsEditableInPlace: true, ElementsRange: not null };
 
     /// <summary>Whether the value is shown as a plain element list rather than as its own source</summary>
     /// <remarks>
@@ -104,7 +102,7 @@ internal sealed class ScriptConstantEdit
     public void CommitElements(IReadOnlyList<ScriptConstantElementEdit> edited)
     {
         _elements = [..edited];
-        EditValue = RenderElements(_elements);
+        EditValue = RenderElementsCodeFragment(_elements);
     }
 
     /// <summary>
@@ -113,7 +111,7 @@ internal sealed class ScriptConstantEdit
     /// </summary>
     /// <param name="elements">Elements to write, in order</param>
     /// <returns>The replacement value text, without the declaration's own delimiters</returns>
-    private string RenderElements(List<ScriptConstantElementEdit> elements)
+    private string RenderElementsCodeFragment(List<ScriptConstantElementEdit> elements)
     {
         string text = Constant.Value.Text;
 
