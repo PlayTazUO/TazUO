@@ -142,6 +142,22 @@ internal static class GumpHelpers
 
             if (string.Equals(entry, "button", StringComparison.OrdinalIgnoreCase))
                 gump.Add(new Button(gparams), page);
+            else if (string.Equals(entry, "buttonresize", StringComparison.OrdinalIgnoreCase))
+            {
+                var button = new Button(gparams);
+
+                // Extra params after the standard button fields: width, height. The art is stretched to
+                // exactly this size by Button.Draw, which draws into Width x Height.
+                if (gparams.Count >= 10
+                    && int.TryParse(gparams[8], out int width)
+                    && int.TryParse(gparams[9], out int height))
+                {
+                    button.Width = width;
+                    button.Height = height;
+                }
+
+                gump.Add(button, page);
+            }
             else if (
                 string.Equals(
                     entry,
