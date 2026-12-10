@@ -4,7 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/10/26
-* ***Feature:*** Original containers now honour the `Highlight low contrast items` option, drawing the chosen border, spotlight or full highlight behind items that blend into the container art just like grid containers - the option has moved to the general container options since it applies to both styles
+* ***Feature:*** Original containers now honour the `Highlight low contrast items` option, drawing the chosen border, spotlight or full highlight behind items that blend into the container art just like grid containers - the option has moved to the general container options since it applies to both styles - [P.R 1269](https://github.com/PlayTazUO/TazUO/pull/1269)
 
 ## 12/09/26
 * ***Fix:*** Several bugs in Script Constants Editor Window and missing C# support - [P.R 1265](https://github.com/PlayTazUO/TazUO/pull/1265) ([yuval-po](https://github.com/yuval-po))
