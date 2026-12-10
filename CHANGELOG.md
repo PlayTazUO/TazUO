@@ -5,6 +5,8 @@ All notable changes to TazUO will be recorded here.
 
 ## 12/10/26
 * ***Feature:*** Original containers now honour the `Highlight low contrast items` option, drawing the chosen border, spotlight or full highlight behind items that blend into the container art just like grid containers - the option has moved to the general container options since it applies to both styles - [P.R 1269](https://github.com/PlayTazUO/TazUO/pull/1269)
+* ***Feature:*** Screenshots are now two rebindable hotkeys in the hotkey manager, under a new Screenshots category - `Take a screenshot` (default `PrintScreen`) captures the full screen and `Screenshot hovered tooltip or window` (default `Ctrl+PrintScreen`) captures the current tooltip or the control under the cursor - [P.R 1270](https://github.com/PlayTazUO/TazUO/pull/1270) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** Action hotkeys can now be bound to the mouse wheel (with optional Ctrl/Shift/Alt), not just keys, mouse buttons and controller buttons - this covers action bar and counter cells, script toggle hotkeys and the screenshot hotkeys above - [P.R 1270](https://github.com/PlayTazUO/TazUO/pull/1270) ([bittiez](https://github.com/bittiez))
 
 ## 12/09/26
 * ***Fix:*** Several bugs in Script Constants Editor Window and missing C# support - [P.R 1265](https://github.com/PlayTazUO/TazUO/pull/1265) ([yuval-po](https://github.com/yuval-po))

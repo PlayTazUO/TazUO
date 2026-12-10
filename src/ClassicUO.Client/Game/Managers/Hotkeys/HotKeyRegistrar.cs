@@ -1,4 +1,5 @@
 using ClassicUO.Configuration;
+using SDL3;
 
 namespace ClassicUO.Game.Managers.Hotkeys
 {
@@ -47,6 +48,11 @@ namespace ClassicUO.Game.Managers.Hotkeys
         public const string ShowNameplatesId = "world.shownameplates";
         #endregion
 
+        #region Screenshots
+        public const string ScreenshotId = "screenshot.take";
+        public const string ScreenshotContextId = "screenshot.context";
+        #endregion
+
         /// <summary>Register all systems' hotkeys. Safe to call again on profile switch.</summary>
         public static void RegisterAll()
         {
@@ -56,12 +62,36 @@ namespace ClassicUO.Game.Managers.Hotkeys
             RegisterWorldMap();
             RegisterGumps();
             RegisterChat();
+            RegisterScreenshots();
         }
 
         private static void RegisterChat()
         {
             // The keys are fixed (Q = previous, W = next); this rebinds the modifier held with them.
             ContextModifier(ChatHistoryModId, "Message-history modifier (with Q/W)", Modifier(ctrl: true), "Chat");
+        }
+
+        private static void RegisterScreenshots()
+        {
+            const string category = "Screenshots";
+
+            // Full-screen capture to the Screenshots folder.
+            HotKeys.Register(
+                ScreenshotId,
+                "Take a screenshot",
+                new HotkeyBinding(SDL.SDL_Keycode.SDLK_PRINTSCREEN, SDL.SDL_Keymod.SDL_KMOD_NONE),
+                category,
+                () => Client.Game.TakeScreenshot()
+            );
+
+            // Capture just the hovered tooltip / multi-tooltip / control.
+            HotKeys.Register(
+                ScreenshotContextId,
+                "Screenshot hovered tooltip or window",
+                new HotkeyBinding(SDL.SDL_Keycode.SDLK_PRINTSCREEN, SDL.SDL_Keymod.SDL_KMOD_CTRL),
+                category,
+                () => Client.Game.TakeContextScreenshot()
+            );
         }
 
         private static void RegisterGumps()
