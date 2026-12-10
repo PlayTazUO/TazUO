@@ -133,28 +133,102 @@ namespace ClassicUO.Game.UI.Controls
             if (spriteInfo.Texture != null)
             {
                 var rect = new Rectangle(x, y, Width, Height);
-
-                batcher.Draw(spriteInfo.Texture, rect, spriteInfo.UV, hueVector);
-
                 Item item = _gump.World.Items.Get(LocalSerial);
-
-                if (
+                bool stacked =
                     item != null
                     && !item.IsMulti
                     && !item.IsCoin
                     && item.Amount > 1
-                    && item.ItemData.IsStackable
-                )
-                {
-                    rect.X += 5;
-                    rect.Y += 5;
+                    && item.ItemData.IsStackable;
+                var stackedRect = rect;
 
-                    batcher.Draw(spriteInfo.Texture, rect, spriteInfo.UV, hueVector);
+                if (stacked)
+                {
+                    stackedRect.X += 5;
+                    stackedRect.Y += 5;
+                }
+
+                LowContrastHighlightStyle? lowContrast = GetLowContrastHighlightStyle();
+                Rectangle union = stacked ? Rectangle.Union(rect, stackedRect) : rect;
+
+                // Spotlight and fill sit behind both copies; an outline is drawn with its own copy
+                // so the later sprite cannot paint over it.
+                if (lowContrast == LowContrastHighlightStyle.Spotlight)
+                {
+                    LowContrastItemHighlighter.DrawSpotlight(
+                        batcher,
+                        union,
+                        LowContrastItemHighlighter.InflateRectangle(union, 4)
+                    );
+                }
+                else if (lowContrast == LowContrastHighlightStyle.Full)
+                {
+                    LowContrastItemHighlighter.DrawFull(batcher, union);
+                }
+                else if (lowContrast == LowContrastHighlightStyle.Border)
+                {
+                    DrawLowContrastBorder(batcher, spriteInfo, rect);
+                }
+
+                batcher.Draw(spriteInfo.Texture, rect, spriteInfo.UV, hueVector);
+
+                if (stacked)
+                {
+                    if (lowContrast == LowContrastHighlightStyle.Border)
+                    {
+                        DrawLowContrastBorder(batcher, spriteInfo, stackedRect);
+                    }
+
+                    batcher.Draw(spriteInfo.Texture, stackedRect, spriteInfo.UV, hueVector);
                 }
             }
 
             return true;
         }
+
+        /// <summary>
+        /// Returns the highlight style to draw when the item's colours blend into its container
+        /// gump, or <see langword="null"/> when no highlight applies.
+        /// </summary>
+        private LowContrastHighlightStyle? GetLowContrastHighlightStyle()
+        {
+            Profile profile = ProfileManager.CurrentProfile;
+
+            if (
+                profile == null
+                || !profile.GridHighlightLowContrastItems
+                || _is_gump
+                || _gump is not ContainerGump container
+            )
+            {
+                return null;
+            }
+
+            Rectangle realBounds = Client.Game.UO.Arts.GetRealArtBounds(Graphic);
+
+            if (
+                !LowContrastItemHighlighter.IsLowContrast(
+                    Graphic,
+                    Hue,
+                    IsPartialHue,
+                    realBounds,
+                    container.GetBackgroundLuminance(),
+                    profile.GridHighlightLowContrastMinimum
+                )
+            )
+            {
+                return null;
+            }
+
+            return (LowContrastHighlightStyle)profile.GridHighlightLowContrastItemsStyle;
+        }
+
+        /// <summary>
+        /// Outlines one copy of the item. The full UV matches how the sprite itself is drawn, so
+        /// the outline lands on the same pixels regardless of the art's transparent padding.
+        /// </summary>
+        private static void DrawLowContrastBorder(UltimaBatcher2D batcher, in SpriteInfo spriteInfo, Rectangle destination) =>
+            LowContrastItemHighlighter.DrawBorder(batcher, spriteInfo.Texture, destination, spriteInfo.UV, spriteInfo.UV);
 
         public override bool Contains(int x, int y)
         {

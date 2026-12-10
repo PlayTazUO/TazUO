@@ -228,7 +228,6 @@ public class GridItem : Control
             CanMove = true;
             _hasItem = false;
             _shouldDraw = !_gridContainer.IsCorpse;
-            _hasLastLowContrastCacheKey = false;
             BandGroup = -1;
             SetBandColor(null);
             return;
@@ -242,7 +241,6 @@ public class GridItem : Control
         _bounds = text.UV;
         _rect = Client.Game.UO.Arts.GetRealArtBounds(_item.DisplayedGraphic);
         _shouldDraw = _texture != null;
-        _hasLastLowContrastCacheKey = false;
 
         LocalSerial = item.Serial;
         int itemAmt = _item.ItemData.IsStackable ? _item.Amount : 1;
@@ -523,45 +521,13 @@ public class GridItem : Control
     private Rectangle _bounds;
     private readonly Profile _profile = ProfileManager.CurrentProfile;
     private readonly Texture2D _whiteTexture = SolidColorTextureCache.GetTexture(Color.White);
-    private static readonly Dictionary<LowContrastCacheKey, bool> _lowContrastCache = new();
-    private static readonly Queue<LowContrastCacheKey> _lowContrastCacheOrder = new();
-    private static readonly Vector3 _lowContrastOutlineHue = ShaderHueTranslator.GetOutlineHueVector(1f);
-    private static readonly Vector3 _whiteOutlineColor = new(1f, 1f, 1f);
-    private static readonly Vector3 _lowContrastSpotlightOuterHue = ShaderHueTranslator.GetHueVector(0, false, 0.16f);
-    private static readonly Vector3 _lowContrastSpotlightInnerHue = ShaderHueTranslator.GetHueVector(0, false, 0.28f);
     private bool _hasItem;
     private static readonly Vector3 _highLightHue = ShaderHueTranslator.GetHueVector(0x34, false, 1);
     private static Vector3 _borderHueVec;
     private bool _shouldDraw;
-    private LowContrastCacheKey _lastLowContrastCacheKey;
-    private bool _lastLowContrastResult;
-    private bool _hasLastLowContrastCacheKey;
-    private const ushort PARTIAL_HUE_FLAG = 0x8000;
-    private const ushort SPECTRAL_HUE_FLAG = 0x4000;
-    private const int LOW_CONTRAST_OUTLINE_PADDING = 1;
     // Unscaled offset of the second art drawn for stacks, as in the classic container gump.
     private const int STACKED_ART_OFFSET = 5;
-    private const int LOW_CONTRAST_CACHE_MAX_ENTRIES = 8192;
-    private const byte LOW_CONTRAST_MINIMUM_LEVEL = 1;
-    private const byte LOW_CONTRAST_MAXIMUM_LEVEL = 10;
-    // A quadratic curve keeps level 1 near 1.1:1 while level 10 reaches 3:1.
-    private const double LOW_CONTRAST_BASE_RATIO = 1.1d;
-    private const double LOW_CONTRAST_LEVEL_RATIO_SCALE = 0.019d;
-    private const double LOW_CONTRAST_PIXEL_FRACTION_THRESHOLD = 0.5d;
     private const double REPRESENTATIVE_WORLD_BACKGROUND_CHANNEL = 127.5d;
-    private static readonly double[] _srgbToLinearLut = CreateSrgbToLinearLut();
-
-    private readonly record struct LowContrastCacheKey(
-        ushort Graphic,
-        ushort Hue,
-        bool PartialHue,
-        bool SpectralHue,
-        ushort BackgroundHue,
-        byte BackgroundAlpha,
-        uint CellBackgroundColor,
-        float CellBackgroundAlpha,
-        byte MinimumContrastLevel
-    );
 
     /// <summary>
     /// Calculates the centered dimension and offset for rendering an item within a grid cell
@@ -668,219 +634,29 @@ public class GridItem : Control
         }
     }
 
-    private LowContrastCacheKey CreateLowContrastCacheKey()
-    {
-        ushort backgroundHue = _profile.Grid_UseContainerHue && _container != null
-            ? _container.Hue
-            : _profile.AltGridContainerBackgroundHue;
-        ushort itemHue = _item?.Hue ?? 0;
-        bool partialHue = _item?.ItemData.IsPartialHue ?? false;
-        bool spectralHue = NormalizeItemHueForRendering(ref itemHue, ref partialHue);
-
-        return new LowContrastCacheKey(
-            _item?.DisplayedGraphic ?? 0,
-            itemHue,
-            partialHue,
-            spectralHue,
-            backgroundHue,
-            _profile.ContainerOpacity,
-            _background.BaseColor.PackedValue,
-            _background.Alpha,
-            Math.Clamp(_profile.GridHighlightLowContrastMinimum, LOW_CONTRAST_MINIMUM_LEVEL, LOW_CONTRAST_MAXIMUM_LEVEL)
-        );
-    }
-
-    private static bool NormalizeItemHueForRendering(ref ushort hue, ref bool partialHue)
-    {
-        if ((hue & PARTIAL_HUE_FLAG) != 0)
-        {
-            partialHue = true;
-            hue &= 0x7FFF;
-        }
-
-        if (hue == 0)
-            partialHue = false;
-
-        if ((hue & SPECTRAL_HUE_FLAG) == 0)
-            return false;
-
-        hue = 0;
-        partialHue = false;
-        return true;
-    }
-
     private bool IsLowContrastItem()
     {
         if (!_hasItem || _item == null || _texture == null || _texture.IsDisposed || _rect.Width <= 0 || _rect.Height <= 0)
             return false;
 
-        LowContrastCacheKey key = CreateLowContrastCacheKey();
+        ushort backgroundHue = _profile.Grid_UseContainerHue && _container != null
+            ? _container.Hue
+            : _profile.AltGridContainerBackgroundHue;
+        double backgroundLuminance = GetBackgroundLuminance(
+            backgroundHue,
+            _profile.ContainerOpacity,
+            _background.BaseColor.PackedValue,
+            _background.Alpha
+        );
 
-        if (_hasLastLowContrastCacheKey && key.Equals(_lastLowContrastCacheKey))
-            return _lastLowContrastResult;
-
-        if (!_lowContrastCache.TryGetValue(key, out bool result))
-        {
-            double backgroundLuminance = GetBackgroundLuminance(
-                key.BackgroundHue,
-                key.BackgroundAlpha,
-                key.CellBackgroundColor,
-                key.CellBackgroundAlpha
-            );
-            double minimumContrastRatio = LOW_CONTRAST_BASE_RATIO
-                + key.MinimumContrastLevel * key.MinimumContrastLevel * LOW_CONTRAST_LEVEL_RATIO_SCALE;
-            ArtInfo artInfo = Client.Game.UO.Arts.GetArtPixels(key.Graphic);
-            result = HasLowContrastSample(
-                artInfo.Pixels,
-                artInfo.Width,
-                artInfo.Height,
-                _rect,
-                key.Hue,
-                key.PartialHue,
-                key.SpectralHue,
-                backgroundLuminance,
-                minimumContrastRatio
-            );
-            AddLowContrastCacheResult(key, result);
-        }
-
-        _lastLowContrastCacheKey = key;
-        _lastLowContrastResult = result;
-        _hasLastLowContrastCacheKey = true;
-
-        return result;
-    }
-
-    private static void AddLowContrastCacheResult(LowContrastCacheKey key, bool result)
-    {
-        if (_lowContrastCache.Count >= LOW_CONTRAST_CACHE_MAX_ENTRIES)
-        {
-            while (_lowContrastCache.Count >= LOW_CONTRAST_CACHE_MAX_ENTRIES && _lowContrastCacheOrder.Count > 0)
-                _lowContrastCache.Remove(_lowContrastCacheOrder.Dequeue());
-
-            if (_lowContrastCache.Count >= LOW_CONTRAST_CACHE_MAX_ENTRIES)
-            {
-                _lowContrastCache.Clear();
-                _lowContrastCacheOrder.Clear();
-            }
-        }
-
-        _lowContrastCache[key] = result;
-        _lowContrastCacheOrder.Enqueue(key);
-    }
-
-    private static bool HasLowContrastSample(
-        ReadOnlySpan<uint> pixels,
-        int pixelWidth,
-        int pixelHeight,
-        Rectangle sourceRectangle,
-        ushort hue,
-        bool partialHue,
-        bool spectralHue,
-        double backgroundLuminance,
-        double minimumContrastRatio
-    )
-    {
-        if (pixels.IsEmpty || pixelWidth <= 0 || pixelHeight <= 0 || pixels.Length < pixelWidth * pixelHeight)
-            return false;
-
-        sourceRectangle = ClampRectangleToPixelBounds(sourceRectangle, pixelWidth, pixelHeight);
-
-        if (sourceRectangle.Width <= 0 || sourceRectangle.Height <= 0)
-            return false;
-
-        Span<uint> hueColors = stackalloc uint[32];
-        bool hasHueColors = TryFillHueColors(hue, hueColors);
-        double contrastTotal = 0d;
-        double lowContrastWeight = 0d;
-        double totalWeight = 0d;
-
-        for (int y = sourceRectangle.Top; y < sourceRectangle.Bottom; y++)
-        {
-            int rowOffset = y * pixelWidth;
-
-            for (int x = sourceRectangle.Left; x < sourceRectangle.Right; x++)
-            {
-                uint pixel = pixels[rowOffset + x];
-
-                if ((pixel & 0xFF000000u) == 0)
-                    continue;
-
-                uint rendered = ApplyItemHue(pixel, hue, partialHue, spectralHue, hasHueColors, hueColors);
-                double itemAlpha = ((rendered >> 24) & 0xFF) / 255d;
-                if (itemAlpha <= 0d)
-                    continue;
-
-                double itemLuminance = GetRelativeLuminance(rendered);
-                double renderedItemLuminance = itemLuminance * itemAlpha
-                    + backgroundLuminance * (1d - itemAlpha);
-                double contrast = GetContrastRatio(renderedItemLuminance, backgroundLuminance);
-
-                contrastTotal += contrast * itemAlpha;
-
-                if (contrast < minimumContrastRatio)
-                    lowContrastWeight += itemAlpha;
-
-                totalWeight += itemAlpha;
-            }
-        }
-
-        return totalWeight > 0d
-            && contrastTotal / totalWeight < minimumContrastRatio
-            && lowContrastWeight / totalWeight >= LOW_CONTRAST_PIXEL_FRACTION_THRESHOLD;
-    }
-
-    private static Rectangle ClampRectangleToPixelBounds(Rectangle rectangle, int width, int height)
-    {
-        int left = Math.Clamp(rectangle.Left, 0, width);
-        int top = Math.Clamp(rectangle.Top, 0, height);
-        int right = Math.Clamp(rectangle.Right, left, width);
-        int bottom = Math.Clamp(rectangle.Bottom, top, height);
-
-        return new Rectangle(left, top, right - left, bottom - top);
-    }
-
-    private static bool TryFillHueColors(ushort hue, Span<uint> hueColors)
-    {
-        if (hue == 0 || hue >= Client.Game.UO.FileManager.Hues.HuesCount)
-            return false;
-
-        hue -= 1;
-        int group = hue >> 3;
-        int entry = hue % 8;
-
-        for (int i = 0; i < hueColors.Length; i++)
-            hueColors[i] = HuesHelper.Color16To32(Client.Game.UO.FileManager.Hues.HuesRange[group].Entries[entry].ColorTable[i]);
-
-        return true;
-    }
-
-    private static uint ApplyItemHue(uint color, ushort hue, bool partialHue, bool spectralHue, bool hasHueColors, ReadOnlySpan<uint> hueColors)
-    {
-        if (spectralHue)
-        {
-            double spectralRed = (color & 0xFF) / 255d;
-            double sourceAlpha = ((color >> 24) & 0xFF) / 255d;
-            byte alpha = (byte)(sourceAlpha * Math.Clamp(1d - spectralRed * 1.5d, 0d, 1d) * 255d);
-            return (uint)alpha << 24;
-        }
-
-        if (hue == 0)
-            return color;
-
-        if (!hasHueColors)
-            return color;
-
-        byte red = (byte)(color & 0xFF);
-        byte green = (byte)((color >> 8) & 0xFF);
-        byte blue = (byte)((color >> 16) & 0xFF);
-        int red5 = red >> 3;
-
-        if (partialHue && (red != green || red != blue))
-            return (HuesHelper.Color16To32(HuesHelper.Color32To16(color)) & 0x00FFFFFFu) |
-                   (color & 0xFF000000u);
-
-        return (hueColors[red5] & 0x00FFFFFFu) | (color & 0xFF000000u);
+        return LowContrastItemHighlighter.IsLowContrast(
+            _item.DisplayedGraphic,
+            _item.Hue,
+            _item.ItemData.IsPartialHue,
+            _rect,
+            backgroundLuminance,
+            _profile.GridHighlightLowContrastMinimum
+        );
     }
 
     private static double GetBackgroundLuminance(
@@ -905,89 +681,11 @@ public class GridItem : Control
             * ((cellBackgroundColor >> 24) & 0xFF) / 255d;
         double backgroundVisibility = 1d - cellAlpha;
 
-        return GetRelativeLuminance(
+        return LowContrastItemHighlighter.GetRelativeLuminance(
             (byte)((cellBackgroundColor & 0xFF) * cellAlpha + backgroundRed * backgroundVisibility),
             (byte)(((cellBackgroundColor >> 8) & 0xFF) * cellAlpha + backgroundGreen * backgroundVisibility),
             (byte)(((cellBackgroundColor >> 16) & 0xFF) * cellAlpha + backgroundBlue * backgroundVisibility)
         );
-    }
-
-    private static double GetRelativeLuminance(uint packed) =>
-        GetRelativeLuminance(
-            (byte)(packed & 0xFF),
-            (byte)((packed >> 8) & 0xFF),
-            (byte)((packed >> 16) & 0xFF)
-        );
-
-    private static double GetRelativeLuminance(byte r, byte g, byte b) =>
-        0.2126d * _srgbToLinearLut[r] + 0.7152d * _srgbToLinearLut[g] + 0.0722d * _srgbToLinearLut[b];
-
-    private static double GetContrastRatio(double luminanceA, double luminanceB)
-    {
-        double lighter = Math.Max(luminanceA, luminanceB);
-        double darker = Math.Min(luminanceA, luminanceB);
-
-        return (lighter + 0.05d) / (darker + 0.05d);
-    }
-
-    private static double ToLinear(byte value)
-    {
-        double channel = value / 255d;
-        return channel <= 0.03928d
-            ? channel / 12.92d
-            : Math.Pow((channel + 0.055d) / 1.055d, 2.4d);
-    }
-
-    private static double[] CreateSrgbToLinearLut()
-    {
-        double[] lut = new double[256];
-
-        for (int i = 0; i < lut.Length; i++)
-            lut[i] = ToLinear((byte)i);
-
-        return lut;
-    }
-
-    private void DrawLowContrastSpriteBorder(UltimaBatcher2D batcher, Rectangle destination, Rectangle source)
-    {
-        if (source.Width <= 0 || source.Height <= 0 || destination.Width <= 0 || destination.Height <= 0)
-            return;
-
-        Rectangle outlineSource = InflateRectangleWithinBounds(
-            source,
-            LOW_CONTRAST_OUTLINE_PADDING,
-            0,
-            LOW_CONTRAST_OUTLINE_PADDING,
-            LOW_CONTRAST_OUTLINE_PADDING,
-            _bounds
-        );
-        Vector2 scale = new(
-            destination.Width / (float)source.Width,
-            destination.Height / (float)source.Height
-        );
-        Vector2 position = new(
-            destination.X - ((source.X - outlineSource.X) * scale.X),
-            destination.Y - ((source.Y - outlineSource.Y) * scale.Y)
-        );
-
-        batcher.DrawOutlined(
-            _texture,
-            position,
-            outlineSource,
-            _lowContrastOutlineHue,
-            _whiteOutlineColor,
-            0f,
-            Vector2.Zero,
-            scale,
-            SpriteEffects.None,
-            0f
-        );
-    }
-
-    private void DrawLowContrastSpotlight(UltimaBatcher2D batcher, Rectangle destination, Rectangle cellBounds)
-    {
-        DrawSpotlightRectangle(batcher, InflateRectangle(destination, 4), cellBounds, _lowContrastSpotlightOuterHue);
-        DrawSpotlightRectangle(batcher, InflateRectangle(destination, 2), cellBounds, _lowContrastSpotlightInnerHue);
     }
 
     /// <summary>Offset of the second stack art, scaled like the drawn item.</summary>
@@ -997,45 +695,6 @@ public class GridItem : Control
             return STACKED_ART_OFFSET;
 
         return Math.Max(1, (int)Math.Round(STACKED_ART_OFFSET * destination.Width / (float)source.Width));
-    }
-
-    private void DrawLowContrastFull(UltimaBatcher2D batcher, Rectangle cellBounds) =>
-        batcher.Draw(_whiteTexture, cellBounds, _lowContrastSpotlightInnerHue);
-
-    private void DrawSpotlightRectangle(UltimaBatcher2D batcher, Rectangle rectangle, Rectangle cellBounds, Vector3 hueVector)
-    {
-        int left = Math.Max(rectangle.Left, cellBounds.Left);
-        int top = Math.Max(rectangle.Top, cellBounds.Top);
-        int right = Math.Min(rectangle.Right, cellBounds.Right);
-        int bottom = Math.Min(rectangle.Bottom, cellBounds.Bottom);
-
-        if (right <= left || bottom <= top)
-            return;
-
-        batcher.Draw(_whiteTexture, new Rectangle(left, top, right - left, bottom - top), hueVector);
-    }
-
-    private static Rectangle InflateRectangle(Rectangle rectangle, int padding) =>
-        new(
-            rectangle.X - padding,
-            rectangle.Y - padding,
-            rectangle.Width + (padding * 2),
-            rectangle.Height + (padding * 2)
-        );
-
-    private static Rectangle InflateRectangleWithinBounds(Rectangle rectangle, int leftPadding, int topPadding, int rightPadding, int bottomPadding, Rectangle bounds)
-    {
-        leftPadding = Math.Max(0, Math.Min(leftPadding, rectangle.Left - bounds.Left));
-        topPadding = Math.Max(0, Math.Min(topPadding, rectangle.Top - bounds.Top));
-        rightPadding = Math.Max(0, Math.Min(rightPadding, bounds.Right - rectangle.Right));
-        bottomPadding = Math.Max(0, Math.Min(bottomPadding, bounds.Bottom - rectangle.Bottom));
-
-        return new Rectangle(
-            rectangle.X - leftPadding,
-            rectangle.Y - topPadding,
-            rectangle.Width + leftPadding + rightPadding,
-            rectangle.Height + topPadding + bottomPadding
-        );
     }
 
     /// <summary>
@@ -1215,13 +874,13 @@ public class GridItem : Control
             switch (lowContrastStyle)
             {
                 case LowContrastHighlightStyle.Spotlight:
-                    DrawLowContrastSpotlight(batcher, Rectangle.Union(destination, stackedDestination), itemCellBounds);
+                    LowContrastItemHighlighter.DrawSpotlight(batcher, Rectangle.Union(destination, stackedDestination), itemCellBounds);
                     break;
                 case LowContrastHighlightStyle.Full:
-                    DrawLowContrastFull(batcher, itemCellBounds);
+                    LowContrastItemHighlighter.DrawFull(batcher, itemCellBounds);
                     break;
                 default:
-                    DrawLowContrastSpriteBorder(batcher, destination, source);
+                    LowContrastItemHighlighter.DrawBorder(batcher, _texture, destination, source, _bounds);
                     break;
             }
         }
@@ -1235,7 +894,7 @@ public class GridItem : Control
                 && lowContrastStyle != LowContrastHighlightStyle.Spotlight
                 && lowContrastStyle != LowContrastHighlightStyle.Full)
             {
-                DrawLowContrastSpriteBorder(batcher, stackedDestination, source);
+                LowContrastItemHighlighter.DrawBorder(batcher, _texture, stackedDestination, source, _bounds);
             }
 
             batcher.Draw(_texture, stackedDestination, source, hueVector);
