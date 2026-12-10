@@ -133,27 +133,119 @@ namespace ClassicUO.Game.UI.Controls
             if (spriteInfo.Texture != null)
             {
                 var rect = new Rectangle(x, y, Width, Height);
-
-                batcher.Draw(spriteInfo.Texture, rect, spriteInfo.UV, hueVector);
-
                 Item item = _gump.World.Items.Get(LocalSerial);
-
-                if (
+                bool stacked =
                     item != null
                     && !item.IsMulti
                     && !item.IsCoin
                     && item.Amount > 1
-                    && item.ItemData.IsStackable
-                )
-                {
-                    rect.X += 5;
-                    rect.Y += 5;
+                    && item.ItemData.IsStackable;
+                var stackedRect = rect;
 
-                    batcher.Draw(spriteInfo.Texture, rect, spriteInfo.UV, hueVector);
+                if (stacked)
+                {
+                    stackedRect.X += 5;
+                    stackedRect.Y += 5;
+                }
+
+                DrawLowContrastHighlight(batcher, spriteInfo, rect, stacked ? stackedRect : null);
+
+                batcher.Draw(spriteInfo.Texture, rect, spriteInfo.UV, hueVector);
+
+                if (stacked)
+                {
+                    batcher.Draw(spriteInfo.Texture, stackedRect, spriteInfo.UV, hueVector);
                 }
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Draws the configured low-contrast highlight (outline, spotlight or fill) behind the
+        /// item when the item's colours blend into its container gump.
+        /// </summary>
+        private void DrawLowContrastHighlight(
+            UltimaBatcher2D batcher,
+            in SpriteInfo spriteInfo,
+            Rectangle destination,
+            Rectangle? stackedDestination
+        )
+        {
+            Profile profile = ProfileManager.CurrentProfile;
+
+            if (
+                profile == null
+                || !profile.GridHighlightLowContrastItems
+                || _is_gump
+                || _gump is not ContainerGump container
+            )
+            {
+                return;
+            }
+
+            Rectangle realBounds = Client.Game.UO.Arts.GetRealArtBounds(Graphic);
+
+            if (realBounds.Width <= 0 || realBounds.Height <= 0)
+            {
+                return;
+            }
+
+            double backgroundLuminance = container.GetBackgroundLuminance();
+
+            if (
+                !LowContrastItemHighlighter.IsLowContrast(
+                    Graphic,
+                    Hue,
+                    IsPartialHue,
+                    realBounds,
+                    backgroundLuminance,
+                    profile.GridHighlightLowContrastMinimum
+                )
+            )
+            {
+                return;
+            }
+
+            Rectangle union = stackedDestination.HasValue
+                ? Rectangle.Union(destination, stackedDestination.Value)
+                : destination;
+            var source = new Rectangle(
+                spriteInfo.UV.X + realBounds.X,
+                spriteInfo.UV.Y + realBounds.Y,
+                realBounds.Width,
+                realBounds.Height
+            );
+
+            switch ((LowContrastHighlightStyle)profile.GridHighlightLowContrastItemsStyle)
+            {
+                case LowContrastHighlightStyle.Spotlight:
+                    LowContrastItemHighlighter.DrawSpotlight(
+                        batcher,
+                        union,
+                        LowContrastItemHighlighter.InflateRectangle(union, 4)
+                    );
+                    break;
+
+                case LowContrastHighlightStyle.Full:
+                    LowContrastItemHighlighter.DrawFull(batcher, union);
+                    break;
+
+                default:
+                    LowContrastItemHighlighter.DrawBorder(batcher, spriteInfo.Texture, destination, source, spriteInfo.UV);
+
+                    if (stackedDestination.HasValue)
+                    {
+                        LowContrastItemHighlighter.DrawBorder(
+                            batcher,
+                            spriteInfo.Texture,
+                            stackedDestination.Value,
+                            source,
+                            spriteInfo.UV
+                        );
+                    }
+                    break;
+            }
         }
 
         public override bool Contains(int x, int y)

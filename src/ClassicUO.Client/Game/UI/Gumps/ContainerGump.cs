@@ -29,6 +29,7 @@ namespace ClassicUO.Game.UI.Gumps
         private bool _isMinimized;
         private NiceButton returnToGridView;
         private bool firstItemsLoaded = false;
+        private double? _backgroundLuminance;
 
         internal const int CORPSES_GUMP = 0x0009;
 
@@ -671,6 +672,35 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 firstItemsLoaded = true;
             }
+        }
+
+        /// <summary>
+        /// Mean luminance of this container's gump art, used to judge whether an item needs a
+        /// low-contrast highlight. Ignores <see cref="Profile.HueContainerGumps"/>, so a hued
+        /// container is only approximated.
+        /// </summary>
+        internal double GetBackgroundLuminance()
+        {
+            if (_backgroundLuminance.HasValue)
+            {
+                return _backgroundLuminance.Value;
+            }
+
+            GumpInfo gumpInfo = Client.Game.UO.Gumps.GetGumpsLoader.GetGump(Graphic);
+
+            // Sample the interior only, so the often-contrasting gump border doesn't skew the average.
+            Rectangle region = _data.Bounds.Width > 0 && _data.Bounds.Height > 0
+                ? _data.Bounds
+                : new Rectangle(0, 0, gumpInfo.Width, gumpInfo.Height);
+
+            _backgroundLuminance = LowContrastItemHighlighter.GetAverageLuminance(
+                gumpInfo.Pixels,
+                gumpInfo.Width,
+                gumpInfo.Height,
+                region
+            );
+
+            return _backgroundLuminance.Value;
         }
 
         public void CheckItemControlPosition(Item item)
