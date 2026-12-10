@@ -54,9 +54,39 @@ public static class ContainersTab
                     "mog_tazuo_corpsestyleopt_",
                     TazLang.Get("mog_tazuo_tooltipcorpsecontainerstyle"),
                     search: new SearchMetadata(TazLang.Get("mog_tazuo_corpsecontainerstyle"), Keywords: [TazLang.Get("mog_kw_corpse"), TazLang.Get("mog_kw_style"), TazLang.Get("mog_kw_container")])
-                )
+                ),
+                GetLowContrastHighlightGroup()
             )
             .WithSearch(new SearchMetadata(TazLang.Get("mog_containers_labelgeneral"), Tags: [TazLang.Get("mog_kw_container")], Keywords: [TazLang.Get("mog_kw_container"), TazLang.Get("mog_kw_style")]));
+    }
+
+    /// <summary>Shared by grid and original containers, so it lives with the general options.</summary>
+    private static OptionFragment GetLowContrastHighlightGroup()
+    {
+        Profile profile = ProfileManager.CurrentProfile;
+
+        return OptionsUi.CheckBoxGroup(
+            new PropertyBinder(
+                new Accessor<bool>(() => profile.GridHighlightLowContrastItems),
+                TazLang.Get("mog_tazuo_highlightlowcontrastitems"),
+                TazLang.Get("mog_tazuo_tooltiplowcontrastitems")
+            ),
+            Option.LComboBox(
+                TazLang.Get("mog_tazuo_lowcontrasthighlightstyle"),
+                new Accessor<LowContrastHighlightStyle>(
+                    () => (LowContrastHighlightStyle)profile.GridHighlightLowContrastItemsStyle,
+                    newValue => profile.GridHighlightLowContrastItemsStyle = (int)newValue
+                ),
+                search: new SearchMetadata(TazLang.Get("mog_tazuo_lowcontrasthighlightstyle"), Keywords: [TazLang.Get("mog_kw_style")])
+            ),
+            Option.Slider(
+                TazLang.Get("mog_tazuo_minimumitemcontrast"),
+                (byte)1,
+                (byte)10,
+                new Accessor<byte>(() => profile.GridHighlightLowContrastMinimum, value => profile.GridHighlightLowContrastMinimum = value),
+                search: new SearchMetadata(TazLang.Get("mog_tazuo_minimumitemcontrast"), Keywords: [TazLang.Get("mog_kw_low"), TazLang.Get("mog_kw_contrast"), TazLang.Get("mog_kw_item")])
+            )
+        ).WithSearch(new SearchMetadata(TazLang.Get("mog_tazuo_highlightlowcontrastitems"), Keywords: [TazLang.Get("mog_kw_highlight"), TazLang.Get("mog_kw_low"), TazLang.Get("mog_kw_contrast"), TazLang.Get("mog_kw_item")]));
     }
 
     private static IOptionSource GetStandardContainerSection()
@@ -301,24 +331,6 @@ public static class ContainersTab
                 new Accessor<bool>(() => profile.GridContainerScaleItems),
                 search: new SearchMetadata(TazLang.Get("mog_tazuo_alsoscaleitems"), Keywords: [TazLang.Get("mog_kw_scale"), TazLang.Get("mog_kw_item")])
             ),
-            OptionsUi.CheckBoxGroup(
-                new PropertyBinder(new Accessor<bool>(() => profile.GridHighlightLowContrastItems), TazLang.Get("mog_tazuo_highlightlowcontrastitems")),
-                Option.LComboBox(
-                    TazLang.Get("mog_tazuo_lowcontrasthighlightstyle"),
-                    new Accessor<LowContrastHighlightStyle>(
-                        () => (LowContrastHighlightStyle)profile.GridHighlightLowContrastItemsStyle,
-                        newValue => profile.GridHighlightLowContrastItemsStyle = (int)newValue
-                    ),
-                    search: new SearchMetadata(TazLang.Get("mog_tazuo_lowcontrasthighlightstyle"), Keywords: [TazLang.Get("mog_kw_style")])
-                ),
-                Option.Slider(
-                    TazLang.Get("mog_tazuo_minimumitemcontrast"),
-                    (byte)1,
-                    (byte)10,
-                    new Accessor<byte>(() => profile.GridHighlightLowContrastMinimum, value => profile.GridHighlightLowContrastMinimum = value),
-                    search: new SearchMetadata(TazLang.Get("mog_tazuo_minimumitemcontrast"), Keywords: [TazLang.Get("mog_kw_low"), TazLang.Get("mog_kw_contrast"), TazLang.Get("mog_kw_item")])
-                )
-            ).WithSearch(new SearchMetadata(TazLang.Get("mog_tazuo_highlightlowcontrastitems"), Keywords: [TazLang.Get("mog_kw_highlight"), TazLang.Get("mog_kw_low"), TazLang.Get("mog_kw_contrast"), TazLang.Get("mog_kw_item")])),
             Option.Slider(
                 TazLang.Get("mog_tazuo_griditemborderopacity"),
                 0,
