@@ -165,6 +165,7 @@ namespace ClassicUO.Game.UI.Gumps
             float scale = GetScale();
 
             _data = World.ContainerManager.Get(Graphic);
+            _backgroundLuminance = null;
             ushort g = _data.Graphic;
 
             _gumpPicContainer?.Dispose();
@@ -688,9 +689,12 @@ namespace ClassicUO.Game.UI.Gumps
 
             GumpInfo gumpInfo = Client.Game.UO.Gumps.GetGumpsLoader.GetGump(Graphic);
 
-            // Sample the interior only, so the often-contrasting gump border doesn't skew the average.
-            Rectangle region = _data.Bounds.Width > 0 && _data.Bounds.Height > 0
-                ? _data.Bounds
+            // Sample the interior only, so the often-contrasting gump border doesn't skew the
+            // average. Bounds stores the interior's right and bottom edges in Width and Height,
+            // matching how item placement reads them.
+            Rectangle bounds = _data.Bounds;
+            Rectangle region = bounds.Width > bounds.X && bounds.Height > bounds.Y
+                ? new Rectangle(bounds.X, bounds.Y, bounds.Width - bounds.X, bounds.Height - bounds.Y)
                 : new Rectangle(0, 0, gumpInfo.Width, gumpInfo.Height);
 
             _backgroundLuminance = LowContrastItemHighlighter.GetAverageLuminance(

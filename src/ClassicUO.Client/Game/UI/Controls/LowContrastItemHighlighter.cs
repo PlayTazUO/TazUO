@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using ClassicUO.Assets;
 using ClassicUO.Renderer;
-using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -65,7 +64,15 @@ internal static class LowContrastItemHighlighter
         byte minimumContrastLevel
     )
     {
-        if (sourceRectangle.Width <= 0 || sourceRectangle.Height <= 0)
+        // GetRealArtBounds can report zero width/height for a one-pixel stripe because it sizes
+        // the box from max - min. Grow those to one texel; negative extents mean fully transparent.
+        if (sourceRectangle.Width == 0)
+            sourceRectangle.Width = 1;
+
+        if (sourceRectangle.Height == 0)
+            sourceRectangle.Height = 1;
+
+        if (sourceRectangle.Width < 0 || sourceRectangle.Height < 0)
             return false;
 
         ushort hue = itemHue;
@@ -313,8 +320,8 @@ internal static class LowContrastItemHighlighter
         if (sourceRectangle.Width <= 0 || sourceRectangle.Height <= 0)
             return false;
 
-        Span<uint> hueColors = stackalloc uint[32];
-        bool hasHueColors = TryFillHueColors(hue, hueColors);
+        Span<uint> hueColors = stackalloc uint[HueBaking.HUE_RAMP_LENGTH];
+        bool hasHueColors = HueBaking.TryFillHueRamp(hue, hueColors, Client.Game.UO.FileManager.Hues);
         double contrastTotal = 0d;
         double lowContrastWeight = 0d;
         double totalWeight = 0d;
@@ -330,7 +337,7 @@ internal static class LowContrastItemHighlighter
                 if ((pixel & 0xFF000000u) == 0)
                     continue;
 
-                uint rendered = ApplyItemHue(pixel, hue, partialHue, spectralHue, hasHueColors, hueColors);
+                uint rendered = ApplyItemHue(pixel, partialHue, spectralHue, hasHueColors, hueColors);
                 double itemAlpha = ((rendered >> 24) & 0xFF) / 255d;
                 if (itemAlpha <= 0d)
                     continue;
@@ -364,22 +371,13 @@ internal static class LowContrastItemHighlighter
         return new Rectangle(left, top, right - left, bottom - top);
     }
 
-    private static bool TryFillHueColors(ushort hue, Span<uint> hueColors)
-    {
-        if (hue == 0 || hue >= Client.Game.UO.FileManager.Hues.HuesCount)
-            return false;
-
-        hue -= 1;
-        int group = hue >> 3;
-        int entry = hue % 8;
-
-        for (int i = 0; i < hueColors.Length; i++)
-            hueColors[i] = HuesHelper.Color16To32(Client.Game.UO.FileManager.Hues.HuesRange[group].Entries[entry].ColorTable[i]);
-
-        return true;
-    }
-
-    private static uint ApplyItemHue(uint color, ushort hue, bool partialHue, bool spectralHue, bool hasHueColors, ReadOnlySpan<uint> hueColors)
+    private static uint ApplyItemHue(
+        uint color,
+        bool partialHue,
+        bool spectralHue,
+        bool hasHueColors,
+        ReadOnlySpan<uint> hueColors
+    )
     {
         if (spectralHue)
         {
@@ -389,22 +387,7 @@ internal static class LowContrastItemHighlighter
             return (uint)alpha << 24;
         }
 
-        if (hue == 0)
-            return color;
-
-        if (!hasHueColors)
-            return color;
-
-        byte red = (byte)(color & 0xFF);
-        byte green = (byte)((color >> 8) & 0xFF);
-        byte blue = (byte)((color >> 16) & 0xFF);
-        int red5 = red >> 3;
-
-        if (partialHue && (red != green || red != blue))
-            return (HuesHelper.Color16To32(HuesHelper.Color32To16(color)) & 0x00FFFFFFu) |
-                   (color & 0xFF000000u);
-
-        return (hueColors[red5] & 0x00FFFFFFu) | (color & 0xFF000000u);
+        return hasHueColors ? HueBaking.ApplyHue(color, partialHue, hueColors) : color;
     }
 
     /// <summary>Relative luminance of an sRGB colour.</summary>
