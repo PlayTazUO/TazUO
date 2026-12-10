@@ -49,10 +49,10 @@ namespace ClassicUO.Game.Managers.Hotkeys
         public bool IsEmpty => !HasController && !HasMouseButton && !WheelScroll && !HasKey && !HasModifiers;
 
         /// <summary>
-        /// True when the central dispatcher can fire this binding: a key (keyboard dispatch) or a
-        /// mouse/controller button (button dispatch). Wheel and modifier-only bindings can't be fired.
+        /// True when the central dispatcher can fire this binding: a key, mouse button, mouse wheel or
+        /// controller button. Modifier-only bindings can't be fired.
         /// </summary>
-        public bool IsTriggerable => HasKey || HasMouseButton || HasController;
+        public bool IsTriggerable => HasKey || HasMouseButton || WheelScroll || HasController;
 
         public void Clear()
         {
@@ -110,6 +110,12 @@ namespace ClassicUO.Game.Managers.Hotkeys
             // Modifier-only on both sides.
             return SameMods(other);
         }
+
+        /// <summary>
+        /// True when the modifiers currently held match this binding's modifiers exactly. Used to fire
+        /// event-based inputs (e.g. mouse wheel) that have no pollable down state.
+        /// </summary>
+        public bool ModifiersMatch() => Mod == HotkeyUtil.ModsFromFlags(Keyboard.Ctrl, Keyboard.Shift, Keyboard.Alt);
 
         /// <summary>
         /// Polls live input state to decide whether this binding is currently active.
