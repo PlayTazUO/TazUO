@@ -1141,37 +1141,6 @@ namespace ClassicUO
 
                     Plugin.ProcessHotkeys((int)sdlEvent->key.key, (int)sdlEvent->key.mod, false);
 
-                    if (key == SDL_Keycode.SDLK_PRINTSCREEN)
-                    {
-                        if (Keyboard.Ctrl)
-                        {
-                            if (Tooltip.IsEnabled)
-                            {
-                                ClipboardScreenshot(new Rectangle(Tooltip.X, Tooltip.Y, Tooltip.Width, Tooltip.Height), GraphicsDevice);
-                            }
-                            else if (MultipleToolTipGump.SSIsEnabled)
-                            {
-                                ClipboardScreenshot(new Rectangle(MultipleToolTipGump.SSX, MultipleToolTipGump.SSY, MultipleToolTipGump.SSWidth, MultipleToolTipGump.SSHeight), GraphicsDevice);
-                            }
-                            else if (UIManager.MouseOverControl != null && UIManager.MouseOverControl.IsVisible)
-                            {
-                                IGui c = UIManager.MouseOverControl.RootParent;
-                                if (c != null)
-                                {
-                                    ClipboardScreenshot(c.Bounds, GraphicsDevice);
-                                }
-                                else
-                                {
-                                    ClipboardScreenshot(UIManager.MouseOverControl.Bounds, GraphicsDevice);
-                                }
-                            }
-                        }
-                        else
-                        {
-                            TakeScreenshot();
-                        }
-                    }
-
                     break;
 
                 case SDL_EventType.SDL_EVENT_TEXT_INPUT when Scene is not null:
@@ -1525,6 +1494,34 @@ namespace ClassicUO
                 colors[i].A = 255;
 
             SaveScreenshotAsync(colors, width, height, path);
+        }
+
+        /// <summary>
+        /// Capture the most specific thing currently hovered: the active tooltip, else the multi-tooltip,
+        /// else the control under the cursor. Does nothing when nothing is hovered.
+        /// </summary>
+        public void TakeContextScreenshot()
+        {
+            if (Tooltip.IsEnabled)
+            {
+                ClipboardScreenshot(new Rectangle(Tooltip.X, Tooltip.Y, Tooltip.Width, Tooltip.Height), GraphicsDevice);
+            }
+            else if (MultipleToolTipGump.SSIsEnabled)
+            {
+                ClipboardScreenshot(new Rectangle(MultipleToolTipGump.SSX, MultipleToolTipGump.SSY, MultipleToolTipGump.SSWidth, MultipleToolTipGump.SSHeight), GraphicsDevice);
+            }
+            else if (UIManager.MouseOverControl != null && UIManager.MouseOverControl.IsVisible)
+            {
+                IGui c = UIManager.MouseOverControl.RootParent;
+                if (c != null)
+                {
+                    ClipboardScreenshot(c.Bounds, GraphicsDevice);
+                }
+                else
+                {
+                    ClipboardScreenshot(UIManager.MouseOverControl.Bounds, GraphicsDevice);
+                }
+            }
         }
 
         public void ClipboardScreenshot(Rectangle position, GraphicsDevice graphicDevice)

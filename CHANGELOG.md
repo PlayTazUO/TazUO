@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/10/26
+* ***Feature:*** Screenshots are now two rebindable hotkeys in the hotkey manager, under a new Screenshots category - `Take a screenshot` (default `PrintScreen`) captures the full screen and `Screenshot hovered tooltip or window` (default `Ctrl+PrintScreen`) captures the current tooltip or the control under the cursor
+
 ## 12/09/26
 * ***Fix:*** Several bugs in Script Constants Editor Window and missing C# support - [P.R 1265](https://github.com/PlayTazUO/TazUO/pull/1265) ([yuval-po](https://github.com/yuval-po))
 
