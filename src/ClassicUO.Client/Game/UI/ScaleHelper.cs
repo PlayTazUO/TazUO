@@ -58,5 +58,78 @@ namespace ClassicUO.Game.UI
 
         /// <summary>The game window height in logical UI space (physical height with RenderScale removed).</summary>
         public static int LogicalWindowHeight => (int)(Client.Game.Window.ClientBounds.Height / RenderScale);
+
+        // --- Viewport-relative window sizing ------------------------------------------------------
+
+        /// <summary>A share of the logical viewport, bounded by <paramref name="floor"/>/<paramref name="ceiling"/></summary>
+        /// <param name="widthFraction">Share of the viewport width, 0-1</param>
+        /// <param name="heightFraction">Share of the viewport height, 0-1</param>
+        /// <param name="floor">Smallest size worth opening at, or null for none</param>
+        /// <param name="ceiling">Largest size worth opening at, or null for none</param>
+        /// <returns>The size, in logical UI space</returns>
+        /// <remarks>
+        /// Later bounds win: <paramref name="ceiling"/>, then <paramref name="floor"/>, then the
+        /// viewport. A contradictory pair is resolved rather than thrown, and the result never exceeds
+        /// the screen - a window larger than the screen cannot be dragged back.
+        /// </remarks>
+        public static Point ViewportFraction(
+            float widthFraction,
+            float heightFraction,
+            Point? floor = null,
+            Point? ceiling = null
+        )
+        {
+            int viewportWidth = LogicalWindowWidth;
+            int viewportHeight = LogicalWindowHeight;
+
+            int width = (int)(viewportWidth * widthFraction);
+            int height = (int)(viewportHeight * heightFraction);
+
+            if (ceiling.HasValue)
+            {
+                width = System.Math.Min(width, ceiling.Value.X);
+                height = System.Math.Min(height, ceiling.Value.Y);
+            }
+
+            if (floor.HasValue)
+            {
+                width = System.Math.Max(width, floor.Value.X);
+                height = System.Math.Max(height, floor.Value.Y);
+            }
+
+            return new Point(
+                System.Math.Min(width, viewportWidth),
+                System.Math.Min(height, viewportHeight)
+            );
+        }
+
+        /// <summary>Sizes a resizable window to a share of the viewport</summary>
+        /// <param name="window">Window to size; its <c>Width</c>/<c>Height</c> are assigned</param>
+        /// <param name="widthFraction">Share of the viewport width, 0-1</param>
+        /// <param name="heightFraction">Share of the viewport height, 0-1</param>
+        /// <param name="floor">Smallest size worth opening at, or null for none</param>
+        /// <param name="ceiling">Largest size worth opening at, or null to stop at the window's resize limit</param>
+        /// <remarks>
+        /// Reads the window's own <c>Props.Resize</c> limits, so set those first. They are hard limits -
+        /// the layout enforces them too - so a resize minimum wider than the viewport beats the viewport
+        /// cap that <see cref="ViewportFraction"/> applied.
+        /// <para>
+        /// Assigns <c>Width</c>/<c>Height</c>, which is what a resize drag writes to. Call before wiring
+        /// <c>Props.InitialSizeStore</c>, or a remembered size loses to this default.
+        /// </para>
+        /// </remarks>
+        public static void SizeToViewportFraction(
+            Controls.ResizableComponents.ResizableWindow window,
+            float widthFraction,
+            float heightFraction,
+            Point? floor = null,
+            Point? ceiling = null
+        )
+        {
+            Point size = ViewportFraction(widthFraction, heightFraction, floor, ceiling);
+
+            window.Width = System.Math.Clamp(size.X, window.Props.Resize.MinWidth, window.Props.Resize.MaxWidth);
+            window.Height = System.Math.Clamp(size.Y, window.Props.Resize.MinHeight, window.Props.Resize.MaxHeight);
+        }
     }
 }

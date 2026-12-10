@@ -3,6 +3,10 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/09/26
+* ***Fix:*** Several bugs in Script Constants Editor Window and missing C# support - [P.R 1265](https://github.com/PlayTazUO/TazUO/pull/1265) ([yuval-po](https://github.com/yuval-po))
+
+
 ## 12/08/26
 * ***Fix:*** Spell name display no longer replaces the wrong part of the message when a spell's localized name is the same length as the `{spell}` placeholder, so Bombard shows `Corp Por Ylem [Bombard]` instead of `Bombardr Ylem [{spell}]`
 * ***Feature:*** The marker manager now shows a `Convert to correct .map format` button on every UOAM `.map` tab - it raises each marker's facet by one to repair files that were hand-edited while TazUO read that field as a direct map index. The button's tooltip explains the format and warns that a file already in the correct format will be pushed one map too far - [P.R 1268](https://github.com/PlayTazUO/TazUO/pull/1268) ([TazmanianTad](https://github.com/TazmanianTad))

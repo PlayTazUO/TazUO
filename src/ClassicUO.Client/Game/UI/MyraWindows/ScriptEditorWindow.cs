@@ -95,8 +95,8 @@ public class ScriptEditorWindow : MyraControl
             "Save Changes",
             () =>
             {
-                _script.OverrideFileContents(_editor.Text ?? "");
-                _saveButton.Enabled = false;
+                // Stays enabled on a failed write, so the text is not stranded as if it had been saved.
+                _saveButton.Enabled = !_script.OverrideFileContents(_editor.Text ?? "");
             }
         )
         {
