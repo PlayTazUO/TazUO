@@ -4,7 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/10/26
-* ***Feature:*** The Gump Position Manager now has an `Auto Close` column - tick it to close a gump automatically whenever the server sends it, and untick it in the saved list to let the gump open again
+* ***Feature:*** The Gump Position Manager now has an `Auto Close` column - tick it to close a gump automatically whenever the server sends it, and untick it in the saved list to let the gump open again - [P.R 1273](https://github.com/PlayTazUO/TazUO/pull/1273)
 * ***Feature:*** Server gumps now support `{hitbox x y width height action param buttonID}` and `{onclick buttonID type param}` commands - `hitbox` draws nothing but acts as a button over its rectangle, while `onclick` makes the previously sent control behave as a button, so servers can make any gump art clickable - [P.R 1271](https://github.com/PlayTazUO/TazUO/pull/1271)
 * ***Feature:*** Original containers now honour the `Highlight low contrast items` option, drawing the chosen border, spotlight or full highlight behind items that blend into the container art just like grid containers - the option has moved to the general container options since it applies to both styles - [P.R 1269](https://github.com/PlayTazUO/TazUO/pull/1269)
 * ***Feature:*** Screenshots are now two rebindable hotkeys in the hotkey manager, under a new Screenshots category - `Take a screenshot` (default `PrintScreen`) captures the full screen and `Screenshot hovered tooltip or window` (default `Ctrl+PrintScreen`) captures the current tooltip or the control under the cursor - [P.R 1270](https://github.com/PlayTazUO/TazUO/pull/1270) ([bittiez](https://github.com/bittiez))
