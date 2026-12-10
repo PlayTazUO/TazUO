@@ -70,6 +70,9 @@ internal static class GumpHelpers
         return true;
     }
 
+    private static ButtonAction ToButtonAction(int action) =>
+        action == 0 ? ButtonAction.SwitchPage : ButtonAction.Activate;
+
     /// <summary>
     /// Builds a <see cref="HitBoxButton"/> from a <c>hitbox{x,y,width,height,action,param,buttonID}</c>
     /// command, rejecting a malformed command instead of throwing out of the packet handler.
@@ -98,9 +101,32 @@ internal static class GumpHelpers
             width,
             height,
             buttonID,
-            action == 0 ? ButtonAction.SwitchPage : ButtonAction.Activate,
+            ToButtonAction(action),
             param
         );
+
+        return true;
+    }
+
+    /// <summary>
+    /// Parses an <c>onclick{buttonID,type,param}</c> command into a <see cref="HitBoxButton"/>, rejecting
+    /// a malformed command instead of throwing out of the packet handler.
+    /// </summary>
+    private static bool TryCreateOnClick(List<string> parts, out HitBoxButton hitBox)
+    {
+        hitBox = null;
+
+        if (parts.Count < 4
+            || !int.TryParse(parts[1], out int buttonID)
+            || !int.TryParse(parts[2], out int action)
+            || !int.TryParse(parts[3], out int param))
+        {
+            Log.Warn($"Invalid gump onclick command: \"{parts[0]}\"");
+
+            return false;
+        }
+
+        hitBox = new HitBoxButton(0, 0, 0, 0, buttonID, ToButtonAction(action), param);
 
         return true;
     }
@@ -210,6 +236,21 @@ internal static class GumpHelpers
             {
                 if (TryCreateHitBoxButton(gparams, out HitBoxButton hitBox))
                     gump.Add(hitBox, page);
+            }
+            else if (string.Equals(entry, "onclick", StringComparison.OrdinalIgnoreCase))
+            {
+                // Makes the previously sent control behave as a button by covering it with a hit region.
+                if (gump.Children.Count != 0 && TryCreateOnClick(gparams, out HitBoxButton hitBox))
+                {
+                    IGui target = gump.Children[gump.Children.Count - 1];
+
+                    hitBox.X = target.X;
+                    hitBox.Y = target.Y;
+                    hitBox.Width = target.Width;
+                    hitBox.Height = target.Height;
+
+                    gump.Add(hitBox, target.Page);
+                }
             }
             else if (
                 string.Equals(
