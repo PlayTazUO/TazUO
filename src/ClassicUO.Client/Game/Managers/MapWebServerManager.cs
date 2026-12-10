@@ -255,7 +255,12 @@ namespace ClassicUO.Game.Managers
                 }
                 catch (OperationCanceledException)
                 {
-                    break;
+                    // An HttpClient timeout also surfaces as a cancellation; only the
+                    // shutdown token should end the loop. A timeout is a failed push.
+                    if (token.IsCancellationRequested)
+                        break;
+
+                    ok = false;
                 }
                 catch
                 {

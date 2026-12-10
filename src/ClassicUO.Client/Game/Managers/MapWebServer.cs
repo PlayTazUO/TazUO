@@ -637,7 +637,7 @@ namespace ClassicUO.Game.Managers
 
                     if (state.MapIndex != mapIndex) continue;
 
-                    otherPlayers.Add(new { x = state.X, y = state.Y, name = state.Name, clientId = pair.Key });
+                    otherPlayers.Add(new { x = state.X, y = state.Y, name = state.Name });
                 }
 
                 if (stale != null)
@@ -1513,13 +1513,12 @@ namespace ClassicUO.Game.Managers
         let isRemoteViewer = false;
 
         function updateViewerRole() {
-            if (!mapData || !selfClientId) return;
+            if (!mapData || !selfClientId || !mapData.hostClientId) return;
 
-            const isHost = mapData.hostClientId && mapData.hostClientId === selfClientId;
-            const isRemote = !isHost && mapData.otherPlayers &&
-                mapData.otherPlayers.some(p => p.clientId === selfClientId);
-
-            setRemoteViewer(isRemote);
+            // Any viewer whose ID differs from the host's is a joined client's viewer. This
+            // does not depend on the remote's marker being registered yet, and after a
+            // takeover the promoted client's own ID matches the new host again.
+            setRemoteViewer(selfClientId !== mapData.hostClientId);
         }
 
         function setRemoteViewer(remote) {
