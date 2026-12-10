@@ -44,6 +44,32 @@ internal static class GumpHelpers
         return _cmdParser;
     }
 
+    /// <summary>
+    /// Validates the fields the <see cref="Button"/> list constructor reads before constructing it, so a
+    /// malformed server gump cannot throw out of the packet handler. The graphic fields are lenient
+    /// (see <see cref="UInt16Converter.Parse"/>) and only need to be present.
+    /// </summary>
+    private static bool TryCreateButton(List<string> parts, out Button button)
+    {
+        button = null;
+
+        if (parts.Count < 5
+            || !int.TryParse(parts[1], out _)
+            || !int.TryParse(parts[2], out _)
+            || (parts.Count >= 6 && !int.TryParse(parts[5], out _))
+            || (parts.Count >= 7 && !int.TryParse(parts[6], out _))
+            || (parts.Count >= 8 && !int.TryParse(parts[7], out _)))
+        {
+            Log.Warn($"Invalid gump button command: \"{parts[0]}\"");
+
+            return false;
+        }
+
+        button = new Button(parts);
+
+        return true;
+    }
+
     public static Gump CreateGump(
         World world,
         uint sender,
@@ -141,22 +167,26 @@ internal static class GumpHelpers
             gumpTextBuilder.Append('\n');
 
             if (string.Equals(entry, "button", StringComparison.OrdinalIgnoreCase))
-                gump.Add(new Button(gparams), page);
+            {
+                if (TryCreateButton(gparams, out Button button))
+                    gump.Add(button, page);
+            }
             else if (string.Equals(entry, "buttonresize", StringComparison.OrdinalIgnoreCase))
             {
-                var button = new Button(gparams);
-
-                // Extra params after the standard button fields: width, height. The art is stretched to
-                // exactly this size by Button.Draw, which draws into Width x Height.
-                if (gparams.Count >= 10
-                    && int.TryParse(gparams[8], out int width)
-                    && int.TryParse(gparams[9], out int height))
+                if (TryCreateButton(gparams, out Button button))
                 {
-                    button.Width = width;
-                    button.Height = height;
-                }
+                    // Extra params after the standard button fields: width, height. The art is stretched
+                    // to exactly this size by Button.Draw, which draws into Width x Height.
+                    if (gparams.Count >= 10
+                        && int.TryParse(gparams[8], out int width)
+                        && int.TryParse(gparams[9], out int height))
+                    {
+                        button.Width = width;
+                        button.Height = height;
+                    }
 
-                gump.Add(button, page);
+                    gump.Add(button, page);
+                }
             }
             else if (
                 string.Equals(
