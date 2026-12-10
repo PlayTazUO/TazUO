@@ -1,4 +1,9 @@
+using System;
 using System.IO;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Xna.Framework.Graphics;
 using ClassicUO.Utility.Logging;
@@ -9,29 +14,88 @@ namespace ClassicUO.Game.Managers
 {
     internal class MapWebServerManager
     {
+        private enum WebMapMode
+        {
+            Stopped,
+            Hosting,
+            Remote
+        }
+
+        // One long-lived client per process; HttpClient is thread-safe and reuses connections.
+        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+
+        // Consecutive failed push attempts before a remote client presumes the host is gone.
+        private const int TakeOverFailureThreshold = 3;
+
         private static MapWebServerManager _instance;
-        private MapWebServer _server;
+
+        private readonly MapWebServer _server;
+        private readonly string _clientId = Guid.NewGuid().ToString("N");
+        private readonly object _lifecycleLock = new object();
+
+        private WebMapMode _mode = WebMapMode.Stopped;
+        private int _lifecycleGeneration;
+        private int _port = 8088;
+        private CancellationTokenSource _remoteCts;
 
         public static MapWebServerManager Instance => _instance ??= new MapWebServerManager();
 
         private MapWebServerManager()
         {
-            _server = new MapWebServer();
+            _server = new MapWebServer { LocalClientId = _clientId };
         }
 
-        public bool IsRunning => _server?.IsRunning ?? false;
-        public int Port => _server?.Port ?? 8088;
+        /// <summary>
+        /// Stable identifier for this client process, used by browsers to tell the hosting
+        /// client's own viewer apart from joined (remote) clients' viewers.
+        /// </summary>
+        public string ClientId => _clientId;
+
+        public bool IsRunning
+        {
+            get
+            {
+                lock (_lifecycleLock) return _mode != WebMapMode.Stopped;
+            }
+        }
+
+        public int Port
+        {
+            get
+            {
+                lock (_lifecycleLock) return _port;
+            }
+        }
 
         public async Task<bool> Start(int? port = null)
         {
-            // Check if map texture exists first
+            int generation;
+
+            lock (_lifecycleLock)
+            {
+                if (_mode != WebMapMode.Stopped) return true;
+                generation = _lifecycleGeneration;
+            }
+
+            int serverPort = port ?? Configuration.ProfileManager.CurrentProfile?.WebMapServerPort ?? 8088;
+
+            // A client started earlier may already own the port. Join it so every multi-client
+            // shows on the same web map instead of racing for the listener.
+            if (await TryJoinExistingServer(serverPort, generation))
+                return true;
+
+            return await StartLocal(serverPort, generation);
+        }
+
+        private async Task<bool> StartLocal(int serverPort, int generation)
+        {
             int mapIndex = World.Instance?.MapIndex ?? 0;
-            Texture2D mapTexture = UI.Gumps.WorldMapGump.GetMapTextureForMap();
+            Texture2D mapTexture = WorldMapGump.GetMapTextureForMap();
 
             if (mapTexture == null || mapTexture.IsDisposed)
             {
-                await UI.Gumps.WorldMapGump.LoadMapTextureForMap(mapIndex);
-                mapTexture = UI.Gumps.WorldMapGump.GetMapTextureForMap();
+                await WorldMapGump.LoadMapTextureForMap(mapIndex);
+                mapTexture = WorldMapGump.GetMapTextureForMap();
 
                 if (mapTexture == null || mapTexture.IsDisposed)
                 {
@@ -41,19 +105,227 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
-            // Use profile setting if no port specified
-            int serverPort = port ?? Configuration.ProfileManager.CurrentProfile?.WebMapServerPort ?? 8088;
-
-            // Start server first
-            bool started = _server?.Start(serverPort) ?? false;
-
-            if (started)
+            if (TryStartHosting(serverPort, generation))
             {
                 // Generate PNG asynchronously to avoid blocking
                 _ = GenerateMapPngAsync();
+                return true;
             }
 
-            return started;
+            // Lost the bind to a server that came up between our probe and our attempt, or a
+            // Stop cancelled this start.
+            if (await TryJoinExistingServer(serverPort, generation))
+                return true;
+
+            Log.Error($"Map Web Server: failed to start on port {serverPort}");
+            return false;
+        }
+
+        // Binds the listener and switches to hosting. Returns false if Stop ran during the
+        // start (generation changed) or another client already owns the port.
+        private bool TryStartHosting(int serverPort, int generation)
+        {
+            lock (_lifecycleLock)
+            {
+                if (generation != _lifecycleGeneration || _mode != WebMapMode.Stopped)
+                    return false;
+
+                if (!_server.Start(serverPort))
+                    return false;
+
+                _mode = WebMapMode.Hosting;
+                _port = serverPort;
+                return true;
+            }
+        }
+
+        private async Task<bool> TryJoinExistingServer(int serverPort, int generation)
+        {
+            RemotePlayerUpdate update = BuildRemoteUpdate();
+
+            // Not in world yet - nothing to register, and a later Start can retry.
+            if (update == null) return false;
+
+            try
+            {
+                using var content = new StringContent(
+                    JsonSerializer.Serialize(update, MapWebServerJsonContext.Default.RemotePlayerUpdate),
+                    Encoding.UTF8,
+                    "application/json"
+                );
+
+                using HttpResponseMessage response = await Http.PostAsync($"http://localhost:{serverPort}/api/register", content);
+
+                if (!response.IsSuccessStatusCode)
+                    return false;
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"Map Web Server: no existing server on port {serverPort} ({ex.Message})");
+                return false;
+            }
+
+            lock (_lifecycleLock)
+            {
+                if (generation != _lifecycleGeneration || _mode != WebMapMode.Stopped)
+                    return false;
+
+                _mode = WebMapMode.Remote;
+                _port = serverPort;
+                StartRemotePushLoopLocked(serverPort, generation);
+            }
+
+            Log.Info($"Map Web Server: joined existing server on http://localhost:{serverPort}");
+            GameActions.Print(World.Instance, "Web map: connected to another client's server", 0x44);
+            return true;
+        }
+
+        private RemotePlayerUpdate BuildRemoteUpdate()
+        {
+            World world = World.Instance;
+
+            if (world == null || !world.InGame || world.Player == null)
+                return null;
+
+            return new RemotePlayerUpdate
+            {
+                ClientId = _clientId,
+                MapIndex = world.MapIndex,
+                X = world.Player.X,
+                Y = world.Player.Y,
+                Name = world.Player.Name ?? ""
+            };
+        }
+
+        private void StartRemotePushLoopLocked(int serverPort, int generation)
+        {
+            var cts = new CancellationTokenSource();
+            _remoteCts = cts;
+            _ = Task.Run(() => RunRemotePushLoopAsync(serverPort, generation, cts));
+        }
+
+        private async Task RunRemotePushLoopAsync(int serverPort, int generation, CancellationTokenSource cts)
+        {
+            try
+            {
+                await RemotePushLoop(serverPort, generation, cts.Token);
+            }
+            finally
+            {
+                // Stop may cancel on another thread while the loop is ending.
+                try { cts.Dispose(); } catch { }
+            }
+        }
+
+        // Pushes this client's player snapshot to the hosting client once per second. After
+        // repeated failures the host is presumed gone and this client takes over hosting.
+        private async Task RemotePushLoop(int serverPort, int generation, CancellationToken token)
+        {
+            int consecutiveFailures = 0;
+
+            while (!token.IsCancellationRequested)
+            {
+                bool ok;
+
+                try
+                {
+                    RemotePlayerUpdate update = BuildRemoteUpdate();
+
+                    if (update == null)
+                    {
+                        // Out of world: nothing to push, and not a host failure.
+                        ok = true;
+                    }
+                    else
+                    {
+                        using var content = new StringContent(
+                            JsonSerializer.Serialize(update, MapWebServerJsonContext.Default.RemotePlayerUpdate),
+                            Encoding.UTF8,
+                            "application/json"
+                        );
+
+                        using HttpResponseMessage response = await Http.PostAsync(
+                            $"http://localhost:{serverPort}/api/register",
+                            content,
+                            token
+                        );
+
+                        ok = response.IsSuccessStatusCode;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch
+                {
+                    ok = false;
+                }
+
+                consecutiveFailures = ok ? 0 : consecutiveFailures + 1;
+
+                if (consecutiveFailures >= TakeOverFailureThreshold)
+                {
+                    if (TryTakeOverHosting(serverPort, generation, token))
+                    {
+                        Log.Info($"Map Web Server: took over hosting on http://localhost:{serverPort}");
+                        GameActions.Print(World.Instance, "Web map: took over hosting", 0x44);
+                        _ = GenerateMapPngAsync();
+                        return;
+                    }
+
+                    consecutiveFailures = 0;
+                }
+
+                try
+                {
+                    await Task.Delay(1000, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
+        // Promotes a remote client to host once the previous host stops responding.
+        private bool TryTakeOverHosting(int serverPort, int generation, CancellationToken token)
+        {
+            lock (_lifecycleLock)
+            {
+                if (token.IsCancellationRequested) return false;
+                if (_mode != WebMapMode.Remote) return false;
+                if (generation != _lifecycleGeneration) return false;
+
+                if (!_server.Start(serverPort))
+                    return false;
+
+                _mode = WebMapMode.Hosting;
+                _port = serverPort;
+                _remoteCts = null;
+                return true;
+            }
+        }
+
+        public void Stop()
+        {
+            CancellationTokenSource cts;
+
+            lock (_lifecycleLock)
+            {
+                _lifecycleGeneration++;
+                _mode = WebMapMode.Stopped;
+                _server?.Stop();
+
+                cts = _remoteCts;
+                _remoteCts = null;
+            }
+
+            // Cancel outside the lock: a cancellation callback could otherwise re-enter us.
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch { }
+            }
         }
 
         private async Task GenerateMapPngAsync()
@@ -65,8 +337,8 @@ namespace ClassicUO.Game.Managers
                 Log.Info($"Generating PNG for map {mapIndex}...");
 
                 // Ensure the map PNG file is generated on disk
-                await UI.Gumps.WorldMapGump.LoadMapTextureForMap(mapIndex);
-                string pngFilePath = UI.Gumps.WorldMapGump.GetMapPngPath();
+                await WorldMapGump.LoadMapTextureForMap(mapIndex);
+                string pngFilePath = WorldMapGump.GetMapPngPath();
 
                 // Retry if the PNG file isn't ready yet (may happen during map change)
                 int retries = 0;
@@ -80,8 +352,8 @@ namespace ClassicUO.Game.Managers
                     }
                     Log.Warn($"Map PNG not ready yet, retrying in 1000ms... (attempt {retries + 1})");
                     await Task.Delay(1000);
-                    await UI.Gumps.WorldMapGump.LoadMapTextureForMap(mapIndex);
-                    pngFilePath = UI.Gumps.WorldMapGump.GetMapPngPath();
+                    await WorldMapGump.LoadMapTextureForMap(mapIndex);
+                    pngFilePath = WorldMapGump.GetMapPngPath();
                     retries++;
                 }
 
@@ -97,7 +369,7 @@ namespace ClassicUO.Game.Managers
                 Log.Info($"PNG read took {startTime.ElapsedMilliseconds}ms, size: {pngData.Length / 1024}KB");
                 GameActions.Print(World.Instance, "Map loaded in browser", 0x44);
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
                 Log.Error($"Failed to generate map PNG: {ex.Message}");
                 GameActions.Print(World.Instance, "Failed to load map texture", 0x21);
@@ -106,12 +378,20 @@ namespace ClassicUO.Game.Managers
 
         public void RegenerateMapPng()
         {
+            // A joined (remote) client does not serve the map; only the hosting client owns
+            // the texture, so skip the expensive regeneration there.
+            bool hosting;
+            lock (_lifecycleLock) hosting = _mode == WebMapMode.Hosting;
+
+            if (!hosting)
+                return;
+
             // Clear old cached PNG first
             _server?.ClearCache();
             Log.Info("Map changed - regenerating PNG for web map");
 
             // Check if there's a WorldMapGump open - if so, it will handle loading the new map texture
-            WorldMapGump worldMapGump = UIManager.GetGump<UI.Gumps.WorldMapGump>();
+            WorldMapGump worldMapGump = UIManager.GetGump<WorldMapGump>();
             if (worldMapGump != null)
             {
                 Log.Info("WorldMapGump is open - waiting for it to load the new map before regenerating PNG");
@@ -124,12 +404,10 @@ namespace ClassicUO.Game.Managers
             }
         }
 
-        public void Stop() => _server?.Stop();
-
         public void Dispose()
         {
+            Stop();
             _server?.Dispose();
-            _server = null;
         }
     }
 }
