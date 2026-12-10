@@ -76,7 +76,7 @@ internal static class GumpHelpers
         action == 0 ? ButtonAction.SwitchPage : ButtonAction.Activate;
 
     /// <summary>
-    /// Builds a <see cref="HitBoxButton"/> from a <c>hitbox{x,y,width,height,action,param,buttonID}</c>
+    /// Builds a <see cref="HitBoxButton"/> from a <c>{hitbox x y width height action param buttonID}</c>
     /// command, rejecting a malformed command instead of throwing out of the packet handler.
     /// </summary>
     private static bool TryCreateHitBoxButton(List<string> parts, out HitBoxButton hitBox)
@@ -111,7 +111,7 @@ internal static class GumpHelpers
     }
 
     /// <summary>
-    /// Parses an <c>onclick{buttonID,type,param}</c> command, rejecting a malformed command instead of
+    /// Parses an <c>{onclick buttonID type param}</c> command, rejecting a malformed command instead of
     /// throwing out of the packet handler.
     /// </summary>
     private static bool TryParseOnClick(
@@ -148,8 +148,8 @@ internal static class GumpHelpers
     {
         // High priority keeps the control as the hit target over lower-priority decorations, and makes
         // it clickable even if it did not accept mouse input before.
-        target.Priority = ClickPriority.High;
         target.AcceptMouseInput = true;
+        RaiseClickPriority(target);
 
         target.MouseUp += (_, e) =>
         {
@@ -174,6 +174,24 @@ internal static class GumpHelpers
             Mouse.LastLeftButtonClickTime = 0;
             Mouse.CancelDoubleClick = true;
         };
+    }
+
+    /// <summary>
+    /// Raises <paramref name="control"/> and its interactive descendants to <see cref="ClickPriority.High"/>.
+    /// Hit testing keeps the last equal-priority control under the cursor, so interactive children such as
+    /// an <see cref="HtmlControl"/>'s scrollbar still win over the control itself.
+    /// </summary>
+    private static void RaiseClickPriority(IGui control)
+    {
+        control.Priority = ClickPriority.High;
+
+        for (int i = 0; i < control.Children.Count; i++)
+        {
+            IGui child = control.Children[i];
+
+            if (child.AcceptMouseInput)
+                RaiseClickPriority(child);
+        }
     }
 
     public static Gump CreateGump(
