@@ -5,9 +5,11 @@ using System.Text.RegularExpressions;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.Managers;
+using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
+using ClassicUO.Input;
 using ClassicUO.LegionScripting;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
@@ -109,26 +111,69 @@ internal static class GumpHelpers
     }
 
     /// <summary>
-    /// Parses an <c>onclick{buttonID,type,param}</c> command into a <see cref="HitBoxButton"/>, rejecting
-    /// a malformed command instead of throwing out of the packet handler.
+    /// Parses an <c>onclick{buttonID,type,param}</c> command, rejecting a malformed command instead of
+    /// throwing out of the packet handler.
     /// </summary>
-    private static bool TryCreateOnClick(List<string> parts, out HitBoxButton hitBox)
+    private static bool TryParseOnClick(
+        List<string> parts,
+        out int buttonID,
+        out ButtonAction action,
+        out int param
+    )
     {
-        hitBox = null;
+        buttonID = 0;
+        action = ButtonAction.Activate;
+        param = 0;
 
         if (parts.Count < 4
-            || !int.TryParse(parts[1], out int buttonID)
-            || !int.TryParse(parts[2], out int action)
-            || !int.TryParse(parts[3], out int param))
+            || !int.TryParse(parts[1], out buttonID)
+            || !int.TryParse(parts[2], out int type)
+            || !int.TryParse(parts[3], out param))
         {
             Log.Warn($"Invalid gump onclick command: \"{parts[0]}\"");
 
             return false;
         }
 
-        hitBox = new HitBoxButton(0, 0, 0, 0, buttonID, ToButtonAction(action), param);
+        action = ToButtonAction(type);
 
         return true;
+    }
+
+    /// <summary>
+    /// Makes <paramref name="target"/> behave as a button: clicks run the same page switch or activation
+    /// as <see cref="Button"/>, on top of whatever the control already does.
+    /// </summary>
+    private static void ApplyOnClick(Gump gump, Control target, int buttonID, ButtonAction action, int param)
+    {
+        // High priority keeps the control as the hit target over lower-priority decorations, and makes
+        // it clickable even if it did not accept mouse input before.
+        target.Priority = ClickPriority.High;
+        target.AcceptMouseInput = true;
+
+        target.MouseUp += (_, e) =>
+        {
+            // A press released away from the control still reaches here; Button ignores that case too.
+            if (e.Button != MouseButtonType.Left || !target.MouseIsOver || gump.IsDisposed)
+                return;
+
+            if (Client.Game.Scene is not GameScene)
+                return;
+
+            switch (action)
+            {
+                case ButtonAction.SwitchPage:
+                    gump.ChangePage(param);
+                    break;
+
+                case ButtonAction.Activate:
+                    gump.OnButtonClick(buttonID);
+                    break;
+            }
+
+            Mouse.LastLeftButtonClickTime = 0;
+            Mouse.CancelDoubleClick = true;
+        };
     }
 
     public static Gump CreateGump(
@@ -239,17 +284,12 @@ internal static class GumpHelpers
             }
             else if (string.Equals(entry, "onclick", StringComparison.OrdinalIgnoreCase))
             {
-                // Makes the previously sent control behave as a button by covering it with a hit region.
-                if (gump.Children.Count != 0 && TryCreateOnClick(gparams, out HitBoxButton hitBox))
+                // Attaches button behavior to the previously sent control rather than covering it.
+                if (gump.Children.Count != 0
+                    && gump.Children[gump.Children.Count - 1] is Control target
+                    && TryParseOnClick(gparams, out int buttonID, out ButtonAction action, out int param))
                 {
-                    IGui target = gump.Children[gump.Children.Count - 1];
-
-                    hitBox.X = target.X;
-                    hitBox.Y = target.Y;
-                    hitBox.Width = target.Width;
-                    hitBox.Height = target.Height;
-
-                    gump.Add(hitBox, target.Page);
+                    ApplyOnClick(gump, target, buttonID, action, param);
                 }
             }
             else if (
