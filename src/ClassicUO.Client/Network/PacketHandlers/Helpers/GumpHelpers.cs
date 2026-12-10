@@ -207,6 +207,17 @@ internal static class GumpHelpers
         ScriptRecorder.Instance.RecordWaitForGump(gumpID);
         ScriptingInfoGump.AddOrUpdateInfo("Last Gump Opened", $"0x{gumpID:X}");
 
+        // The user opted to auto-close this gump: drop any stale open instance and don't build/re-add it.
+        if (UIManager.IsAutoClose(gumpID))
+        {
+            Gump existing = UIManager.GetGumpServer(gumpID);
+
+            if (existing != null && !existing.IsDisposed && existing.LocalSerial == sender)
+                existing.Dispose();
+
+            return null;
+        }
+
         if (string.IsNullOrEmpty(layout))
             return null;
 

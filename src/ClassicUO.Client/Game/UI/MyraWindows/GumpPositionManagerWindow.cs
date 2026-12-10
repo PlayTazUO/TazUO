@@ -152,6 +152,17 @@ public sealed class GumpPositionManagerWindow : MyraControl
         });
         _openColumns.Add(new RulebaseColumn<OpenGumpRow>
         {
+            Header = "Auto Close",
+            HeaderTooltip = "Close this gump automatically whenever the server sends it",
+            Proportion = new Proportion(ProportionType.Auto),
+            CellContentAlignment = HorizontalAlignment.Center,
+            CellFactory = row => MyraCheckButton.CreateWithCallback(
+                UIManager.IsAutoClose(row.Serial),
+                isChecked => ToggleAutoClose(row.Serial, row.Name, new Point(row.Gump.X, row.Gump.Y), isChecked),
+                tooltip: "Close this gump automatically whenever the server sends it")
+        });
+        _openColumns.Add(new RulebaseColumn<OpenGumpRow>
+        {
             Header = "Center",
             HeaderTooltip = "Center this gump in the game viewport",
             Proportion = new Proportion(ProportionType.Auto),
@@ -184,6 +195,17 @@ public sealed class GumpPositionManagerWindow : MyraControl
             Header = "Position",
             Proportion = new Proportion(ProportionType.Auto),
             CellFactory = row => new MyraLabel($"{row.X}, {row.Y}", MyraLabel.TextStyle.P)
+        });
+        _savedColumns.Add(new RulebaseColumn<SavedGumpRow>
+        {
+            Header = "Auto Close",
+            HeaderTooltip = "Close this gump automatically whenever the server sends it",
+            Proportion = new Proportion(ProportionType.Auto),
+            CellContentAlignment = HorizontalAlignment.Center,
+            CellFactory = row => MyraCheckButton.CreateWithCallback(
+                row.AutoClose,
+                isChecked => ToggleAutoClose(row.Serial, row.Name, new Point(row.X, row.Y), isChecked),
+                tooltip: "Close this gump automatically whenever the server sends it")
         });
         _savedColumns.Add(new RulebaseColumn<SavedGumpRow>
         {
@@ -225,6 +247,17 @@ public sealed class GumpPositionManagerWindow : MyraControl
         else
             UIManager.RemovePersistentPosition(row.Serial);
 
+        RefreshSavedList();
+    }
+
+    /// <summary>
+    /// Sets whether a gump should be auto-closed. This also pins its position (auto-close rows are
+    /// always persisted), so it appears in the saved list where it can be toggled back off.
+    /// </summary>
+    private void ToggleAutoClose(uint serial, string name, Point point, bool enabled)
+    {
+        UIManager.SetPositionPersistent(serial, name, point, enabled);
+        RefreshOpenList();
         RefreshSavedList();
     }
 
@@ -356,7 +389,7 @@ public sealed class GumpPositionManagerWindow : MyraControl
         // with the writes just made (which persist asynchronously) and needs no blocking DB read.
         List<SavedGumpRow> rows = UIManager.GetPersistentPositions()
             .OrderBy(s => s.Name)
-            .Select(s => new SavedGumpRow(s.Serial, s.Name, s.X, s.Y))
+            .Select(s => new SavedGumpRow(s.Serial, s.Name, s.X, s.Y, s.AutoClose))
             .ToList();
 
         _savedTable.SetRules(rows);
@@ -390,18 +423,20 @@ public sealed class GumpPositionManagerWindow : MyraControl
     /// <summary>A permanently saved position displayed in the bottom table.</summary>
     private sealed class SavedGumpRow : IRule
     {
-        public SavedGumpRow(uint serial, string name, int x, int y)
+        public SavedGumpRow(uint serial, string name, int x, int y, bool autoClose)
         {
             Serial = serial;
             Name = name;
             X = x;
             Y = y;
+            AutoClose = autoClose;
         }
 
         public uint Serial { get; }
         public string Name { get; }
         public int X { get; }
         public int Y { get; }
+        public bool AutoClose { get; }
 
         public uint Order { get; set; }
         public bool Enabled { get; set; } = true;
