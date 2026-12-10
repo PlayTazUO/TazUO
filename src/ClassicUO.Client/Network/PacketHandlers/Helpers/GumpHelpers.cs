@@ -70,6 +70,41 @@ internal static class GumpHelpers
         return true;
     }
 
+    /// <summary>
+    /// Builds a <see cref="HitBoxButton"/> from a <c>hitbox{x,y,width,height,action,param,buttonID}</c>
+    /// command, rejecting a malformed command instead of throwing out of the packet handler.
+    /// </summary>
+    private static bool TryCreateHitBoxButton(List<string> parts, out HitBoxButton hitBox)
+    {
+        hitBox = null;
+
+        if (parts.Count < 8
+            || !int.TryParse(parts[1], out int x)
+            || !int.TryParse(parts[2], out int y)
+            || !int.TryParse(parts[3], out int width)
+            || !int.TryParse(parts[4], out int height)
+            || !int.TryParse(parts[5], out int action)
+            || !int.TryParse(parts[6], out int param)
+            || !int.TryParse(parts[7], out int buttonID))
+        {
+            Log.Warn($"Invalid gump hitbox command: \"{parts[0]}\"");
+
+            return false;
+        }
+
+        hitBox = new HitBoxButton(
+            x,
+            y,
+            width,
+            height,
+            buttonID,
+            action == 0 ? ButtonAction.SwitchPage : ButtonAction.Activate,
+            param
+        );
+
+        return true;
+    }
+
     public static Gump CreateGump(
         World world,
         uint sender,
@@ -171,22 +206,10 @@ internal static class GumpHelpers
                 if (TryCreateButton(gparams, out Button button))
                     gump.Add(button, page);
             }
-            else if (string.Equals(entry, "buttonresize", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(entry, "hitbox", StringComparison.OrdinalIgnoreCase))
             {
-                if (TryCreateButton(gparams, out Button button))
-                {
-                    // Extra params after the standard button fields: width, height. The art is stretched
-                    // to exactly this size by Button.Draw, which draws into Width x Height.
-                    if (gparams.Count >= 10
-                        && int.TryParse(gparams[8], out int width)
-                        && int.TryParse(gparams[9], out int height))
-                    {
-                        button.Width = width;
-                        button.Height = height;
-                    }
-
-                    gump.Add(button, page);
-                }
+                if (TryCreateHitBoxButton(gparams, out HitBoxButton hitBox))
+                    gump.Add(hitBox, page);
             }
             else if (
                 string.Equals(
