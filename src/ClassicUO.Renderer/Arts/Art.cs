@@ -375,6 +375,20 @@ namespace ClassicUO.Renderer.Arts
                 ? Rectangle.Empty
                 : _realArtBounds[idx];
 
-        public bool PixelCheck(uint idx, int x, int y, double scale = 1f) => _picker.Get(idx, x, y, scale: scale);
+        /// <summary>
+        ///     Whether the art has an opaque pixel at the given point, or within
+        ///     <paramref name="extraRange" /> of it.
+        /// </summary>
+        /// <param name="idx">Art graphic ID, without the 0x4000 offset.</param>
+        /// <param name="x">Query X in sprite pixels.</param>
+        /// <param name="y">Query Y in sprite pixels.</param>
+        /// <param name="scale">Divides the query point before testing, for scaled draws.</param>
+        /// <param name="extraRange">
+        ///     Box radius to accept around any opaque pixel. 0 takes the fast exact path; anything
+        ///     higher walks the sprite's whole run-length stream, so keep it off hot paths.
+        /// </param>
+        /// <returns>Whether an accepted pixel is opaque.</returns>
+        public bool PixelCheck(uint idx, int x, int y, double scale = 1f, int extraRange = 0) =>
+            _picker.Get(idx, x, y, extraRange, scale);
     }
 }

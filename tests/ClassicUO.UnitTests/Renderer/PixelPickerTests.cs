@@ -51,6 +51,70 @@ public class PixelPickerTests
         Assert.Equal(20, h);
     }
 
+    [Fact]
+    public void Get_FindsTheFirstPixelOfAnOpaqueRun()
+    {
+        var pixels = new uint[16 * 16];
+
+        for (int i = 5; i <= 7; i++)
+        {
+            pixels[i + 3 * 16] = 0xFFFFFFFFu;
+        }
+
+        var picker = new PixelPicker(true);
+        picker.Set(1, 16, 16, pixels);
+
+        picker.Get(1, 4, 3).Should().BeFalse();
+        picker.Get(1, 5, 3).Should().BeTrue();
+        picker.Get(1, 7, 3).Should().BeTrue();
+        picker.Get(1, 8, 3).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Get_FindsALoneOpaquePixel()
+    {
+        var pixels = new uint[16 * 16];
+        pixels[10 + 10 * 16] = 0xFFFFFFFFu;
+
+        var picker = new PixelPicker(true);
+        picker.Set(1, 16, 16, pixels);
+
+        picker.Get(1, 10, 10).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Get_WithRange_ReachesOutsideTheSprite()
+    {
+        var pixels = new uint[16 * 16];
+        pixels[0] = 0xFFFFFFFFu;
+
+        var picker = new PixelPicker(true);
+        picker.Set(1, 16, 16, pixels);
+
+        picker.Get(1, -2, -2, extraRange: 1).Should().BeFalse();
+        picker.Get(1, -2, -2, extraRange: 2).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Get_WithRange_DoesNotAcceptTheBoundingBoxOfThinArt()
+    {
+        var pixels = new uint[16 * 16];
+
+        for (int i = 2; i <= 13; i++)
+        {
+            pixels[i + i * 16] = 0xFFFFFFFFu;
+        }
+
+        var picker = new PixelPicker(true);
+        picker.Set(1, 16, 16, pixels);
+
+        // Corners of the diagonal's bounding box, far from any opaque pixel.
+        picker.Get(1, 2, 13, extraRange: 1).Should().BeFalse();
+        picker.Get(1, 13, 2, extraRange: 1).Should().BeFalse();
+
+        picker.Get(1, 3, 2, extraRange: 1).Should().BeTrue();
+    }
+
     private void RunDegenerateCase(int w, int h, uint[] pixels)
     {
         var picker = new PixelPicker(true);
@@ -116,17 +180,39 @@ public class PixelPickerTests
     }
 
     /// <summary>
-    /// Faithful copy of the pre-optimization PixelPicker RLE stream logic, used as the correctness
-    /// oracle for the row-jump fast path.
+    /// Answers each query straight from the source pixels, so it is an oracle for what the picker
+    /// should report rather than for how an earlier implementation reported it.
     /// </summary>
     private sealed class ReferencePicker
     {
-        private readonly Dictionary<ulong, int> _ids = new();
-        private readonly List<byte> _data = new();
+        private readonly Dictionary<ulong, (int Width, int Height, uint[] Pixels)> _textures = new();
+
+        public void Set(ulong textureId, int width, int height, ReadOnlySpan<uint> pixels)
+        {
+            if (_textures.ContainsKey(textureId))
+            {
+                return;
+            }
+
+            _textures[textureId] = (width, height, pixels.ToArray());
+        }
+
+        public void GetDimensions(ulong textureId, out int width, out int height)
+        {
+            if (_textures.TryGetValue(textureId, out (int Width, int Height, uint[] Pixels) texture))
+            {
+                width = texture.Width;
+                height = texture.Height;
+
+                return;
+            }
+
+            width = height = 0;
+        }
 
         public bool Get(ulong textureId, int x, int y, int extraRange = 0, double scale = 1f)
         {
-            if (!_ids.TryGetValue(textureId, out int textureIdx))
+            if (!_textures.TryGetValue(textureId, out (int Width, int Height, uint[] Pixels) texture))
             {
                 return false;
             }
@@ -137,116 +223,26 @@ public class PixelPickerTests
                 y = (int)(y / scale);
             }
 
-            int width = ReadIntegerFromData(ref textureIdx);
-
-            if (x < 0 || x >= width)
+            for (int dy = -extraRange; dy <= extraRange; dy++)
             {
-                return false;
-            }
-
-            if (y < 0 || y >= ReadIntegerFromData(ref textureIdx))
-            {
-                return false;
-            }
-
-            int current = 0;
-            int target = x + y * width;
-            bool inTransparentSpan = true;
-            while (current < target)
-            {
-                int spanLength = ReadIntegerFromData(ref textureIdx);
-                current += spanLength;
-                if (extraRange == 0)
+                for (int dx = -extraRange; dx <= extraRange; dx++)
                 {
-                    if (target < current)
+                    int sampleX = x + dx;
+                    int sampleY = y + dy;
+
+                    if (sampleX < 0 || sampleX >= texture.Width || sampleY < 0 || sampleY >= texture.Height)
                     {
-                        return !inTransparentSpan;
+                        continue;
+                    }
+
+                    if (texture.Pixels[sampleX + sampleY * texture.Width] != 0)
+                    {
+                        return true;
                     }
                 }
-                else
-                {
-                    if (!inTransparentSpan)
-                    {
-                        int y0 = current / width;
-                        int x1 = current % width;
-                        int x0 = x1 - spanLength;
-                        for (int range = -extraRange; range <= extraRange; range++)
-                        {
-                            if (y + range == y0 && (x + extraRange >= x0) && (x - extraRange <= x1))
-                            {
-                                return true;
-                            }
-                        }
-                    }
-                }
-                inTransparentSpan = !inTransparentSpan;
             }
+
             return false;
-        }
-
-        public void GetDimensions(ulong textureId, out int width, out int height)
-        {
-            if (!_ids.TryGetValue(textureId, out int textureIdx))
-            {
-                width = height = 0;
-                return;
-            }
-
-            width = ReadIntegerFromData(ref textureIdx);
-            height = ReadIntegerFromData(ref textureIdx);
-        }
-
-        public void Set(ulong textureId, int width, int height, ReadOnlySpan<uint> pixels)
-        {
-            if (_ids.ContainsKey(textureId))
-            {
-                return;
-            }
-
-            int begin = _data.Count;
-            WriteIntegerToData(width);
-            WriteIntegerToData(height);
-            bool countingTransparent = true;
-            int count = 0;
-            for (int i = 0, len = width * height; i < len; i++)
-            {
-                bool isTransparent = pixels[i] == 0;
-                if (countingTransparent != isTransparent)
-                {
-                    WriteIntegerToData(count);
-                    countingTransparent = !countingTransparent;
-                    count = 0;
-                }
-                count += 1;
-            }
-            WriteIntegerToData(count);
-            _ids[textureId] = begin;
-        }
-
-        private void WriteIntegerToData(int value)
-        {
-            while (value > 0x7f)
-            {
-                _data.Add((byte)((value & 0x7f) | 0x80));
-                value >>= 7;
-            }
-            _data.Add((byte)value);
-        }
-
-        private int ReadIntegerFromData(ref int index)
-        {
-            int value = 0;
-            int shift = 0;
-            while (true)
-            {
-                byte data = _data[index++];
-                value += (data & 0x7f) << shift;
-                if ((data & 0x80) == 0x00)
-                {
-                    return value;
-                }
-                shift += 7;
-            }
         }
     }
 }

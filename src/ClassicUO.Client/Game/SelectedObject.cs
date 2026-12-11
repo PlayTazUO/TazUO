@@ -64,7 +64,7 @@ namespace ClassicUO.Game
             x = TranslatedMousePositionByViewport.X - x;
             y = TranslatedMousePositionByViewport.Y - y;
 
-            return x >= 0 && x < 44 && y >= 0 && y < 44 && _InternalArea[x, y];
+            return x is >= 0 and < 44 && y is >= 0 and < 44 && _InternalArea[x, y];
         }
 
         public static bool IsPointInStretchedLand(ref UltimaBatcher2D.YOffsets yOffsets, int x, int y)

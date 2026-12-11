@@ -306,53 +306,28 @@ namespace ClassicUO.Game.UI.Controls
                 y = (int)(y / scale);
             }
 
-            if (PixelCheck(x, y))
+            int padding = HitTestPadding; // Local copy to avoid extra deref
+
+            // Screen pixels to sprite pixels, so the margin holds its on-screen size at any container scale.
+            int spritePadding = padding == 0 || scale <= 0f ? padding : (int)(padding / scale);
+
+            if (PixelCheck(x, y, spritePadding))
                 return true;
 
             Item item = _gump.World.Items.Get(LocalSerial);
 
             // A stack draws a second copy 5px down-right, so its art covers that offset too.
-            if (
-                item != null
+            return item != null
                 && !item.IsCoin
                 && item.Amount > 1
                 && item.ItemData.IsStackable
-                && PixelCheck(x - 5, y - 5)
-            )
-                return true;
-
-            int padding = HitTestPadding; // Local copy to avoid extra deref
-            if (padding == 0)
-                return false;
-
-            // Screen pixels to sprite pixels, so the margin holds its on-screen size at any container scale.
-            return IsWithinPaddedBounds(x, y, scale > 0f ? (int)(padding / scale) : padding, spriteInfo);
+                && PixelCheck(x - 5, y - 5, spritePadding);
         }
 
-        private bool PixelCheck(int x, int y) =>
+        private bool PixelCheck(int x, int y, int extraRange) =>
             _isGump
-                ? Client.Game.UO.Gumps.PixelCheck(Graphic, x, y)
-                : Client.Game.UO.Arts.PixelCheck(Graphic, x, y);
-
-        /// <summary>
-        /// The widened hit area, measured from the art's opaque bounds so the margin sits against the
-        /// visible sprite rather than against its transparent border.
-        /// </summary>
-        /// <param name="x">Cursor X relative to the sprite, in sprite pixels.</param>
-        /// <param name="y">Cursor Y relative to the sprite, in sprite pixels.</param>
-        /// <param name="spritePadding">Margin in sprite pixels.</param>
-        /// <param name="spriteInfo">The sprite being tested.</param>
-        /// <returns>Whether the cursor falls inside the widened bounds.</returns>
-        private bool IsWithinPaddedBounds(int x, int y, int spritePadding, in SpriteInfo spriteInfo)
-        {
-            // Gump graphics have no trimmed-bounds table, and an empty entry means the art never reached the atlas builder.
-            Rectangle bounds = _isGump ? Rectangle.Empty : Client.Game.UO.Arts.GetRealArtBounds(Graphic);
-
-            if (bounds.Width == 0 || bounds.Height == 0)
-                bounds = new Rectangle(0, 0, spriteInfo.UV.Width, spriteInfo.UV.Height);
-
-            return SelectedObject.IsPointInPaddedBounds(bounds, x, y, spritePadding);
-        }
+                ? Client.Game.UO.Gumps.PixelCheck(Graphic, x, y, extraRange: extraRange)
+                : Client.Game.UO.Arts.PixelCheck(Graphic, x, y, extraRange: extraRange);
 
         public override void OnMouseUp(int x, int y, MouseButtonType button)
         {

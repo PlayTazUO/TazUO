@@ -674,8 +674,18 @@ namespace ClassicUO.Game.GameObjects
             if (bounds.Width == 0 || bounds.Height == 0)
                 bounds = new Rectangle(0, 0, spriteInfo.UV.Width, spriteInfo.UV.Height);
 
-            return SelectedObject.IsPointInPaddedBounds(bounds, localX, localY, padding)
-                   || (stacked && SelectedObject.IsPointInPaddedBounds(bounds, localX + 5, localY + 5, padding));
+            // The trimmed bounds discard almost every object for four compares, so only what survives
+            // pays for the dilated walk - and they contain every opaque pixel, so nothing the
+            // dilation would have accepted is discarded here.
+            if (SelectedObject.IsPointInPaddedBounds(bounds, localX, localY, padding)
+                && Client.Game.UO.Arts.PixelCheck(graphic, localX, localY, extraRange: padding))
+            {
+                return true;
+            }
+
+            return stacked
+                   && SelectedObject.IsPointInPaddedBounds(bounds, localX + 5, localY + 5, padding)
+                   && Client.Game.UO.Arts.PixelCheck(graphic, localX + 5, localY + 5, extraRange: padding);
         }
     }
 }
