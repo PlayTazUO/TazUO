@@ -48,6 +48,21 @@ internal sealed class EnhancedMapAlert
     public long ExpiresAt { get; init; }
 }
 
+/// <summary>A single chat message exchanged over the EnhancedMap service (packet 0x23).</summary>
+internal sealed class EnhancedMapChatMessage
+{
+    /// <summary>
+    /// The sender name the server stamped on the message, or our own name for a local echo of a
+    /// message we sent (the server does not echo our own messages back).
+    /// </summary>
+    public required string Name { get; init; }
+
+    public required string Message { get; init; }
+
+    /// <summary>Local wall-clock time the message was received or sent, used only for the log display.</summary>
+    public DateTime Time { get; init; }
+}
+
 /// <summary>A shared map label exchanged between clients (packet 0x31).</summary>
 internal sealed class EnhancedMapLabel
 {

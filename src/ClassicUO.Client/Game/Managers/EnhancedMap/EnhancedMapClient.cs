@@ -253,6 +253,30 @@ internal sealed class EnhancedMapClient : IDisposable
         SendRaw(connection, new EmPacketWriter(EnhancedMapProtocol.AlertAdvice).U16(x).U16(y).Build());
     }
 
+    /// <summary>
+    /// Sends a chat message to everyone else in the room (packet 0x23).
+    /// </summary>
+    /// <param name="message">Message text, already trimmed and length-capped by the caller.</param>
+    /// <remarks>
+    /// The frame carries a length and an ARGB text color but no sender: the server appends the
+    /// sender's account name when it rebroadcasts, and excludes the sender from that broadcast.
+    /// </remarks>
+    public void SendChat(string message)
+    {
+        Connection connection = _connection;
+
+        if (connection == null || !connection.Accepted)
+            return;
+
+        byte[] frame = new EmPacketWriter(EnhancedMapProtocol.ChatMessage)
+            .U16((ushort)EnhancedMapProtocol.Wire.GetByteCount(message))
+            .U32(0xFFFFFFFF)
+            .Ascii(message)
+            .Build();
+
+        SendRaw(connection, frame);
+    }
+
     private void SendRaw(Connection connection, byte[] data)
     {
         Socket socket = connection.Socket;
