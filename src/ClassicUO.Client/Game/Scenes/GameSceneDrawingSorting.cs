@@ -945,7 +945,6 @@ namespace ClassicUO.Game.Scenes
 
             var stackedRect = new Rectangle(rect.X - 5, rect.Y - 5, width, height);
             return SelectedObject.IsPointInPaddedBounds(stackedRect, mouse.X, mouse.Y, padding);
-
         }
 
         // Records a drawn opaque tile (terrain/static/multi) as a light occluder, bucketed by isometric column (X - Y).

@@ -420,16 +420,31 @@ namespace ClassicUO.Configuration
         public bool RelativeDragAndDropItems { get; set => SetProperty(ref field, value); }
 
         /// <summary>
+        ///     Ceiling for the item click padding settings, enforced in their setters so a hand-edited
+        ///     profile cannot overflow the narrower types the hit tests hold them in
+        /// </summary>
+        public const int MaxItemClickPadding = byte.MaxValue;
+
+        /// <summary>
         ///     Screen pixels added around a container or trade-window item icon's clickable area. 0 is
         ///     the pixel-perfect hit test.
         /// </summary>
-        public int ItemClickPaddingContainers { get; set => SetProperty(ref field, value); }
+        public int ItemClickPaddingContainers
+        {
+            get;
+            set => SetProperty(ref field, Math.Clamp(value, 0, MaxItemClickPadding));
+        }
 
         /// <summary>
         ///     Screen pixels added around a ground item's clickable area. 0 is the pixel-perfect hit
-        ///     test.
+        ///     test. Corpses are deliberately excluded - they are hit-tested through their animation
+        ///     frames, which this does not cover.
         /// </summary>
-        public int ItemClickPaddingGround { get; set => SetProperty(ref field, value); }
+        public int ItemClickPaddingGround
+        {
+            get;
+            set => SetProperty(ref field, Math.Clamp(value, 0, MaxItemClickPadding));
+        }
 
         public bool HighlightContainerWhenSelected { get; set => SetProperty(ref field, value); }
 

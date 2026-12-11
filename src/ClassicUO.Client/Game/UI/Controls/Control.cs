@@ -76,9 +76,10 @@ namespace ClassicUO.Game.UI.Controls
     public ref Rectangle Bounds => ref _bounds;
 
     /// <summary>
-    ///     Screen pixels by which <see cref="BoundsContainCursor" /> grows this control's rect. The
-    ///     parent's rect is tested unpadded, so this only reaches into space the parent already owns,
-    ///     and a pixel-accurate <see cref="Contains" /> override has to honour it to have any effect.
+    ///     Screen pixels by which <see cref="BoundsContainCursor" /> grows this control's rect. A hit
+    ///     still has to clear the parent's own rect, so a parent that sets no padding of its own
+    ///     confines this to space it already owns, and a pixel-accurate <see cref="Contains" />
+    ///     override has to honour it to have any effect.
     /// </summary>
     /// <remarks>
     ///     A byte because that fits the padding hole this class' bool fields leave, so it costs no

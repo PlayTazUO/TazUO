@@ -71,6 +71,18 @@ namespace ClassicUO.Game.UI.Controls
         public bool HighlightOnMouseOver { get; set; }
         public bool CanPickUp { get; set; }
 
+        /// <remarks>
+        ///     Only icons already alive at a profile swap need the push; one built afterwards reads the
+        ///     setting in its constructor. A swap before the first icon exists therefore has nothing to
+        ///     refresh, which is why lazily initializing this subscription cannot miss anything.
+        /// </remarks>
+        static ItemGump()
+        {
+            ProfileManager.CurrentProfileChanged += OnCurrentProfileChanged;
+        }
+
+        private static void OnCurrentProfileChanged(object sender, EventArgs e) => RefreshClickPadding();
+
         /// <summary>
         /// Pushes <see cref="Profile.ItemClickPaddingContainers" /> onto every live item icon.
         /// Instances built after the change read it in their constructor instead.
@@ -83,21 +95,22 @@ namespace ClassicUO.Game.UI.Controls
         }
 
         /// <summary>
-        /// The configured padding, clamped to what <see cref="Control.HitTestPadding" /> can hold -
-        /// the slider caps at 100, but a hand-edited profile is not bound by that.
+        /// The configured padding. Narrowing is safe because <see cref="Profile.MaxItemClickPadding" />
+        /// bounds the setting to what <see cref="Control.HitTestPadding" /> holds.
         /// </summary>
         private static byte CurrentClickPadding =>
-            (byte)Math.Clamp(ProfileManager.CurrentProfile?.ItemClickPaddingContainers ?? 0, 0, byte.MaxValue);
+            (byte)(ProfileManager.CurrentProfile?.ItemClickPaddingContainers ?? 0);
 
         private static void ApplyClickPadding(IGui control, byte padding)
         {
-            if (control is ItemGump item)
+            if (control is ItemGump { IsDisposed: false } item)
                 item.HitTestPadding = padding;
 
             List<IGui> children = control.Children;
 
             foreach (IGui child in children)
-                ApplyClickPadding(child, padding);
+                if (!child.IsDisposed)
+                    ApplyClickPadding(child, padding);
         }
 
         public override void Update()
@@ -109,28 +122,28 @@ namespace ClassicUO.Game.UI.Controls
 
             base.Update();
 
-            if (_gump.World.InGame)
-            {
-                if (
-                    CanPickUp
-                    && !Client.Game.UO.GameCursor.ItemHold.Enabled
-                    && Mouse.LButtonPressed
-                    && UIManager.LastControlMouseDown(MouseButtonType.Left) == this
-                    && (
-                        Mouse.LastLeftButtonClickTime != 0xFFFF_FFFF
-                            && Mouse.LastLeftButtonClickTime != 0
-                            && Mouse.LastLeftButtonClickTime + Mouse.MOUSE_DELAY_DOUBLE_CLICK
-                                < Time.Ticks
-                        || CanPickup()
-                    )
+            if (!_gump.World.InGame)
+                return;
+
+            if (
+                CanPickUp
+                && !Client.Game.UO.GameCursor.ItemHold.Enabled
+                && Mouse.LButtonPressed
+                && UIManager.LastControlMouseDown(MouseButtonType.Left) == this
+                && (
+                    Mouse.LastLeftButtonClickTime != 0xFFFF_FFFF
+                    && Mouse.LastLeftButtonClickTime != 0
+                    && Mouse.LastLeftButtonClickTime + Mouse.MOUSE_DELAY_DOUBLE_CLICK
+                    < Time.Ticks
+                    || CanPickup()
                 )
-                {
-                    AttemptPickUp();
-                }
-                else if (MouseIsOver)
-                {
-                    SelectedObject.Object = _gump.World.Get(LocalSerial);
-                }
+            )
+            {
+                AttemptPickUp();
+            }
+            else if (MouseIsOver)
+            {
+                SelectedObject.Object = _gump.World.Get(LocalSerial);
             }
         }
 
@@ -302,7 +315,11 @@ namespace ClassicUO.Game.UI.Controls
                 return true;
 
             int padding = HitTestPadding; // Local copy to avoid extra deref
-            return padding != 0 && IsWithinPaddedBounds(x, y, padding, scale, spriteInfo);
+            if (padding == 0)
+                return false;
+
+            // Screen pixels to sprite pixels, so the margin holds its on-screen size at any container scale.
+            return IsWithinPaddedBounds(x, y, scale > 0f ? (int)(padding / scale) : padding, spriteInfo);
         }
 
         private bool PixelCheck(int x, int y) =>
@@ -316,11 +333,10 @@ namespace ClassicUO.Game.UI.Controls
         /// </summary>
         /// <param name="x">Cursor X relative to the sprite, in sprite pixels.</param>
         /// <param name="y">Cursor Y relative to the sprite, in sprite pixels.</param>
-        /// <param name="padding">Margin in screen pixels.</param>
-        /// <param name="scale">Screen pixels per sprite pixel, keeping the margin a fixed on-screen distance.</param>
+        /// <param name="spritePadding">Margin in sprite pixels.</param>
         /// <param name="spriteInfo">The sprite being tested.</param>
         /// <returns>Whether the cursor falls inside the widened bounds.</returns>
-        private bool IsWithinPaddedBounds(int x, int y, int padding, float scale, in SpriteInfo spriteInfo)
+        private bool IsWithinPaddedBounds(int x, int y, int spritePadding, in SpriteInfo spriteInfo)
         {
             // Gump graphics have no trimmed-bounds table, and an empty entry means the art never reached the atlas builder.
             Rectangle bounds = _isGump ? Rectangle.Empty : Client.Game.UO.Arts.GetRealArtBounds(Graphic);
@@ -328,7 +344,6 @@ namespace ClassicUO.Game.UI.Controls
             if (bounds.Width == 0 || bounds.Height == 0)
                 bounds = new Rectangle(0, 0, spriteInfo.UV.Width, spriteInfo.UV.Height);
 
-            int spritePadding = scale > 0f ? (int)(padding / scale) : padding;
             return SelectedObject.IsPointInPaddedBounds(bounds, x, y, spritePadding);
         }
 

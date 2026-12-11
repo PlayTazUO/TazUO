@@ -1056,12 +1056,13 @@ namespace ClassicUO.Game.Scenes
             }
 
             // The selection pass works in world pixels and the camera draws the world at 1/Zoom, so
-            // one screen pixel of the setting spans Zoom world pixels.
+            // one screen pixel of the setting spans Zoom world pixels. World pixels are the finest
+            // unit available, so zoomed in far enough the setting floors to one rather than to none.
             int groundClickPadding = currentProfile?.ItemClickPaddingGround ?? 0;
 
             SelectedObject.GroundItemClickPadding = groundClickPadding == 0
                 ? 0
-                : (int)(groundClickPadding * Camera.Zoom);
+                : Math.Max(1, (int)MathF.Round(groundClickPadding * Camera.Zoom));
 
             base.Update();
             SelfHealManager.Update();
