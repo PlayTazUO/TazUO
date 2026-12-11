@@ -5,9 +5,11 @@ using System.Text.RegularExpressions;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.Managers;
+using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
+using ClassicUO.Input;
 using ClassicUO.LegionScripting;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
@@ -42,6 +44,154 @@ internal static class GumpHelpers
                 new[] { '@', '@' }
             );
         return _cmdParser;
+    }
+
+    /// <summary>
+    /// Validates the fields the <see cref="Button"/> list constructor reads before constructing it, so a
+    /// malformed server gump cannot throw out of the packet handler. The graphic fields are lenient
+    /// (see <see cref="UInt16Converter.Parse"/>) and only need to be present.
+    /// </summary>
+    private static bool TryCreateButton(List<string> parts, out Button button)
+    {
+        button = null;
+
+        if (parts.Count < 5
+            || !int.TryParse(parts[1], out _)
+            || !int.TryParse(parts[2], out _)
+            || (parts.Count >= 6 && !int.TryParse(parts[5], out _))
+            || (parts.Count >= 7 && !int.TryParse(parts[6], out _))
+            || (parts.Count >= 8 && !int.TryParse(parts[7], out _)))
+        {
+            Log.Warn($"Invalid gump button command: \"{parts[0]}\"");
+
+            return false;
+        }
+
+        button = new Button(parts);
+
+        return true;
+    }
+
+    private static ButtonAction ToButtonAction(int action) =>
+        action == 0 ? ButtonAction.SwitchPage : ButtonAction.Activate;
+
+    /// <summary>
+    /// Builds a <see cref="HitBoxButton"/> from a <c>{hitbox x y width height action param buttonID}</c>
+    /// command, rejecting a malformed command instead of throwing out of the packet handler.
+    /// </summary>
+    private static bool TryCreateHitBoxButton(List<string> parts, out HitBoxButton hitBox)
+    {
+        hitBox = null;
+
+        if (parts.Count < 8
+            || !int.TryParse(parts[1], out int x)
+            || !int.TryParse(parts[2], out int y)
+            || !int.TryParse(parts[3], out int width)
+            || !int.TryParse(parts[4], out int height)
+            || !int.TryParse(parts[5], out int action)
+            || !int.TryParse(parts[6], out int param)
+            || !int.TryParse(parts[7], out int buttonID))
+        {
+            Log.Warn($"Invalid gump hitbox command: \"{parts[0]}\"");
+
+            return false;
+        }
+
+        hitBox = new HitBoxButton(
+            x,
+            y,
+            width,
+            height,
+            buttonID,
+            ToButtonAction(action),
+            param
+        );
+
+        return true;
+    }
+
+    /// <summary>
+    /// Parses an <c>{onclick buttonID type param}</c> command, rejecting a malformed command instead of
+    /// throwing out of the packet handler.
+    /// </summary>
+    private static bool TryParseOnClick(
+        List<string> parts,
+        out int buttonID,
+        out ButtonAction action,
+        out int param
+    )
+    {
+        buttonID = 0;
+        action = ButtonAction.Activate;
+        param = 0;
+
+        if (parts.Count < 4
+            || !int.TryParse(parts[1], out buttonID)
+            || !int.TryParse(parts[2], out int type)
+            || !int.TryParse(parts[3], out param))
+        {
+            Log.Warn($"Invalid gump onclick command: \"{parts[0]}\"");
+
+            return false;
+        }
+
+        action = ToButtonAction(type);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Makes <paramref name="target"/> behave as a button: clicks run the same page switch or activation
+    /// as <see cref="Button"/>, on top of whatever the control already does.
+    /// </summary>
+    private static void ApplyOnClick(Gump gump, Control target, int buttonID, ButtonAction action, int param)
+    {
+        // High priority keeps the control as the hit target over lower-priority decorations, and makes
+        // it clickable even if it did not accept mouse input before.
+        target.AcceptMouseInput = true;
+        RaiseClickPriority(target);
+
+        target.MouseUp += (_, e) =>
+        {
+            // A press released away from the control still reaches here; Button ignores that case too.
+            if (e.Button != MouseButtonType.Left || !target.MouseIsOver || gump.IsDisposed)
+                return;
+
+            if (Client.Game.Scene is not GameScene)
+                return;
+
+            switch (action)
+            {
+                case ButtonAction.SwitchPage:
+                    gump.ChangePage(param);
+                    break;
+
+                case ButtonAction.Activate:
+                    gump.OnButtonClick(buttonID);
+                    break;
+            }
+
+            Mouse.LastLeftButtonClickTime = 0;
+            Mouse.CancelDoubleClick = true;
+        };
+    }
+
+    /// <summary>
+    /// Raises <paramref name="control"/> and its interactive descendants to <see cref="ClickPriority.High"/>.
+    /// Hit testing keeps the last equal-priority control under the cursor, so interactive children such as
+    /// an <see cref="HtmlControl"/>'s scrollbar still win over the control itself.
+    /// </summary>
+    private static void RaiseClickPriority(IGui control)
+    {
+        control.Priority = ClickPriority.High;
+
+        for (int i = 0; i < control.Children.Count; i++)
+        {
+            IGui child = control.Children[i];
+
+            if (child.AcceptMouseInput)
+                RaiseClickPriority(child);
+        }
     }
 
     public static Gump CreateGump(
@@ -141,7 +291,25 @@ internal static class GumpHelpers
             gumpTextBuilder.Append('\n');
 
             if (string.Equals(entry, "button", StringComparison.OrdinalIgnoreCase))
-                gump.Add(new Button(gparams), page);
+            {
+                if (TryCreateButton(gparams, out Button button))
+                    gump.Add(button, page);
+            }
+            else if (string.Equals(entry, "hitbox", StringComparison.OrdinalIgnoreCase))
+            {
+                if (TryCreateHitBoxButton(gparams, out HitBoxButton hitBox))
+                    gump.Add(hitBox, page);
+            }
+            else if (string.Equals(entry, "onclick", StringComparison.OrdinalIgnoreCase))
+            {
+                // Attaches button behavior to the previously sent control rather than covering it.
+                if (gump.Children.Count != 0
+                    && gump.Children[gump.Children.Count - 1] is Control target
+                    && TryParseOnClick(gparams, out int buttonID, out ButtonAction action, out int param))
+                {
+                    ApplyOnClick(gump, target, buttonID, action, param);
+                }
+            }
             else if (
                 string.Equals(
                     entry,
