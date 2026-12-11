@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
+using System.Threading.Tasks;
 using ClassicUO.Common.Enums;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
@@ -416,14 +417,38 @@ internal static class GameActions
         MapWebServerManager server = MapWebServerManager.Instance;
 
         if (!server.IsRunning)
-            _ = server.Start();
+            _ = StartWebMapAndOpenBrowser(server);
+        else
+            OpenWebMapBrowser(server);
+    }
+
+    // Start is async because a client that cannot bind the port joins another client's
+    // server instead; the browser is told this client's ID so the page can tell whether it
+    // is the hosting client's viewer or a joined (remote) client's viewer.
+    private static async Task StartWebMapAndOpenBrowser(MapWebServerManager server)
+    {
+        try
+        {
+            await server.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Failed to start web map server: {ex.Message}");
+        }
+
+        OpenWebMapBrowser(server);
+    }
+
+    private static void OpenWebMapBrowser(MapWebServerManager server)
+    {
+        string url = $"http://localhost:{server.Port}?self={Uri.EscapeDataString(server.ClientId)}";
 
         // Open browser
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
-                FileName = $"http://localhost:{server.Port}",
+                FileName = url,
                 UseShellExecute = true
             });
         }

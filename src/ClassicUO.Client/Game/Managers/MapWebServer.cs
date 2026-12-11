@@ -5,6 +5,7 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,21 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace ClassicUO.Game.Managers
 {
+    /// <summary>
+    /// Player snapshot a secondary client pushes to the hosting client's web map server.
+    /// </summary>
+    internal sealed class RemotePlayerUpdate
+    {
+        public string ClientId { get; set; }
+        public int MapIndex { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Name { get; set; }
+    }
+
+    [JsonSerializable(typeof(RemotePlayerUpdate))]
+    internal partial class MapWebServerJsonContext : JsonSerializerContext { }
+
     internal class MapWebServer : IDisposable
     {
         private class ClientState
@@ -24,6 +40,21 @@ namespace ClassicUO.Game.Managers
             public HttpListenerResponse Response { get; set; }
             public int LastJournalCount { get; set; }
         }
+
+        private sealed class RemotePlayerState
+        {
+            public int MapIndex { get; set; }
+            public int X { get; set; }
+            public int Y { get; set; }
+            public string Name { get; set; }
+            public DateTime LastSeenUtc { get; set; }
+        }
+
+        // Pushed snapshots from other clients multi-clienting against this server. Keyed by
+        // client ID; entries are pruned once they stop updating (see GetOtherPlayersData).
+        private static readonly TimeSpan RemotePlayerTimeout = TimeSpan.FromSeconds(6);
+        private readonly object _remotePlayersLock = new object();
+        private readonly Dictionary<string, RemotePlayerState> _remotePlayers = new Dictionary<string, RemotePlayerState>();
 
         private HttpListener _httpListener;
         private Thread _listenerThread;
@@ -37,6 +68,12 @@ namespace ClassicUO.Game.Managers
 
         public bool IsRunning => _isRunning;
         public int Port => _port;
+
+        /// <summary>
+        /// Client ID of the process hosting this server. Browsers identify themselves with a
+        /// <c>self</c> query parameter; matching it marks the host's own viewer.
+        /// </summary>
+        public string LocalClientId { get; set; }
 
         public void SetCachedMapPng(byte[] pngData, int mapIndex)
         {
@@ -176,7 +213,10 @@ namespace ClassicUO.Game.Managers
                         ServeMarkerIcon(context.Request, context.Response);
                         break;
                     case "/api/events":
-                        ServeEventStream(context.Response);
+                        ServeEventStream(context.Request, context.Response);
+                        break;
+                    case "/api/register":
+                        HandleRegisterPlayer(context.Request, context.Response);
                         break;
                     case "/api/command":
                         HandleCommand(context.Request, context.Response);
@@ -260,7 +300,9 @@ namespace ClassicUO.Game.Managers
                 party = GetPartyData(),
                 guild = GetGuildData(),
                 markers = GetMarkersData(),
-                mobiles = GetMobilesData()
+                mobiles = GetMobilesData(),
+                otherPlayers = GetOtherPlayersData(),
+                hostClientId = LocalClientId
             };
 
             string json = JsonSerializer.Serialize(data);
@@ -387,8 +429,16 @@ namespace ClassicUO.Game.Managers
             }
         }
 
-        private void ServeEventStream(HttpListenerResponse response)
+        private void ServeEventStream(HttpListenerRequest request, HttpListenerResponse response)
         {
+            // Remote viewers are other clients' browsers: they must not see this client's
+            // journal, so skip building it for them entirely. A viewer identifies itself via
+            // the self parameter; only the hosting client's own ID gets the journal.
+            string self = request.QueryString["self"];
+            bool remoteViewer = !string.IsNullOrEmpty(self)
+                && !string.IsNullOrEmpty(LocalClientId)
+                && self != LocalClientId;
+
             response.ContentType = "text/event-stream";
             response.Headers.Add("Cache-Control", "no-cache");
             response.Headers.Add("Connection", "keep-alive");
@@ -447,7 +497,11 @@ namespace ClassicUO.Game.Managers
                             guild = GetGuildData(),
                             markers = GetMarkersData(),
                             mobiles = GetMobilesData(),
-                            journal = MainThreadQueue.InvokeOnMainThread(() => GetNewJournalEntries(clientState))
+                            otherPlayers = GetOtherPlayersData(),
+                            hostClientId = LocalClientId,
+                            journal = remoteViewer
+                                ? new List<object>()
+                                : MainThreadQueue.InvokeOnMainThread(() => GetNewJournalEntries(clientState))
                         };
 
                         message = $"data: {JsonSerializer.Serialize(data)}\n\n";
@@ -497,6 +551,103 @@ namespace ClassicUO.Game.Managers
             byte[] heartbeat = Encoding.UTF8.GetBytes($": {note}\n\n");
             response.OutputStream.Write(heartbeat, 0, heartbeat.Length);
             response.OutputStream.Flush();
+        }
+
+        // Receives player snapshots pushed by other clients that could not bind the port
+        // themselves. Only the snapshot is stored; the SSE loop merges it into otherPlayers.
+        private void HandleRegisterPlayer(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            try
+            {
+                if (request.HttpMethod != "POST")
+                {
+                    response.StatusCode = 405;
+                    response.Close();
+                    return;
+                }
+
+                RemotePlayerUpdate update;
+                using (var reader = new StreamReader(request.InputStream, request.ContentEncoding))
+                {
+                    string body = reader.ReadToEnd();
+                    update = JsonSerializer.Deserialize(body, MapWebServerJsonContext.Default.RemotePlayerUpdate);
+                }
+
+                if (update == null || string.IsNullOrEmpty(update.ClientId))
+                {
+                    response.StatusCode = 400;
+                    response.Close();
+                    return;
+                }
+
+                lock (_remotePlayersLock)
+                {
+                    _remotePlayers[update.ClientId] = new RemotePlayerState
+                    {
+                        MapIndex = update.MapIndex,
+                        X = update.X,
+                        Y = update.Y,
+                        Name = update.Name ?? "",
+                        LastSeenUtc = DateTime.UtcNow
+                    };
+                }
+
+                response.StatusCode = 200;
+                byte[] buffer = Encoding.UTF8.GetBytes("{\"status\":\"ok\"}");
+                response.ContentType = "application/json";
+                response.ContentLength64 = buffer.Length;
+                response.OutputStream.Write(buffer, 0, buffer.Length);
+                response.Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Error registering remote player: {ex.Message}");
+                try
+                {
+                    response.StatusCode = 500;
+                    response.Close();
+                }
+                catch { }
+            }
+        }
+
+        // Snapshots of other clients' players on the same facet, for clients multi-clienting
+        // against this server. Stale entries (client closed or stopped pushing) are pruned.
+        private List<object> GetOtherPlayersData()
+        {
+            var otherPlayers = new List<object>();
+
+            if (World.Instance == null) return otherPlayers;
+
+            int mapIndex = World.Instance.MapIndex;
+            DateTime now = DateTime.UtcNow;
+            List<string> stale = null;
+
+            lock (_remotePlayersLock)
+            {
+                foreach (KeyValuePair<string, RemotePlayerState> pair in _remotePlayers)
+                {
+                    RemotePlayerState state = pair.Value;
+
+                    if (now - state.LastSeenUtc > RemotePlayerTimeout)
+                    {
+                        (stale ??= new List<string>()).Add(pair.Key);
+                        continue;
+                    }
+
+                    if (state.MapIndex != mapIndex) continue;
+
+                    otherPlayers.Add(new { x = state.X, y = state.Y, name = state.Name, clientId = pair.Key });
+                }
+
+                if (stale != null)
+                {
+                    foreach (string clientId in stale)
+                        _remotePlayers.Remove(clientId);
+                }
+            }
+
+            return otherPlayers;
         }
 
         private object GetPartyData()
@@ -1275,9 +1426,23 @@ namespace ClassicUO.Game.Managers
         }
         .status-connected { background: #4CAF50; }
         .status-disconnected { background: #f44336; }
+        #remoteBanner {
+            position: fixed;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 120, 200, 0.9);
+            color: #fff;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            display: none;
+            z-index: 1000;
+        }
     </style>
 </head>
 <body>
+    <div id=""remoteBanner"">Connected to another client's web map server</div>
     <div id=""controls"">
         <h2 id=""mapTitle"">
             <span id=""mapTitleText"">TazUO Web Map</span>
@@ -1296,6 +1461,7 @@ namespace ClassicUO.Game.Managers
             <label><input type=""checkbox"" id=""rotateMap"" checked> Rotate Map 45°</label>
             <label><input type=""checkbox"" id=""showParty"" checked> Show Party</label>
             <label><input type=""checkbox"" id=""showGuild"" checked> Show Guild</label>
+            <label><input type=""checkbox"" id=""showOtherPlayers"" checked> Show Players</label>
             <label><input type=""checkbox"" id=""showMarkers"" checked> Show Markers</label>
             <label style=""margin-left: 20px;""><input type=""checkbox"" id=""showMarkerIcons"" checked> Icons</label>
             <input type=""text"" id=""markerSearch"" class=""marker-search"" placeholder=""Search markers..."" autocomplete=""off"" />
@@ -1339,6 +1505,45 @@ namespace ClassicUO.Game.Managers
         const journalResizeHandle = document.getElementById('journalResizeHandle');
         const controlsBox = document.getElementById('controls');
         const controlsMinimizeBtn = document.getElementById('controlsMinimizeBtn');
+
+        // ID of the client that opened this page. Used to tell the hosting client's own
+        // viewer apart from a joined (remote) client's viewer. Remote viewers must not see
+        // the hosting client's journal.
+        const selfClientId = new URLSearchParams(window.location.search).get('self');
+        let isRemoteViewer = false;
+
+        function updateViewerRole() {
+            if (!mapData || !selfClientId || !mapData.hostClientId) return;
+
+            // Any viewer whose ID differs from the host's is a joined client's viewer. This
+            // does not depend on the remote's marker being registered yet, and after a
+            // takeover the promoted client's own ID matches the new host again.
+            setRemoteViewer(selfClientId !== mapData.hostClientId);
+        }
+
+        function setRemoteViewer(remote) {
+            if (remote === isRemoteViewer) return;
+            isRemoteViewer = remote;
+            document.getElementById('remoteBanner').style.display = remote ? 'block' : 'none';
+            journalBox.style.display = remote ? 'none' : '';
+        }
+
+        // The character this viewer controls: the host player for the host's own viewer,
+        // otherwise this client's entry in otherPlayers. Falls back to the host player when
+        // the viewer's identity is unknown (e.g. a manually opened page).
+        function getSelfPlayer() {
+            if (!mapData) return null;
+
+            if (selfClientId && mapData.hostClientId === selfClientId)
+                return mapData.player;
+
+            if (selfClientId && mapData.otherPlayers) {
+                const self = mapData.otherPlayers.find(p => p.clientId === selfClientId);
+                if (self) return self;
+            }
+
+            return mapData.player;
+        }
 
         let mapImage = null;
         let mapData = null;
@@ -1473,6 +1678,7 @@ namespace ClassicUO.Game.Managers
 
                 mapData = await response.json();
                 console.log(`[INITIAL LOAD] Map index: ${mapData.mapIndex}, Player: ${mapData.player.name}`);
+                updateViewerRole();
                 updateStatus(true);
                 updateTitle();
 
@@ -1488,9 +1694,17 @@ namespace ClassicUO.Game.Managers
         }
 
         function updateTitle() {
-            if (mapData && mapData.player && mapData.player.name) {
-                document.getElementById('mapTitleText').textContent = `TazUO Web Map - ${mapData.player.name}`;
+            if (!mapData) return;
+
+            const names = [];
+            if (mapData.player && mapData.player.name) names.push(mapData.player.name);
+            if (mapData.otherPlayers) {
+                mapData.otherPlayers.forEach(p => { if (p.name) names.push(p.name); });
             }
+
+            document.getElementById('mapTitleText').textContent = names.length
+                ? `TazUO Web Map - ${names.join(', ')}`
+                : 'TazUO Web Map';
         }
 
         function hueToRgb(hue) {
@@ -1787,7 +2001,7 @@ namespace ClassicUO.Game.Managers
                 eventSource.close();
             }
 
-            eventSource = new EventSource('/api/events');
+            eventSource = new EventSource(selfClientId ? `/api/events?self=${encodeURIComponent(selfClientId)}` : '/api/events');
 
             eventSource.onmessage = (event) => {
                 const data = JSON.parse(event.data);
@@ -1801,6 +2015,9 @@ namespace ClassicUO.Game.Managers
                         mapData.guild = data.guild;
                         mapData.markers = data.markers;
                         mapData.mobiles = data.mobiles;
+                        mapData.otherPlayers = data.otherPlayers;
+                        mapData.hostClientId = data.hostClientId;
+                        updateViewerRole();
                         updateTitle();
 
                         // Clear the map image immediately to show blank screen
@@ -1816,6 +2033,9 @@ namespace ClassicUO.Game.Managers
                     mapData.guild = data.guild;
                     mapData.markers = data.markers;
                     mapData.mobiles = data.mobiles;
+                    mapData.otherPlayers = data.otherPlayers;
+                    mapData.hostClientId = data.hostClientId;
+                    updateViewerRole();
 
                     // Handle journal entries
                     if (data.journal && data.journal.length > 0) {
@@ -2245,6 +2465,43 @@ namespace ClassicUO.Game.Managers
                 });
             }
 
+            // Draw other clients' players (multi-clienting against this server)
+            if (document.getElementById('showOtherPlayers').checked && mapData.otherPlayers) {
+                const showNames = document.getElementById('showNames').checked;
+                mapData.otherPlayers.forEach(other => {
+                    ctx.save();
+                    ctx.translate(other.x, other.y);
+                    if (isRotated) ctx.rotate(-rotationAngle);
+                    ctx.scale(1 / zoom, 1 / zoom);
+
+                    ctx.fillStyle = '#00bfff';
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    if (showNames && other.name) {
+                        ctx.font = '16px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'bottom';
+                        const metrics = ctx.measureText(other.name);
+                        const textWidth = metrics.width;
+                        const textHeight = 16;
+                        const padding = 3;
+
+                        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                        ctx.fillRect(-textWidth / 2 - padding, -textHeight - 6 - padding, textWidth + padding * 2, textHeight + padding * 2);
+
+                        ctx.fillStyle = '#00bfff';
+                        ctx.fillText(other.name, 0, -6);
+                    }
+
+                    ctx.restore();
+                });
+            }
+
             // Draw player
             if (mapData.player) {
                 ctx.save();
@@ -2279,8 +2536,11 @@ namespace ClassicUO.Game.Managers
 
                 ctx.restore();
 
-                document.getElementById('playerPos').textContent =
-                    `${mapData.player.x}, ${mapData.player.y}`;
+                const selfPlayer = getSelfPlayer();
+                if (selfPlayer) {
+                    document.getElementById('playerPos').textContent =
+                        `${selfPlayer.x}, ${selfPlayer.y}`;
+                }
             }
 
             ctx.restore();
@@ -2289,15 +2549,16 @@ namespace ClassicUO.Game.Managers
         }
 
         function centerOnPlayer() {
-            if (!mapData || !mapData.player || !mapImage) return;
+            const selfPlayer = getSelfPlayer();
+            if (!selfPlayer || !mapImage) return;
 
             // Calculate target offset to center player position on screen
             // The map coordinate system has (0,0) at top-left
             // We need to offset so player appears at canvas center
 
             // Calculate the player's position relative to map center, scaled by zoom
-            let scaledX = (mapData.player.x - mapImage.width / 2) * zoom;
-            let scaledY = (mapData.player.y - mapImage.height / 2) * zoom;
+            let scaledX = (selfPlayer.x - mapImage.width / 2) * zoom;
+            let scaledY = (selfPlayer.y - mapImage.height / 2) * zoom;
 
             // If rotated, we need to rotate these coordinates
             const isRotated = document.getElementById('rotateMap').checked;
@@ -2485,6 +2746,7 @@ namespace ClassicUO.Game.Managers
         document.getElementById('rotateMap').addEventListener('change', draw);
         document.getElementById('showParty').addEventListener('change', draw);
         document.getElementById('showGuild').addEventListener('change', draw);
+        document.getElementById('showOtherPlayers').addEventListener('change', draw);
         document.getElementById('showMarkers').addEventListener('change', draw);
         document.getElementById('showMobiles').addEventListener('change', draw);
         document.getElementById('showEnemies').addEventListener('change', draw);
