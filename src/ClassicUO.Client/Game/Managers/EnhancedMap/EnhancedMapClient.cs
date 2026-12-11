@@ -256,17 +256,18 @@ internal sealed class EnhancedMapClient : IDisposable
     /// <summary>
     /// Sends a chat message to everyone else in the room (packet 0x23).
     /// </summary>
-    /// <param name="message">Message text, already trimmed and length-capped by the caller.</param>
+    /// <param name="message">Message text, already trimmed, ASCII-normalized and length-capped by the caller.</param>
+    /// <returns>True when the complete frame was written to the socket.</returns>
     /// <remarks>
     /// The frame carries a length and an ARGB text color but no sender: the server appends the
     /// sender's account name when it rebroadcasts, and excludes the sender from that broadcast.
     /// </remarks>
-    public void SendChat(string message)
+    public bool SendChat(string message)
     {
         Connection connection = _connection;
 
         if (connection == null || !connection.Accepted)
-            return;
+            return false;
 
         byte[] frame = new EmPacketWriter(EnhancedMapProtocol.ChatMessage)
             .U16((ushort)EnhancedMapProtocol.Wire.GetByteCount(message))
@@ -274,15 +275,19 @@ internal sealed class EnhancedMapClient : IDisposable
             .Ascii(message)
             .Build();
 
-        SendRaw(connection, frame);
+        return SendRaw(connection, frame);
     }
 
-    private void SendRaw(Connection connection, byte[] data)
+    /// <summary>Writes a complete frame under the send lock.</summary>
+    /// <param name="connection">The connection to write on.</param>
+    /// <param name="data">The frame bytes.</param>
+    /// <returns>True only when every byte was written; false on a dead socket or a failed write.</returns>
+    private bool SendRaw(Connection connection, byte[] data)
     {
         Socket socket = connection.Socket;
 
         if (socket == null)
-            return;
+            return false;
 
         lock (_sendLock)
         {
@@ -295,14 +300,17 @@ internal sealed class EnhancedMapClient : IDisposable
                     int n = socket.Send(data, sent, data.Length - sent, SocketFlags.None);
 
                     if (n <= 0)
-                        break;
+                        return false;
 
                     sent += n;
                 }
+
+                return true;
             }
             catch (Exception)
             {
                 connection.Running = false;
+                return false;
             }
         }
     }

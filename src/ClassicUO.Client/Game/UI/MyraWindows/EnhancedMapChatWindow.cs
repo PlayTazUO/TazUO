@@ -157,18 +157,13 @@ public sealed class EnhancedMapChatWindow : MyraControl
         if (EnhancedMapManager.Instance.ChatRevision == _lastRevision)
             return;
 
-        // Live-tail only while parked at the bottom; if the user scrolled up to read, keep the
-        // same offset. New lines are appended below, so restoring Y keeps their view anchored.
-        bool wasAtBottom = IsAtBottom();
-        int scrollY = _scrollViewer.ScrollPosition.Y;
+        // Leave the log alone while the reader is scrolled up: rewriting it can drop the oldest
+        // message out from under their view. The next render happens once they return to the bottom.
+        if (!IsAtBottom())
+            return;
 
         RenderLog();
-        _scrollViewer.UpdateArrange();
-
-        if (wasAtBottom)
-            ScrollToBottom();
-        else
-            _scrollViewer.ScrollPosition = new Point(_scrollViewer.ScrollPosition.X, scrollY);
+        ScrollToBottom();
     }
 
     private void Send()
@@ -181,12 +176,10 @@ public sealed class EnhancedMapChatWindow : MyraControl
         if (string.IsNullOrWhiteSpace(text))
             return;
 
-        EnhancedMapManager manager = EnhancedMapManager.Instance;
-
-        if (!manager.CanSendChat)
+        // Keep the draft when the frame could not be written, so Enter retries it.
+        if (!EnhancedMapManager.Instance.SendChat(text))
             return;
 
-        manager.SendChat(text);
         _input.Text = string.Empty;
 
         RenderLog();

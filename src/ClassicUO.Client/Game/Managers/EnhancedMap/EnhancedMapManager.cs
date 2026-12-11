@@ -138,19 +138,25 @@ internal sealed class EnhancedMapManager
     /// Sends a chat message to the room and logs it locally. The server excludes the sender from
     /// its broadcast, so the local echo is what puts our own message in the chat window.
     /// </summary>
-    /// <param name="message">Message text; trimmed and capped at <see cref="MaxChatMessageLength"/>.</param>
-    public void SendChat(string message)
+    /// <param name="message">
+    /// Message text; trimmed, ASCII-normalized and capped at <see cref="MaxChatMessageLength"/>.
+    /// </param>
+    /// <returns>True when the frame was written and the message was echoed to the log.</returns>
+    public bool SendChat(string message)
     {
-        message = message?.Trim() ?? string.Empty;
+        string normalized = EnhancedMapProtocol.NormalizeAscii(message?.Trim() ?? string.Empty);
 
-        if (message.Length == 0 || !CanSendChat)
-            return;
+        if (normalized.Length == 0 || !CanSendChat)
+            return false;
 
-        if (message.Length > MaxChatMessageLength)
-            message = message[..MaxChatMessageLength];
+        if (normalized.Length > MaxChatMessageLength)
+            normalized = normalized[..MaxChatMessageLength];
 
-        _client.SendChat(message);
-        AddChat(GetLocalChatName(), message);
+        if (!_client.SendChat(normalized))
+            return false;
+
+        AddChat(GetLocalChatName(), normalized);
+        return true;
     }
 
     /// <summary>Empties the chat log without touching the connection.</summary>
