@@ -210,10 +210,21 @@ internal static class GumpHelpers
         // The user opted to auto-close this gump: drop any stale open instance and don't build/re-add it.
         if (UIManager.IsAutoClose(gumpID))
         {
-            Gump existing = UIManager.GetGumpServer(gumpID);
+            Gump existing = null;
 
-            if (existing != null && !existing.IsDisposed && existing.LocalSerial == sender)
-                existing.Dispose();
+            foreach (IGui gui in UIManager.Gumps)
+            {
+                if (gui is Gump { IsDisposed: false } g && g.ServerSerial == gumpID && g.LocalSerial == sender)
+                {
+                    existing = g;
+                    break;
+                }
+            }
+
+            existing?.Dispose();
+
+            // Consume a matching one-shot config (auto-respond) so it can't fire on an unrelated gump.
+            NextGumpConfig.Apply(sender, gumpID);
 
             return null;
         }

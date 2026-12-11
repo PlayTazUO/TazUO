@@ -247,6 +247,8 @@ public sealed class GumpPositionManagerWindow : MyraControl
         else
             UIManager.RemovePersistentPosition(row.Serial);
 
+        // Removing also clears the auto-close flag, so both tables can be out of date.
+        RefreshOpenList();
         RefreshSavedList();
     }
 
@@ -254,8 +256,12 @@ public sealed class GumpPositionManagerWindow : MyraControl
     /// Sets whether a gump should be auto-closed. This also pins its position (auto-close rows are
     /// always persisted), so it appears in the saved list where it can be toggled back off.
     /// </summary>
-    private void ToggleAutoClose(uint serial, string name, Point point, bool enabled)
+    private void ToggleAutoClose(uint serial, string name, Point fallback, bool enabled)
     {
+        // The row snapshot can be stale if the gump moved since the table was refreshed, so prefer the
+        // live cached position when there is one.
+        Point point = UIManager.GetGumpCachePosition(serial, out Point cached) ? cached : fallback;
+
         UIManager.SetPositionPersistent(serial, name, point, enabled);
         RefreshOpenList();
         RefreshSavedList();
