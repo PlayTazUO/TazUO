@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/11/26
+* ***Fix:*** Equipment that `Equipconv.def` converts for the wearer's body is no longer missing from corpses, and can be clicked on them - [P.R 1275](https://github.com/PlayTazUO/TazUO/pull/1275) ([DavideRei](https://github.com/DavideRei))
+
 ## 12/10/26
 * ***Feature:*** The Gump Position Manager now has an `Auto Close` column - tick it to close a gump automatically whenever the server sends it, and untick it in the saved list to let the gump open again - [P.R 1273](https://github.com/PlayTazUO/TazUO/pull/1273)
 * ***Feature:*** The web map now supports multi-clienting: a client that cannot bind the web map port joins the client already hosting it and adds its own character to the map instead of failing on the busy port - if the hosting client disconnects a joined client takes over hosting, and a joined client's browser shows a notice and hides the host's journal - [P.R 1272](https://github.com/PlayTazUO/TazUO/pull/1272) ([bittiez](https://github.com/bittiez))
