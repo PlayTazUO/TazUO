@@ -1578,6 +1578,11 @@ namespace ClassicUO.Configuration
                     polls.Load(xml);
                     UIManager.Add(polls);
                     break;
+                case "ClassicUO.Game.UI.MyraWindows.EnhancedMapChatWindow":
+                    var emChat = new EnhancedMapChatWindow();
+                    emChat.Load(xml);
+                    UIManager.Add(emChat);
+                    break;
             }
         }
 

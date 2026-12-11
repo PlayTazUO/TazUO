@@ -39,6 +39,15 @@ internal static class EnhancedMapProtocol
     /// <param name="lenHigh">High byte of the length.</param>
     /// <returns>The total frame size including the three-byte header.</returns>
     public static int GetFrameLength(byte lenLow, byte lenHigh) => lenLow | (lenHigh << 8);
+
+    /// <summary>
+    /// Maps text to what the ASCII wire can carry, replacing unsupported characters with <c>?</c>.
+    /// Lets callers echo exactly the text the server receives. The replacement is one code unit
+    /// for one, so the text's length is unchanged.
+    /// </summary>
+    /// <param name="value">Text to normalize; null is treated as empty.</param>
+    /// <returns>The text as it will be encoded onto the wire.</returns>
+    public static string NormalizeAscii(string value) => Wire.GetString(Wire.GetBytes(value ?? string.Empty));
 }
 
 /// <summary>Little-endian writer that emits an EnhancedMap frame with its three-byte header.</summary>
