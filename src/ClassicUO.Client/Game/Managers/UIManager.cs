@@ -409,6 +409,11 @@ namespace ClassicUO.Game.Managers
         // Seeded from the database on startup.
         private static readonly Dictionary<uint, string> _persistentPositionSerials = new();
 
+        // Serials whose gump should be closed automatically whenever the server sends it. A subset of
+        // _persistentPositionSerials: every auto-close gump also has a pinned row (position stored even
+        // though it never displays).
+        private static readonly HashSet<uint> _autoCloseSerials = new();
+
         /// <summary>
         /// Seeds the in-memory gump position cache from the permanent database. Idempotent - safe to call
         /// on each profile load. Pinned positions become the cache values so the affected gumps reopen at
@@ -422,6 +427,9 @@ namespace ClassicUO.Game.Managers
                 {
                     _persistentPositionSerials[saved.Serial] = saved.Name;
                     _gumpPositionCache[saved.Serial] = new Point(saved.X, saved.Y);
+
+                    if (saved.AutoClose)
+                        _autoCloseSerials.Add(saved.Serial);
                 }
             }
             catch (Exception ex)
@@ -432,6 +440,9 @@ namespace ClassicUO.Game.Managers
 
         /// <summary>Whether the given gump serial currently has a permanently saved position.</summary>
         public static bool IsPositionPersistent(uint serial) => _persistentPositionSerials.ContainsKey(serial);
+
+        /// <summary>Whether the given gump serial is set to close automatically when it is received.</summary>
+        public static bool IsAutoClose(uint serial) => _autoCloseSerials.Contains(serial);
 
         /// <summary>
         /// Snapshot of every permanently saved position, built from in-memory state (name + current cached
@@ -444,7 +455,7 @@ namespace ClassicUO.Game.Managers
             foreach ((uint serial, string name) in _persistentPositionSerials)
             {
                 Point point = _gumpPositionCache.TryGetValue(serial, out Point p) ? p : Point.Zero;
-                list.Add(new SavedGumpPosition(serial, name, point.X, point.Y));
+                list.Add(new SavedGumpPosition(serial, name, point.X, point.Y, _autoCloseSerials.Contains(serial)));
             }
 
             return list;
@@ -475,16 +486,23 @@ namespace ClassicUO.Game.Managers
 
         /// <summary>
         /// Permanently saves a gump's position under a friendly name, updating both the in-memory cache
-        /// and the backing database.
+        /// and the backing database. <paramref name="autoClose"/> additionally marks the gump to be
+        /// closed automatically whenever the server sends it.
         /// </summary>
-        public static void SetPositionPersistent(uint serial, string name, Point point)
+        public static void SetPositionPersistent(uint serial, string name, Point point, bool autoClose = false)
         {
             if (serial == 0)
                 return;
 
             _persistentPositionSerials[serial] = name;
             _gumpPositionCache[serial] = point;
-            _ = GumpPositionSQLManager.Instance.SaveAsync(serial, name, point.X, point.Y);
+
+            if (autoClose)
+                _autoCloseSerials.Add(serial);
+            else
+                _autoCloseSerials.Remove(serial);
+
+            _ = GumpPositionSQLManager.Instance.SaveAsync(serial, name, point.X, point.Y, autoClose);
         }
 
         /// <summary>
@@ -493,6 +511,8 @@ namespace ClassicUO.Game.Managers
         /// </summary>
         public static void RemovePersistentPosition(uint serial)
         {
+            _autoCloseSerials.Remove(serial);
+
             if (_persistentPositionSerials.Remove(serial))
                 _ = GumpPositionSQLManager.Instance.RemoveAsync(serial);
         }
