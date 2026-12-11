@@ -452,34 +452,7 @@ namespace ClassicUO.Game.GameObjects
                     return false;
                 }
 
-                ushort graphic = DisplayedGraphic;
-
-                if (OnGround && ItemData.IsAnimated)
-                {
-                    if (
-                        ProfileManager.CurrentProfile.FieldsType == 2
-                        && (
-                            StaticFilters.IsFireField(Graphic)
-                            || StaticFilters.IsParalyzeField(Graphic)
-                            || StaticFilters.IsEnergyField(Graphic)
-                            || StaticFilters.IsPoisonField(Graphic)
-                            || StaticFilters.IsWallOfStone(Graphic)
-                        )
-                    )
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                    }
-                    else
-                    {
-                        ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(
-                            graphic + 0x4000
-                        );
-
-                        graphic += (ushort)index.AnimOffset;
-                    }
-                }
-
-                return IsCursorOnItemArt(graphic);
+                return IsCursorOnItemArt(GetDrawnGraphic());
             }
 
             if (!SerialHelper.IsValid(Serial))
@@ -619,6 +592,44 @@ namespace ClassicUO.Game.GameObjects
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// The graphic this item actually draws, which differs from <see cref="DisplayedGraphic" />
+        /// only for an animated field lying on the ground.
+        /// </summary>
+        /// <returns>The art graphic to render and to hit-test against.</returns>
+        /// <remarks>
+        ///     Every hit test has to resolve this the same way the renderer does, or a cached
+        ///     selection re-validated against one graphic while the pixel pass used the other makes
+        ///     the selection alternate frame to frame.
+        /// </remarks>
+        public ushort GetDrawnGraphic()
+        {
+            ushort graphic = DisplayedGraphic;
+
+            if (!OnGround || !ItemData.IsAnimated)
+            {
+                return graphic;
+            }
+
+            if (
+                ProfileManager.CurrentProfile.FieldsType == 2
+                && (
+                    StaticFilters.IsFireField(Graphic)
+                    || StaticFilters.IsParalyzeField(Graphic)
+                    || StaticFilters.IsEnergyField(Graphic)
+                    || StaticFilters.IsPoisonField(Graphic)
+                    || StaticFilters.IsWallOfStone(Graphic)
+                )
+            )
+            {
+                return Constants.FIELD_REPLACE_GRAPHIC;
+            }
+
+            ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
+
+            return (ushort)(graphic + index.AnimOffset);
         }
 
         /// <summary>

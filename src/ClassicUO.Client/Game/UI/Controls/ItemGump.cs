@@ -94,6 +94,7 @@ namespace ClassicUO.Game.UI.Controls
                 ApplyClickPadding(gump, padding);
         }
 
+
         /// <summary>
         /// The configured padding. Narrowing is safe because <see cref="Profile.MaxItemClickPadding" />
         /// bounds the setting to what <see cref="Control.HitTestPadding" /> holds.
@@ -101,16 +102,22 @@ namespace ClassicUO.Game.UI.Controls
         private static byte CurrentClickPadding =>
             (byte)(ProfileManager.CurrentProfile?.ItemClickPaddingContainers ?? 0);
 
+        /// <remarks>
+        ///     Disposal is screened here rather than per call site because both the gump list and a
+        ///     control's children hold disposed entries until the next cleanup pass.
+        /// </remarks>
         private static void ApplyClickPadding(IGui control, byte padding)
         {
-            if (control is ItemGump { IsDisposed: false } item)
+            if (control.IsDisposed)
+                return;
+
+            if (control is ItemGump item)
                 item.HitTestPadding = padding;
 
             List<IGui> children = control.Children;
 
             foreach (IGui child in children)
-                if (!child.IsDisposed)
-                    ApplyClickPadding(child, padding);
+                ApplyClickPadding(child, padding);
         }
 
         public override void Update()
@@ -439,10 +446,14 @@ namespace ClassicUO.Game.UI.Controls
                     && ProfileManager.CurrentProfile.RelativeDragAndDropItems
                 )
                 {
-                    var p = new Point(
-                        centerX - (Mouse.Position.X - ScreenCoordinateX),
-                        centerY - (Mouse.Position.Y - ScreenCoordinateY)
+                    // Click padding lets the grab land outside the art, and this offset also shifts
+                    // where a drop lands, so keep the grab point on the item itself.
+                    var grab = new Point(
+                        Math.Clamp(Mouse.Position.X - ScreenCoordinateX, 0, Width),
+                        Math.Clamp(Mouse.Position.Y - ScreenCoordinateY, 0, Height)
                     );
+
+                    var p = new Point(centerX - grab.X, centerY - grab.Y);
 
                     GameActions.PickUp(_gump.World, LocalSerial, centerX, centerY, offset: p, isGump: _isGump);
                 }

@@ -886,28 +886,7 @@ namespace ClassicUO.Game.Scenes
 
         private static bool IsPointInItemArtBounds(Item item, in Point mouse)
         {
-            ushort graphic = item.DisplayedGraphic;
-
-            if (item.OnGround && item.ItemData.IsAnimated)
-            {
-                if (
-                    ProfileManager.CurrentProfile.FieldsType == 2
-                    && (StaticFilters.IsFireField(item.Graphic)
-                        || StaticFilters.IsParalyzeField(item.Graphic)
-                        || StaticFilters.IsEnergyField(item.Graphic)
-                        || StaticFilters.IsPoisonField(item.Graphic)
-                        || StaticFilters.IsWallOfStone(item.Graphic))
-                )
-                {
-                    graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                }
-                else
-                {
-                    graphic += (ushort)Client.Game.UO.FileManager.Arts.File
-                        .GetValidRefEntry(graphic + 0x4000)
-                        .AnimOffset;
-                }
-            }
+            ushort graphic = item.GetDrawnGraphic();
 
             ref readonly SpriteInfo info = ref Client.Game.UO.Arts.GetArt(graphic);
 
