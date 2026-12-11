@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ClassicUO.Game.Managers;
 using ClassicUO.Input;
 using ClassicUO.Renderer;
@@ -73,6 +74,18 @@ namespace ClassicUO.Game.UI.Controls
     }
 
     public ref Rectangle Bounds => ref _bounds;
+
+    /// <summary>
+    ///     Screen pixels by which <see cref="BoundsContainCursor" /> grows this control's rect. The
+    ///     parent's rect is tested unpadded, so this only reaches into space the parent already owns,
+    ///     and a pixel-accurate <see cref="Contains" /> override has to honour it to have any effect.
+    /// </summary>
+    /// <remarks>
+    ///     A byte because that fits the padding hole this class' bool fields leave, so it costs no
+    ///     instance memory. Widening the type, or packing those bools differently, puts the instance
+    ///     over its alignment boundary and adds 8 bytes to every control in the client.
+    /// </remarks>
+    public byte HitTestPadding { get; protected set; }
 
     public Point Offset => _offset;
 
@@ -598,6 +611,23 @@ namespace ClassicUO.Game.UI.Controls
     internal event EventHandler<SDL.SDL_GamepadButton> ControllerButtonUp, ControllerButtonDown;
 
 
+    /// <summary>
+    ///     The rect gate <see cref="HitTest" /> applies, for callers that need to repeat it
+    /// </summary>
+    /// <param name="localX">Point X, parent-relative and with the scroll offset already removed</param>
+    /// <param name="localY">Point Y, parent-relative and with the scroll offset already removed</param>
+    /// <returns>Whether the point is inside the bounds grown by <see cref="HitTestPadding" /></returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool BoundsContainCursor(int localX, int localY)
+    {
+        int padding = HitTestPadding;
+
+        return localX >= _bounds.X - padding
+            && localX < _bounds.X + _bounds.Width + padding
+            && localY >= _bounds.Y - padding
+            && localY < _bounds.Y + _bounds.Height + padding;
+    }
+
     public void HitTest(int x, int y, ref IGui res)
     {
         if (!IsVisible || !IsEnabled || IsDisposed)
@@ -608,26 +638,26 @@ namespace ClassicUO.Game.UI.Controls
         int parentX = ParentX;
         int parentY = ParentY;
 
-        if (Bounds.Contains(x - parentX - _offset.X, y - parentY - _offset.Y))
-        {
-            if (Contains(x - X - parentX, y - Y - parentY))
+        if (!BoundsContainCursor(x - parentX - _offset.X, y - parentY - _offset.Y))
+            return;
+
+        if (!Contains(x - X - parentX, y - Y - parentY))
+            return;
+
+        if (AcceptMouseInput)
+            if (res == null || res.Priority >= Priority)
             {
-                if (AcceptMouseInput)
-                    if (res == null || res.Priority >= Priority)
-                    {
-                        res = this;
-                        OnHitTestSuccess(x, y, ref res);
-                    }
-
-                for (int i = 0; i < Children.Count; ++i)
-                {
-                    IGui c = Children[i];
-
-                    if (c == null) continue;
-
-                    if (c.Page == 0 || c.Page == ActivePage) c.HitTest(x, y, ref res);
-                }
+                res = this;
+                OnHitTestSuccess(x, y, ref res);
             }
+
+        for (int i = 0; i < Children.Count; ++i)
+        {
+            IGui c = Children[i];
+
+            if (c == null) continue;
+
+            if (c.Page == 0 || c.Page == ActivePage) c.HitTest(x, y, ref res);
         }
     }
 

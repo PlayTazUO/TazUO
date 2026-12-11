@@ -419,6 +419,18 @@ namespace ClassicUO.Configuration
 
         public bool RelativeDragAndDropItems { get; set => SetProperty(ref field, value); }
 
+        /// <summary>
+        ///     Screen pixels added around a container or trade-window item icon's clickable area. 0 is
+        ///     the pixel-perfect hit test.
+        /// </summary>
+        public int ItemClickPaddingContainers { get; set => SetProperty(ref field, value); }
+
+        /// <summary>
+        ///     Screen pixels added around a ground item's clickable area. 0 is the pixel-perfect hit
+        ///     test.
+        /// </summary>
+        public int ItemClickPaddingGround { get; set => SetProperty(ref field, value); }
+
         public bool HighlightContainerWhenSelected { get; set => SetProperty(ref field, value); }
 
         public bool UseNewTargetSystem { get; set => SetProperty(ref field, value); } = true;

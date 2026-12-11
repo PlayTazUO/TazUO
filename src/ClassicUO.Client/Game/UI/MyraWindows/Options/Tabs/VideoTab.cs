@@ -3,6 +3,7 @@ using ClassicUO.Common;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Managers.Hotkeys;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Game.UI.MyraWindows.Options.Tabs.VisualEffects;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
@@ -223,8 +224,64 @@ public static class VideoTab
     private static IOptionSource GetZoomAndScalingSubTubContent() =>
         OptionsUi.Vertical(
             GetZoomSection(),
-            GetScalingSection()
+            GetScalingSection(),
+            GetItemClickPaddingSection()
         ).WithSearch(new SearchMetadata(TazLang.Get("mog_videotab_zoom_label"), Tags: [TazLang.Get("mog_kw_zoom"), TazLang.Get("mog_kw_scale")]));
+
+    /// <summary>
+    ///     Sliders widening the clickable area around item art, in screen pixels. 0 is the
+    ///     pixel-perfect hit test.
+    /// </summary>
+    /// <returns>The section.</returns>
+    private static OptionFragment GetItemClickPaddingSection()
+    {
+        Profile profile = ProfileManager.CurrentProfile;
+
+        return OptionsUi.VisualContainer(
+            new VisualContainerProps { LabelText = TazLang.Get("mog_videotab_clickpadding_label") },
+            Option.Slider(
+                TazLang.Get("mog_videotab_clickpadding_containers"),
+                0,
+                100,
+                new Accessor<float>(
+                    () => profile.ItemClickPaddingContainers,
+                    f =>
+                    {
+                        profile.ItemClickPaddingContainers = (int)f;
+                        ItemGump.RefreshClickPadding();
+                    }
+                ),
+                search: new SearchMetadata(
+                    TazLang.Get("mog_videotab_clickpadding_containers"),
+                    Keywords:
+                    [
+                        TazLang.Get("mog_kw_click"),
+                        TazLang.Get("mog_kw_padding"),
+                        TazLang.Get("mog_kw_container"),
+                        TazLang.Get("mog_kw_trade")
+                    ]
+                )
+            ),
+            Option.Slider(
+                TazLang.Get("mog_videotab_clickpadding_ground"),
+                0,
+                100,
+                new Accessor<float>(
+                    () => profile.ItemClickPaddingGround,
+                    f => profile.ItemClickPaddingGround = (int)f
+                ),
+                search: new SearchMetadata(
+                    TazLang.Get("mog_videotab_clickpadding_ground"),
+                    Keywords:
+                    [
+                        TazLang.Get("mog_kw_click"),
+                        TazLang.Get("mog_kw_padding"),
+                        TazLang.Get("mog_kw_ground")
+                    ]
+                )
+            )
+        );
+    }
 
     private static OptionFragment GetZoomSection()
     {

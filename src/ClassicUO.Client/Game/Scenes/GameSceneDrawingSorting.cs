@@ -13,6 +13,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System.Collections.Generic;
 using ClassicUO.Assets;
+using ClassicUO.IO;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -632,8 +633,7 @@ namespace ClassicUO.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static ref readonly SpriteInfo GetCullArt(ushort graphic)
         {
-            ref var index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
-
+            ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
             return ref Client.Game.UO.Arts.GetArt((ushort)(graphic + index.AnimOffset));
         }
 
@@ -925,24 +925,27 @@ namespace ClassicUO.Game.Scenes
 
             // The art is anchored at its center offset (index.Width = (w >> 1) - 22, index.Height = h - 44),
             // so the picker's bounds rect is the full sprite shifted by that anchor.
-            Rectangle rect = new Rectangle(
+            var rect = new Rectangle(
                 position.X + 22 - (width >> 1),
                 position.Y + 44 - height,
                 width,
                 height
             );
 
-            if (rect.Contains(mouse))
-            {
+            // Same margin as the pixel pass, or a cursor resting in the padded fringe deselects on the
+            // next frame and re-selects on the one after.
+            int padding = SelectedObject.GroundItemClickPadding;
+
+            if (SelectedObject.IsPointInPaddedBounds(rect, mouse.X, mouse.Y, padding))
                 return true;
-            }
 
             // Stacked piles repeat the art 5px up-left, matching the second PixelCheck in ItemView.
-            return !item.IsMulti
-                && !item.IsCoin
-                && item.Amount > 1
-                && item.ItemData.IsStackable
-                && new Rectangle(rect.X - 5, rect.Y - 5, width, height).Contains(mouse);
+            if (item.IsMulti || item.IsCoin || item.Amount <= 1 || !item.ItemData.IsStackable)
+                return false;
+
+            var stackedRect = new Rectangle(rect.X - 5, rect.Y - 5, width, height);
+            return SelectedObject.IsPointInPaddedBounds(stackedRect, mouse.X, mouse.Y, padding);
+
         }
 
         // Records a drawn opaque tile (terrain/static/multi) as a light occluder, bucketed by isometric column (X - Y).

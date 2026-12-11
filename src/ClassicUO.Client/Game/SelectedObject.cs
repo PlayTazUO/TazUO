@@ -10,6 +10,13 @@ namespace ClassicUO.Game
     internal static class SelectedObject
     {
         public static Point TranslatedMousePositionByViewport;
+
+        /// <summary>
+        ///     Extra world pixels a ground item's clickable area is grown by, already converted from
+        ///     the profile's screen-pixel setting through the camera zoom.
+        /// </summary>
+        public static int GroundItemClickPadding;
+
         public static BaseGameObject Object;
         public static BaseGameObject LastLeftDownObject;
         public static Entity HealthbarObject;
@@ -34,6 +41,22 @@ namespace ClassicUO.Game
             }
         }
 
+
+        /// <summary>
+        ///     Tests a point against <paramref name="bounds" /> grown by <paramref name="padding" /> on
+        ///     every side.
+        /// </summary>
+        /// <param name="bounds">Sprite-space bounds of the art.</param>
+        /// <param name="x">Point X, in the same space as <paramref name="bounds" />.</param>
+        /// <param name="y">Point Y, in the same space as <paramref name="bounds" />.</param>
+        /// <param name="padding">Pixels to grow by, in the same space.</param>
+        /// <returns>Whether the point falls inside the grown bounds.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool IsPointInPaddedBounds(in Rectangle bounds, int x, int y, int padding) =>
+            x >= bounds.X - padding
+            && x < bounds.X + bounds.Width + padding
+            && y >= bounds.Y - padding
+            && y < bounds.Y + bounds.Height + padding;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool IsPointInLand(int x, int y)

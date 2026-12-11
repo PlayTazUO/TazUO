@@ -1055,6 +1055,14 @@ namespace ClassicUO.Game.Scenes
                 _lastTranslatedCameraVersion = Camera.TransformVersion;
             }
 
+            // The selection pass works in world pixels and the camera draws the world at 1/Zoom, so
+            // one screen pixel of the setting spans Zoom world pixels.
+            int groundClickPadding = currentProfile?.ItemClickPaddingGround ?? 0;
+
+            SelectedObject.GroundItemClickPadding = groundClickPadding == 0
+                ? 0
+                : (int)(groundClickPadding * Camera.Zoom);
+
             base.Update();
             SelfHealManager.Update();
             ScreenOverlayManager.Instance.Tick();

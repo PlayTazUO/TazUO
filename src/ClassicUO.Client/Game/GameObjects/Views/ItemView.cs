@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
-
 using System;
 using System.Collections.Generic;
 using ClassicUO.Configuration;
@@ -480,181 +479,192 @@ namespace ClassicUO.Game.GameObjects
                     }
                 }
 
-                if (Client.Game.UO.Arts.GetArt(graphic).Texture != null)
-                {
-                    ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
+                return IsCursorOnItemArt(graphic);
+            }
 
-                    Point position = RealScreenPosition;
-                    position.X += (int)Offset.X;
-                    position.Y += (int)(Offset.Y + Offset.Z);
-                    position.X -= index.Width;
-                    position.Y -= index.Height;
+            if (!SerialHelper.IsValid(Serial))
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(SelectedObject.Object, this))
+            {
+                return true;
+            }
+
+            Renderer.Animations.Animations animations = Client.Game.UO.Animations;
+
+            Point position = RealScreenPosition;
+            position.X += 22;
+            position.Y += 22;
+
+            byte direction = (byte)((byte)Layer & 0x7F & 7);
+            animations.GetAnimDirection(ref direction, ref IsFlipped);
+            byte animIndex = AnimIndex;
+            bool ishuman =
+                MathHelper.InRange(Amount, 0x0190, 0x0193)
+                || MathHelper.InRange(Amount, 0x00B7, 0x00BA)
+                || MathHelper.InRange(Amount, 0x025D, 0x0260)
+                || MathHelper.InRange(Amount, 0x029A, 0x029B)
+                || MathHelper.InRange(Amount, 0x02B6, 0x02B7)
+                || Amount == 0x03DB
+                || Amount == 0x03DF
+                || Amount == 0x03E2
+                || Amount == 0x02E8
+                || Amount == 0x02E9;
+
+            for (int i = -1; i < Constants.USED_LAYER_COUNT; i++)
+            {
+                // yes im lazy
+                Layer layer = i == -1 ? Layer.Invalid : LayerOrder.UsedLayers[direction, i];
+
+                ushort graphic;
+
+                if (layer == Layer.Invalid)
+                {
+                    graphic = GetGraphicForAnimation();
+                }
+                else if (ishuman)
+                {
+                    Item itemEquip = FindItemByLayer(layer);
+
+                    if (itemEquip == null)
+                    {
+                        continue;
+                    }
+
+                    graphic = itemEquip.ItemData.AnimID;
 
                     if (
-                        Client.Game.UO.Arts.PixelCheck(
+                        Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(
                             graphic,
-                            SelectedObject.TranslatedMousePositionByViewport.X - position.X,
-                            SelectedObject.TranslatedMousePositionByViewport.Y - position.Y
+                            out Dictionary<ushort, EquipConvData> map
+                        )
+                    )
+                    {
+                        if (map.TryGetValue(graphic, out EquipConvData data))
+                        {
+                            _equipConvData = data;
+                            graphic = data.Graphic;
+                        }
+                    }
+                }
+                else
+                {
+                    continue;
+                }
+
+                animations.ConvertBodyIfNeeded(ref graphic, isCorpse: IsCorpse);
+                AnimationGroupsType animGroup = animations.GetAnimType(graphic);
+                AnimationFlags animFlags = animations.GetAnimFlags(graphic);
+                byte group = GetCorpseDeathAction(graphic, animFlags, animGroup);
+                Span<SpriteInfo> frames = animations.GetAnimationFrames(
+                    graphic,
+                    group,
+                    direction,
+                    out _,
+                    out bool isUOP,
+                    false,
+                    IsCorpse
+                );
+
+                //IsEmpty should already check length == 0, however we were somehow getting zero length frames still, adding a .Length == 0 fixed it.
+                if (frames.IsEmpty || frames.Length == 0)
+                {
+                    continue;
+                }
+
+                if (animIndex < 0)
+                {
+                    animIndex = 0;
+                }
+
+                if (animIndex >= 0)
+                {
+                    animIndex = (byte)(animIndex % frames.Length);
+                }
+
+                ref SpriteInfo spriteInfo = ref frames[animIndex];
+
+                if (spriteInfo.Texture != null)
+                {
+                    int x =
+                        position.X
+                        - (
+                            IsFlipped
+                                ? spriteInfo.UV.Width - spriteInfo.Center.X
+                                : spriteInfo.Center.X
+                        );
+                    int y = position.Y - (spriteInfo.UV.Height + spriteInfo.Center.Y);
+
+                    if (
+                        animations.PixelCheck(
+                            graphic,
+                            group,
+                            direction,
+                            isUOP,
+                            animIndex,
+                            IsFlipped
+                                ? x
+                                  + spriteInfo.UV.Width
+                                  - SelectedObject.TranslatedMousePositionByViewport.X
+                                : SelectedObject.TranslatedMousePositionByViewport.X - x,
+                            SelectedObject.TranslatedMousePositionByViewport.Y - y
                         )
                     )
                     {
                         return true;
                     }
-                    else if (!IsMulti && !IsCoin && Amount > 1 && ItemData.IsStackable)
-                    {
-                        if (
-                            Client.Game.UO.Arts.PixelCheck(
-                                graphic,
-                                SelectedObject.TranslatedMousePositionByViewport.X - position.X + 5,
-                                SelectedObject.TranslatedMousePositionByViewport.Y - position.Y + 5
-                            )
-                        )
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-            else
-            {
-                if (!SerialHelper.IsValid(Serial))
-                {
-                    return false;
-                }
-
-                if (ReferenceEquals(SelectedObject.Object, this))
-                {
-                    return true;
-                }
-
-                Renderer.Animations.Animations animations = Client.Game.UO.Animations;
-
-                Point position = RealScreenPosition;
-                position.X += 22;
-                position.Y += 22;
-
-                byte direction = (byte)((byte)Layer & 0x7F & 7);
-                animations.GetAnimDirection(ref direction, ref IsFlipped);
-                byte animIndex = AnimIndex;
-                bool ishuman =
-                    MathHelper.InRange(Amount, 0x0190, 0x0193)
-                    || MathHelper.InRange(Amount, 0x00B7, 0x00BA)
-                    || MathHelper.InRange(Amount, 0x025D, 0x0260)
-                    || MathHelper.InRange(Amount, 0x029A, 0x029B)
-                    || MathHelper.InRange(Amount, 0x02B6, 0x02B7)
-                    || Amount == 0x03DB
-                    || Amount == 0x03DF
-                    || Amount == 0x03E2
-                    || Amount == 0x02E8
-                    || Amount == 0x02E9;
-
-                for (int i = -1; i < Constants.USED_LAYER_COUNT; i++)
-                {
-                    // yes im lazy
-                    Layer layer = i == -1 ? Layer.Invalid : LayerOrder.UsedLayers[direction, i];
-
-                    ushort graphic;
-
-                    if (layer == Layer.Invalid)
-                    {
-                        graphic = GetGraphicForAnimation();
-                    }
-                    else if (ishuman)
-                    {
-                        Item itemEquip = FindItemByLayer(layer);
-
-                        if (itemEquip == null)
-                        {
-                            continue;
-                        }
-
-                        graphic = itemEquip.ItemData.AnimID;
-
-                        if (
-                            Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(
-                                graphic,
-                                out Dictionary<ushort, EquipConvData> map
-                            )
-                        )
-                        {
-                            if (map.TryGetValue(graphic, out EquipConvData data))
-                            {
-                                _equipConvData = data;
-                                graphic = data.Graphic;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        continue;
-                    }
-
-                    animations.ConvertBodyIfNeeded(ref graphic, isCorpse: IsCorpse);
-                    AnimationGroupsType animGroup = animations.GetAnimType(graphic);
-                    AnimationFlags animFlags = animations.GetAnimFlags(graphic);
-                    byte group = GetCorpseDeathAction(graphic, animFlags, animGroup);
-                    Span<SpriteInfo> frames = animations.GetAnimationFrames(
-                        graphic,
-                        group,
-                        direction,
-                        out _,
-                        out bool isUOP,
-                        false,
-                        IsCorpse
-                    );
-
-                    //IsEmpty should already check length == 0, however we were somehow getting zero length frames still, adding a .Length == 0 fixed it.
-                    if (frames.IsEmpty || frames.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    if (animIndex < 0)
-                    {
-                        animIndex = 0;
-                    }
-
-                    if (animIndex >= 0)
-                    {
-                        animIndex = (byte)(animIndex % frames.Length);
-                    }
-
-                    ref SpriteInfo spriteInfo = ref frames[animIndex];
-
-                    if (spriteInfo.Texture != null)
-                    {
-                        int x =
-                            position.X
-                            - (
-                                IsFlipped
-                                    ? spriteInfo.UV.Width - spriteInfo.Center.X
-                                    : spriteInfo.Center.X
-                            );
-                        int y = position.Y - (spriteInfo.UV.Height + spriteInfo.Center.Y);
-
-                        if (
-                            animations.PixelCheck(
-                                graphic,
-                                group,
-                                direction,
-                                isUOP,
-                                animIndex,
-                                IsFlipped
-                                    ? x
-                                        + spriteInfo.UV.Width
-                                        - SelectedObject.TranslatedMousePositionByViewport.X
-                                    : SelectedObject.TranslatedMousePositionByViewport.X - x,
-                                SelectedObject.TranslatedMousePositionByViewport.Y - y
-                            )
-                        )
-                        {
-                            return true;
-                        }
-                    }
                 }
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Whether the cursor falls on this item's art - by exact pixel, then by the margin
+        /// <see cref="SelectedObject.GroundItemClickPadding" /> adds.
+        /// </summary>
+        /// <param name="graphic">Art graphic, with any animated-field substitution already applied.</param>
+        /// <returns>Whether the cursor is over the item.</returns>
+        private bool IsCursorOnItemArt(ushort graphic)
+        {
+            ref readonly SpriteInfo spriteInfo = ref Client.Game.UO.Arts.GetArt(graphic);
+
+            if (spriteInfo.Texture == null)
+                return false;
+
+            ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
+
+            Point position = RealScreenPosition;
+            position.X += (int)Offset.X;
+            position.Y += (int)(Offset.Y + Offset.Z);
+            position.X -= index.Width;
+            position.Y -= index.Height;
+
+            int localX = SelectedObject.TranslatedMousePositionByViewport.X - position.X;
+            int localY = SelectedObject.TranslatedMousePositionByViewport.Y - position.Y;
+
+            if (Client.Game.UO.Arts.PixelCheck(graphic, localX, localY))
+                return true;
+
+            bool stacked = !IsMulti && !IsCoin && Amount > 1 && ItemData.IsStackable;
+            if (stacked && Client.Game.UO.Arts.PixelCheck(graphic, localX + 5, localY + 5))
+                return true;
+
+            int padding = SelectedObject.GroundItemClickPadding;
+            if (padding == 0)
+                return false;
+
+            Rectangle bounds = Client.Game.UO.Arts.GetRealArtBounds(graphic);
+
+            // An empty entry means the art never reached the atlas builder, so its trimmed bounds
+            // are unknown.
+            if (bounds.Width == 0 || bounds.Height == 0)
+                bounds = new Rectangle(0, 0, spriteInfo.UV.Width, spriteInfo.UV.Height);
+
+            return SelectedObject.IsPointInPaddedBounds(bounds, localX, localY, padding)
+                   || (stacked && SelectedObject.IsPointInPaddedBounds(bounds, localX + 5, localY + 5, padding));
         }
     }
 }

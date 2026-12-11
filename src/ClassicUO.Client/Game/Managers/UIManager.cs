@@ -976,7 +976,7 @@ namespace ClassicUO.Game.Managers
 
             // Control bounds are parent-relative with a scroll offset; MyraControl bounds are screen space.
             return control is Control c
-                ? c.Bounds.Contains(pos.X - c.ParentX - c.Offset.X, pos.Y - c.ParentY - c.Offset.Y)
+                ? c.BoundsContainCursor(pos.X - c.ParentX - c.Offset.X, pos.Y - c.ParentY - c.Offset.Y)
                 : control.Bounds.Contains(pos);
         }
 

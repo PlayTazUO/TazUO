@@ -63,14 +63,13 @@ namespace ClassicUO.Game.UI.Controls
                 if (artInfo.Texture == null)
                 {
                     Dispose();
-
                     return;
                 }
 
                 Width = artInfo.UV.Width;
                 Height = artInfo.UV.Height;
 
-                IsPartialHue = Client.Game.UO.FileManager.TileData.StaticData[value].IsPartialHue;
+                IsPartialHue = Client.Game.UO.FileManager.TileData.GetStaticTile(value).IsPartialHue;
             }
         }
 
