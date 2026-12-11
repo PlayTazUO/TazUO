@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/11/26
+* ***Fix:*** With multiple clients connected to the web map, each browser tab now shows the client that opened it - its own character, facet, markers and mobiles - instead of the hosting client's, and one client changing facet no longer changes every other tab - [P.R 1278](https://github.com/PlayTazUO/TazUO/pull/1278) ([bittiez](https://github.com/bittiez))
 * ***Feature:*** EnhancedMap chat now has its own window, opened from the world map's right-click menu, showing a rolling log of room messages with an input for sending your own - [P.R 1277](https://github.com/PlayTazUO/TazUO/pull/1277) ([bittiez](https://github.com/bittiez))
 
 ## 12/10/26
