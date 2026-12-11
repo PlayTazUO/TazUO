@@ -637,7 +637,7 @@ namespace ClassicUO.Game.Managers
 
                     if (state.MapIndex != mapIndex) continue;
 
-                    otherPlayers.Add(new { x = state.X, y = state.Y, name = state.Name });
+                    otherPlayers.Add(new { x = state.X, y = state.Y, name = state.Name, clientId = pair.Key });
                 }
 
                 if (stale != null)
@@ -1526,6 +1526,23 @@ namespace ClassicUO.Game.Managers
             isRemoteViewer = remote;
             document.getElementById('remoteBanner').style.display = remote ? 'block' : 'none';
             journalBox.style.display = remote ? 'none' : '';
+        }
+
+        // The character this viewer controls: the host player for the host's own viewer,
+        // otherwise this client's entry in otherPlayers. Falls back to the host player when
+        // the viewer's identity is unknown (e.g. a manually opened page).
+        function getSelfPlayer() {
+            if (!mapData) return null;
+
+            if (selfClientId && mapData.hostClientId === selfClientId)
+                return mapData.player;
+
+            if (selfClientId && mapData.otherPlayers) {
+                const self = mapData.otherPlayers.find(p => p.clientId === selfClientId);
+                if (self) return self;
+            }
+
+            return mapData.player;
         }
 
         let mapImage = null;
@@ -2519,8 +2536,11 @@ namespace ClassicUO.Game.Managers
 
                 ctx.restore();
 
-                document.getElementById('playerPos').textContent =
-                    `${mapData.player.x}, ${mapData.player.y}`;
+                const selfPlayer = getSelfPlayer();
+                if (selfPlayer) {
+                    document.getElementById('playerPos').textContent =
+                        `${selfPlayer.x}, ${selfPlayer.y}`;
+                }
             }
 
             ctx.restore();
@@ -2529,15 +2549,16 @@ namespace ClassicUO.Game.Managers
         }
 
         function centerOnPlayer() {
-            if (!mapData || !mapData.player || !mapImage) return;
+            const selfPlayer = getSelfPlayer();
+            if (!selfPlayer || !mapImage) return;
 
             // Calculate target offset to center player position on screen
             // The map coordinate system has (0,0) at top-left
             // We need to offset so player appears at canvas center
 
             // Calculate the player's position relative to map center, scaled by zoom
-            let scaledX = (mapData.player.x - mapImage.width / 2) * zoom;
-            let scaledY = (mapData.player.y - mapImage.height / 2) * zoom;
+            let scaledX = (selfPlayer.x - mapImage.width / 2) * zoom;
+            let scaledY = (selfPlayer.y - mapImage.height / 2) * zoom;
 
             // If rotated, we need to rotate these coordinates
             const isRotated = document.getElementById('rotateMap').checked;
