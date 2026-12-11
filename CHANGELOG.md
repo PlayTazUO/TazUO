@@ -4,7 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/11/26
-* ***Feature:*** EnhancedMap chat now has its own window, opened from the world map's right-click menu, showing a rolling log of room messages with an input for sending your own
+* ***Feature:*** EnhancedMap chat now has its own window, opened from the world map's right-click menu, showing a rolling log of room messages with an input for sending your own - [P.R 1277](https://github.com/PlayTazUO/TazUO/pull/1277) ([bittiez](https://github.com/bittiez))
 
 ## 12/10/26
 * ***Feature:*** The Gump Position Manager now has an `Auto Close` column - tick it to close a gump automatically whenever the server sends it, and untick it in the saved list to let the gump open again - [P.R 1273](https://github.com/PlayTazUO/TazUO/pull/1273)
