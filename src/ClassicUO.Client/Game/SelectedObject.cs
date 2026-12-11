@@ -17,6 +17,13 @@ namespace ClassicUO.Game
         /// </summary>
         public static int GroundItemClickPadding;
 
+        /// <summary>
+        ///     Set by a world object whose mouse test only matched because of
+        ///     <see cref="GroundItemClickPadding" />, so the selection pass can rank such a claim below
+        ///     anything the cursor is genuinely over. Read and cleared by the pass.
+        /// </summary>
+        public static bool MatchedByPadding;
+
         public static BaseGameObject Object;
         public static BaseGameObject LastLeftDownObject;
         public static Entity HealthbarObject;

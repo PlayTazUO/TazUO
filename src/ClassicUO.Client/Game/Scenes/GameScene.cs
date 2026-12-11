@@ -863,6 +863,7 @@ namespace ClassicUO.Game.Scenes
             {
                 _lastSelectionMousePosition = SelectedObject.TranslatedMousePositionByViewport;
                 SelectedObject.Object = null;
+                _paddedSelection = null;
             }
             else
             {
@@ -1008,6 +1009,9 @@ namespace ClassicUO.Game.Scenes
 
             if (_runWorldSelection)
             {
+                if (_paddedSelection != null && IsNothingButGround(SelectedObject.Object as GameObject))
+                    SelectedObject.Object = _paddedSelection;
+
                 _lastWorldSelectionObject = SelectedObject.Object as GameObject;
             }
 

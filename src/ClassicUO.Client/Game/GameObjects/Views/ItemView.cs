@@ -680,12 +680,19 @@ namespace ClassicUO.Game.GameObjects
             if (SelectedObject.IsPointInPaddedBounds(bounds, localX, localY, padding)
                 && Client.Game.UO.Arts.PixelCheck(graphic, localX, localY, extraRange: padding))
             {
+                SelectedObject.MatchedByPadding = true;
+
                 return true;
             }
 
-            return stacked
-                   && SelectedObject.IsPointInPaddedBounds(bounds, localX + 5, localY + 5, padding)
-                   && Client.Game.UO.Arts.PixelCheck(graphic, localX + 5, localY + 5, extraRange: padding);
+            if (!stacked
+                || !SelectedObject.IsPointInPaddedBounds(bounds, localX + 5, localY + 5, padding)
+                || !Client.Game.UO.Arts.PixelCheck(graphic, localX + 5, localY + 5, extraRange: padding))
+                return false;
+
+            SelectedObject.MatchedByPadding = true;
+            return true;
+
         }
     }
 }

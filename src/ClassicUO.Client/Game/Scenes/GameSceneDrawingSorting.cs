@@ -61,6 +61,11 @@ namespace ClassicUO.Game.Scenes
         // World mouse-selection cache: the per-object pixel pass (CheckMouseSelection) is skipped
         // while neither the cursor nor the view transform moved, and last frame's selection is
         // reused. _selectionDirty is raised by GetViewPort when the view transform changes.
+        // Best claim that only matched through the ground click padding. Held apart from
+        // SelectedObject.Object so the padded reach cannot outrank something the cursor is really
+        // over, and applied after the walk only where the exact pass found nothing but ground.
+        private GameObject _paddedSelection;
+
         private bool _runWorldSelection;
         private bool _selectionDirty = true;
         private Point _lastSelectionMousePosition = new Point(int.MinValue, int.MinValue);
@@ -810,7 +815,13 @@ namespace ClassicUO.Game.Scenes
                 && obj.CheckMouseSelection()
             )
             {
-                if (SelectedObject.Object is GameObject prev)
+                if (SelectedObject.MatchedByPadding)
+                {
+                    SelectedObject.MatchedByPadding = false;
+                    if (_paddedSelection == null || obj.CalculateDepthZ() >= _paddedSelection.CalculateDepthZ())
+                        _paddedSelection = obj;
+                }
+                else if (SelectedObject.Object is GameObject prev)
                 {
                     if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
                     {
@@ -883,6 +894,27 @@ namespace ClassicUO.Game.Scenes
                     return true;
             }
         }
+
+        /// <summary>
+        /// Whether a selection result is only the ground the cursor happens to rest on, and so should
+        /// give way to an item that the click padding brought within reach.
+        /// </summary>
+        /// <remarks>
+        ///     Terrain always claims the cursor's own tile, and a floor claims it indoors, so without
+        ///     this the padded reach would never win anything. Surfaces are identified from tiledata;
+        ///     naming the three object kinds is only how their tiledata is reached.
+        /// </remarks>
+        /// <param name="obj">The exact pass's winner, or <see langword="null" /> when it found none.</param>
+        /// <returns>Whether a padded claim may replace it.</returns>
+        private static bool IsNothingButGround(GameObject obj) =>
+            obj switch
+            {
+                null => true,
+                Land => true,
+                Static staticObject => staticObject.ItemData.IsSurface,
+                Multi multi => multi.ItemData.IsSurface,
+                _ => false
+            };
 
         private static bool IsPointInItemArtBounds(Item item, in Point mouse)
         {
