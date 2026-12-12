@@ -462,6 +462,8 @@ public class WorldMapGump : ResizableGump
 
         _options["enhanced_map"] = new ContextMenuItemEntry(TazLang.Get("enhancedmap_open_settings", "EnhancedMap settings"), EnhancedMapManager.OpenSettingsWindow);
 
+        _options["enhanced_map_chat"] = new ContextMenuItemEntry(TazLang.Get("enhancedmap_chat_open", "EnhancedMap chat"), EnhancedMapChatWindow.Show);
+
         if (EnhancedMapManager.Instance.CanSendAlert)
         {
             var sendAlert = new ContextMenuItemEntry(TazLang.Get("enhancedmap_send_alert", "Send Alert"));
@@ -813,6 +815,7 @@ public class WorldMapGump : ResizableGump
         ContextMenu.Add(_options["open_web_map"]);
         ContextMenu.Add(_options["auto_start_web_map"]);
         ContextMenu.Add(_options["enhanced_map"]);
+        ContextMenu.Add(_options["enhanced_map_chat"]);
 
         if (_options.TryGetValue("send_alert", out ContextMenuItemEntry sendAlert))
             ContextMenu.Add(sendAlert);

@@ -141,7 +141,7 @@ namespace ClassicUO.Game.Managers
 
         private async Task<bool> TryJoinExistingServer(int serverPort, int generation)
         {
-            RemotePlayerUpdate update = BuildRemoteUpdate();
+            RemotePlayerUpdate update = SafeBuildRemoteUpdate();
 
             // Not in world yet - nothing to register, and a later Start can retry.
             if (update == null) return false;
@@ -175,6 +175,10 @@ namespace ClassicUO.Game.Managers
                 StartRemotePushLoopLocked(serverPort, generation);
             }
 
+            // The host serves this client's map texture from the install-wide PNG cache, so
+            // make sure this client's facet has been generated there.
+            _ = GenerateMapPngAsync();
+
             Log.Info($"Map Web Server: joined existing server on http://localhost:{serverPort}");
             GameActions.Print(World.Instance, "Web map: connected to another client's server", 0x44);
             return true;
@@ -190,11 +194,24 @@ namespace ClassicUO.Game.Managers
             return new RemotePlayerUpdate
             {
                 ClientId = _clientId,
-                MapIndex = world.MapIndex,
-                X = world.Player.X,
-                Y = world.Player.Y,
-                Name = world.Player.Name ?? ""
+                Data = MapWebServer.BuildViewData(world)
             };
+        }
+
+        // Building a snapshot walks world collections that the main thread may be rebuilding
+        // (map change, marker reload). A throw there is not a host failure, so report "nothing
+        // to send" instead of letting it count against the push loop's takeover threshold.
+        private RemotePlayerUpdate SafeBuildRemoteUpdate()
+        {
+            try
+            {
+                return BuildRemoteUpdate();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"Map Web Server: failed to build player snapshot: {ex.Message}");
+                return null;
+            }
         }
 
         private void StartRemotePushLoopLocked(int serverPort, int generation)
@@ -229,11 +246,12 @@ namespace ClassicUO.Game.Managers
 
                 try
                 {
-                    RemotePlayerUpdate update = BuildRemoteUpdate();
+                    RemotePlayerUpdate update = SafeBuildRemoteUpdate();
 
                     if (update == null)
                     {
-                        // Out of world: nothing to push, and not a host failure.
+                        // Out of world or the world is mid-rebuild: nothing to push, and not a
+                        // host failure.
                         ok = true;
                     }
                     else
@@ -372,7 +390,12 @@ namespace ClassicUO.Game.Managers
 
                 startTime.Stop();
                 Log.Info($"PNG read took {startTime.ElapsedMilliseconds}ms, size: {pngData.Length / 1024}KB");
-                GameActions.Print(World.Instance, "Map loaded in browser", 0x44);
+
+                bool hosting;
+                lock (_lifecycleLock) hosting = _mode == WebMapMode.Hosting;
+
+                if (hosting)
+                    GameActions.Print(World.Instance, "Map loaded in browser", 0x44);
             }
             catch (Exception ex)
             {
@@ -383,12 +406,12 @@ namespace ClassicUO.Game.Managers
 
         public void RegenerateMapPng()
         {
-            // A joined (remote) client does not serve the map; only the hosting client owns
-            // the texture, so skip the expensive regeneration there.
-            bool hosting;
-            lock (_lifecycleLock) hosting = _mode == WebMapMode.Hosting;
+            // Every client regenerates its own facet's PNG: the host serves textures from the
+            // shared PNG cache, so a joined client's map change must land there too.
+            bool running;
+            lock (_lifecycleLock) running = _mode != WebMapMode.Stopped;
 
-            if (!hosting)
+            if (!running)
                 return;
 
             // Clear old cached PNG first
