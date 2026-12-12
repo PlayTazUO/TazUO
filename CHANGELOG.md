@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/12/26
+* ***Fix:*** Text written in one book no longer ends up in the empty pages of another book edited later in the same session, where it was saved on the server - [P.R 1281](https://github.com/PlayTazUO/TazUO/pull/1281) ([DavideRei](https://github.com/DavideRei))
+
 ## 12/11/26
 * ***Fix:*** Clicking the lower part of a server gump background that is only as tall as its frame corners now hits the background instead of falling through to whatever is drawn over it - [P.R 1280](https://github.com/PlayTazUO/TazUO/pull/1280) ([Jascen](https://github.com/Jascen))
 * ***Fix:*** Corpses now show equipment in the version `Equipconv.def` assigns to the wearer's body (for example female-cut armor on a female corpse) instead of the unconverted piece - [P.R 1275](https://github.com/PlayTazUO/TazUO/pull/1275) ([DavideRei](https://github.com/DavideRei))
