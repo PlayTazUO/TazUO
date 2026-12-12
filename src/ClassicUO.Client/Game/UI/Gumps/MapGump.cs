@@ -309,8 +309,7 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             }
 
-            _currentPin = null;
-            _lastPoint = Point.Zero;
+            ReleasePin();
         }
 
         public override bool Draw(UltimaBatcher2D batcher, int x, int y)
@@ -359,6 +358,26 @@ namespace ClassicUO.Game.UI.Gumps
         public override void OnMouseUp(int x, int y, MouseButtonType button)
         {
             base.OnMouseUp(x, y, button);
+            ReleasePin();
+        }
+
+        // A dragged pin moved only on screen: the server kept the old position and sent it back on the next opening.
+        private void ReleasePin()
+        {
+            if (_currentPin != null && _lastPoint != Point.Zero)
+            {
+                int index = _container.IndexOf(_currentPin);
+
+                if (index >= 0)
+                {
+                    // Inverse of the offset AddPin applies to the coordinates it gets from the server.
+                    int x = Math.Max(0, _currentPin.X - _currentPin.Width - 5);
+                    int y = Math.Max(0, _currentPin.Y - _currentPin.Height);
+
+                    AsyncNetClient.Socket.Send_MapMessage(LocalSerial, 3, (byte)index, (ushort)x, (ushort)y);
+                }
+            }
+
             _currentPin = null;
             _lastPoint = Point.Zero;
         }
