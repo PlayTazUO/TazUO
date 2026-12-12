@@ -945,8 +945,9 @@ namespace ClassicUO.LegionScripting
         ///   API.SysMsg("Cleared left hand: " + leftHand.Name)
         /// ```
         /// </summary>
+        /// <param name="kr">True to use the faster KR packet (not supported everywhere)</param>
         /// <returns>The item that was in your hand</returns>
-        public ApiItem ClearLeftHand() => OnMain
+        public ApiItem ClearLeftHand(bool kr = false) => OnMain
         (() =>
             {
                 if (World?.Player == null)
@@ -959,8 +960,14 @@ namespace ClassicUO.LegionScripting
 
                 if (i != null)
                 {
-                    Item bp = World.Player.Backpack;
-                    ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
+                    if (kr)
+                        AsyncNetClient.Socket.Send_UnequipMacroKR(stackalloc Layer[] { Layer.OneHanded });
+                    else
+                    {
+                        Item bp = World.Player.Backpack;
+                        ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
+                    }
+
                     Found = i.Serial;
                     return new ApiItem(i, this);
                 }
@@ -980,8 +987,9 @@ namespace ClassicUO.LegionScripting
         ///   API.SysMsg("Cleared right hand: " + rightHand.Name)
         ///  ```
         /// </summary>
+        /// <param name="kr">True to use the faster KR packet (not supported everywhere)</param>
         /// <returns>The item that was in your hand</returns>
-        public ApiItem ClearRightHand() => OnMain
+        public ApiItem ClearRightHand(bool kr = false) => OnMain
         (() =>
             {
                 if (World?.Player == null)
@@ -994,8 +1002,14 @@ namespace ClassicUO.LegionScripting
 
                 if (i != null)
                 {
-                    Item bp = World.Player.Backpack;
-                    ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
+                    if (kr)
+                        AsyncNetClient.Socket.Send_UnequipMacroKR(stackalloc Layer[] { Layer.TwoHanded });
+                    else
+                    {
+                        Item bp = World.Player.Backpack;
+                        ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
+                    }
+
                     Found = i.Serial;
                     return new ApiItem(i, this);
                 }
@@ -1228,9 +1242,18 @@ namespace ClassicUO.LegionScripting
         /// ```
         /// </summary>
         /// <param name="serial"></param>
-        public void EquipItem(uint serial) => OnMain
+        /// <param name="kr">True to use the faster KR packet (not supported everywhere)</param>
+        public void EquipItem(uint serial, bool kr = false) => OnMain
         (() =>
             {
+                if (kr)
+                {
+                    if (World.Items.Get(serial) is Item item && World.Player != null && item.Container != World.Player.Serial)
+                        AsyncNetClient.Socket.Send_EquipMacroKR(stackalloc uint[] { serial });
+
+                    return;
+                }
+
                 if(ProfileManager.CurrentProfile.QueueManualItemMoves && World.Items.Get(serial) is Item i)
                     ObjectActionQueue.Instance.Enqueue(ObjectActionQueueItem.EquipItem(serial, (Layer)i.ItemData.Layer), ActionPriority.EquipItem);
                 else

@@ -19,18 +19,129 @@ using Microsoft.Xna.Framework.Graphics;
 namespace ClassicUO.Game.Managers
 {
     /// <summary>
-    /// Player snapshot a secondary client pushes to the hosting client's web map server.
+    /// One client's view of the world map, pushed by a joined client to the hosting client's
+    /// web map server. The host serves each browser tab the snapshot of the client that opened it.
     /// </summary>
     internal sealed class RemotePlayerUpdate
     {
         public string ClientId { get; set; }
+        public MapViewData Data { get; set; }
+    }
+
+    /// <summary>
+    /// Everything needed to draw one client's map. Built by the owning client and stored by the
+    /// hosting client, so a joined client's markers/mobiles/party follow that client's facet
+    /// rather than the host's.
+    /// </summary>
+    internal class MapViewData
+    {
         public int MapIndex { get; set; }
+        public MapPlayer Player { get; set; }
+        public List<MapPartyMember> Party { get; set; }
+        public List<MapGuildMember> Guild { get; set; }
+        public List<MapMarker> Markers { get; set; }
+        public MapMobiles Mobiles { get; set; }
+    }
+
+    /// <summary>
+    /// Payload served to one browser tab: a client's <see cref="MapViewData"/> plus the
+    /// host-owned extras (texture size, other clients, journal).
+    /// </summary>
+    internal sealed class MapViewResponse : MapViewData
+    {
+        public int MapWidth { get; set; }
+        public int MapHeight { get; set; }
+        public List<MapOtherPlayer> OtherPlayers { get; set; }
+        public string HostClientId { get; set; }
+        public List<MapJournalEntry> Journal { get; set; }
+    }
+
+    /// <summary>A client's own player marker: map position and name</summary>
+    internal sealed class MapPlayer
+    {
         public int X { get; set; }
         public int Y { get; set; }
         public string Name { get; set; }
     }
 
+    /// <summary>A party member as drawn on the world map</summary>
+    internal sealed class MapPartyMember
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Name { get; set; }
+        public bool IsGuild { get; set; }
+        public int Map { get; set; }
+    }
+
+    /// <summary>A guild member as drawn on the world map</summary>
+    internal sealed class MapGuildMember
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Name { get; set; }
+        public int Map { get; set; }
+    }
+
+    /// <summary>A marker from one of the shared marker files</summary>
+    internal sealed class MapMarker
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Name { get; set; }
+        public MapColor Color { get; set; }
+        public string IconName { get; set; }
+    }
+
+    /// <summary>RGBA marker color, each channel 0-255</summary>
+    internal sealed class MapColor
+    {
+        public byte R { get; set; }
+        public byte G { get; set; }
+        public byte B { get; set; }
+        public byte A { get; set; }
+    }
+
+    /// <summary>Mobiles visible to a client, grouped by the color the map draws them in</summary>
+    internal sealed class MapMobiles
+    {
+        public List<MapMobile> Enemies { get; set; }
+        public List<MapMobile> Others { get; set; }
+        public List<MapMobile> Allies { get; set; }
+    }
+
+    /// <summary>A mobile as drawn on the world map</summary>
+    internal sealed class MapMobile
+    {
+        public uint Serial { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Name { get; set; }
+        public byte Notoriety { get; set; }
+    }
+
+    /// <summary>Another client's player, drawn as a peer marker</summary>
+    internal sealed class MapOtherPlayer
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Name { get; set; }
+        public string ClientId { get; set; }
+    }
+
+    /// <summary>A single journal line for the hosting client's viewer</summary>
+    internal sealed class MapJournalEntry
+    {
+        public string Text { get; set; }
+        public int Hue { get; set; }
+        public string Name { get; set; }
+        public string Time { get; set; }
+        public string TextType { get; set; }
+    }
+
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
     [JsonSerializable(typeof(RemotePlayerUpdate))]
+    [JsonSerializable(typeof(MapViewResponse))]
     internal partial class MapWebServerJsonContext : JsonSerializerContext { }
 
     internal class MapWebServer : IDisposable
@@ -43,16 +154,16 @@ namespace ClassicUO.Game.Managers
 
         private sealed class RemotePlayerState
         {
-            public int MapIndex { get; set; }
-            public int X { get; set; }
-            public int Y { get; set; }
-            public string Name { get; set; }
+            public MapViewData Data { get; set; }
             public DateTime LastSeenUtc { get; set; }
         }
 
         // Pushed snapshots from other clients multi-clienting against this server. Keyed by
-        // client ID; entries are pruned once they stop updating (see GetOtherPlayersData).
+        // client ID. A snapshot stops being drawn as another player after RemotePlayerTimeout,
+        // while it is kept for RemotePlayerRetention so that client's own tab survives a stall
+        // on its main thread (map load) instead of flipping to the host's world.
         private static readonly TimeSpan RemotePlayerTimeout = TimeSpan.FromSeconds(6);
+        private static readonly TimeSpan RemotePlayerRetention = TimeSpan.FromSeconds(60);
         private readonly object _remotePlayersLock = new object();
         private readonly Dictionary<string, RemotePlayerState> _remotePlayers = new Dictionary<string, RemotePlayerState>();
 
@@ -60,10 +171,9 @@ namespace ClassicUO.Game.Managers
         private Thread _listenerThread;
         private volatile bool _isRunning;
         private int _port = 8088;
-        private int _lastMapIndex = -1;
         private readonly object _clientsLock = new object();
         private readonly List<ClientState> _activeClients = new List<ClientState>();
-        private byte[] _cachedMapPng = null;
+        private readonly Dictionary<int, byte[]> _cachedMapPngs = new Dictionary<int, byte[]>();
         private readonly object _cacheLock = new object();
 
         public bool IsRunning => _isRunning;
@@ -79,8 +189,7 @@ namespace ClassicUO.Game.Managers
         {
             lock (_cacheLock)
             {
-                _cachedMapPng = pngData;
-                _lastMapIndex = mapIndex;
+                _cachedMapPngs[mapIndex] = pngData;
             }
             Log.Info($"Map PNG cached: {pngData?.Length ?? 0} bytes for map {mapIndex}");
         }
@@ -204,10 +313,10 @@ namespace ClassicUO.Game.Managers
                         ServeHtmlPage(context.Response);
                         break;
                     case "/api/mapdata":
-                        ServeMapData(context.Response);
+                        ServeMapData(context.Request, context.Response);
                         break;
                     case "/api/maptexture":
-                        ServeMapTexture(context.Response);
+                        ServeMapTexture(context.Request, context.Response);
                         break;
                     case "/api/markericon":
                         ServeMarkerIcon(context.Request, context.Response);
@@ -275,37 +384,22 @@ namespace ClassicUO.Game.Managers
             response.Close();
         }
 
-        private void ServeMapData(HttpListenerResponse response)
+        private void ServeMapData(HttpListenerRequest request, HttpListenerResponse response)
         {
-            if (World.Instance == null || !World.Instance.InGame)
+            World world = World.Instance;
+
+            if (world == null || !world.InGame)
             {
                 response.StatusCode = 503;
                 response.Close();
                 return;
             }
 
-            Texture2D mapTexture = UI.Gumps.WorldMapGump.GetMapTextureForMap();
+            ViewerContext viewer = ResolveViewer(request, world);
 
-            var data = new
-            {
-                mapIndex = World.Instance.MapIndex,
-                mapWidth = mapTexture?.Width ?? 0,
-                mapHeight = mapTexture?.Height ?? 0,
-                player = new
-                {
-                    x = World.Instance.Player?.X ?? 0,
-                    y = World.Instance.Player?.Y ?? 0,
-                    name = World.Instance.Player?.Name ?? ""
-                },
-                party = GetPartyData(),
-                guild = GetGuildData(),
-                markers = GetMarkersData(),
-                mobiles = GetMobilesData(),
-                otherPlayers = GetOtherPlayersData(),
-                hostClientId = LocalClientId
-            };
+            MapViewResponse data = BuildResponse(viewer, world, journal: null);
 
-            string json = JsonSerializer.Serialize(data);
+            string json = JsonSerializer.Serialize(data, MapWebServerJsonContext.Default.MapViewResponse);
             byte[] buffer = Encoding.UTF8.GetBytes(json);
 
             response.ContentType = "application/json; charset=utf-8";
@@ -314,28 +408,22 @@ namespace ClassicUO.Game.Managers
             response.Close();
         }
 
-        private void ServeMapTexture(HttpListenerResponse response)
+        private void ServeMapTexture(HttpListenerRequest request, HttpListenerResponse response)
         {
             try
             {
-                byte[] imageData = null;
-                int currentMapIndex = World.Instance?.MapIndex ?? 0;
+                int fallbackMap = World.Instance?.MapIndex ?? 0;
+                int mapIndex = int.TryParse(request.QueryString["map"], out int requestedMap) ? requestedMap : fallbackMap;
 
-                lock (_cacheLock)
-                {
-                    // Check if cached map is for the current map index
-                    if (_lastMapIndex != currentMapIndex)
-                    {
-                        Log.Warn($"Cached map index ({_lastMapIndex}) doesn't match current map index ({currentMapIndex}). Clearing cache.");
-                        _cachedMapPng = null;
-                    }
-
-                    imageData = _cachedMapPng;
-                }
+                byte[] imageData = GetMapPng(mapIndex);
 
                 if (imageData == null)
                 {
-                    Log.Warn("Map texture not cached");
+                    // A joined client's map may not have been generated yet. The client on that
+                    // map generates it (see MapWebServerManager); the host must not construct a
+                    // Map for another index, as Map's chunk storage is static and sized for the
+                    // live map. The browser retries until the file appears.
+                    Log.Warn($"Map texture not cached for map {mapIndex}");
                     response.StatusCode = 404;
                     byte[] errorMsg = Encoding.UTF8.GetBytes("Map texture not loaded. Please close and reopen the web map.");
                     response.ContentType = "text/plain";
@@ -362,12 +450,58 @@ namespace ClassicUO.Game.Managers
             }
         }
 
+        // Cached PNG for a map. The host's own map is seeded by SetCachedMapPng; other maps are
+        // read from the install-wide PNG cache that the client on them generated.
+        private byte[] GetMapPng(int mapIndex)
+        {
+            lock (_cacheLock)
+            {
+                if (_cachedMapPngs.TryGetValue(mapIndex, out byte[] cached))
+                    return cached;
+            }
+
+            string path = Map.Map.FindCachedMapPng(mapIndex);
+
+            if (string.IsNullOrEmpty(path))
+                return null;
+
+            byte[] imageData = File.ReadAllBytes(path);
+
+            // The client that owns the map writes the PNG in place. Serving a half-written file
+            // would leave the browser stuck on a broken image, so require the IEND chunk.
+            if (!IsCompletePng(imageData))
+                return null;
+
+            lock (_cacheLock)
+            {
+                _cachedMapPngs[mapIndex] = imageData;
+            }
+
+            return imageData;
+        }
+
+        private static bool IsCompletePng(byte[] data)
+        {
+            if (data == null || data.Length < 8)
+                return false;
+
+            int iend = data.Length - 8;
+
+            return data[iend] == 0x49
+                && data[iend + 1] == 0x45
+                && data[iend + 2] == 0x4E
+                && data[iend + 3] == 0x44
+                && data[iend + 4] == 0xAE
+                && data[iend + 5] == 0x42
+                && data[iend + 6] == 0x60
+                && data[iend + 7] == 0x82;
+        }
+
         public void ClearCache()
         {
             lock (_cacheLock)
             {
-                _cachedMapPng = null;
-                _lastMapIndex = -1;
+                _cachedMapPngs.Clear();
             }
         }
 
@@ -484,27 +618,17 @@ namespace ClassicUO.Game.Managers
 
                     try
                     {
-                        var data = new
-                        {
-                            mapIndex = World.Instance.MapIndex,
-                            player = new
-                            {
-                                x = World.Instance.Player?.X ?? 0,
-                                y = World.Instance.Player?.Y ?? 0,
-                                name = World.Instance.Player?.Name ?? ""
-                            },
-                            party = GetPartyData(),
-                            guild = GetGuildData(),
-                            markers = GetMarkersData(),
-                            mobiles = GetMobilesData(),
-                            otherPlayers = GetOtherPlayersData(),
-                            hostClientId = LocalClientId,
-                            journal = remoteViewer
-                                ? new List<object>()
-                                : MainThreadQueue.InvokeOnMainThread(() => GetNewJournalEntries(clientState))
-                        };
+                        ViewerContext viewer = ResolveViewer(request, World.Instance);
 
-                        message = $"data: {JsonSerializer.Serialize(data)}\n\n";
+                        MapViewResponse data = BuildResponse(
+                            viewer,
+                            World.Instance,
+                            remoteViewer
+                                ? new List<MapJournalEntry>()
+                                : MainThreadQueue.InvokeOnMainThread(() => GetNewJournalEntries(clientState))
+                        );
+
+                        message = $"data: {JsonSerializer.Serialize(data, MapWebServerJsonContext.Default.MapViewResponse)}\n\n";
                     }
                     catch (Exception ex)
                     {
@@ -553,8 +677,92 @@ namespace ClassicUO.Game.Managers
             response.OutputStream.Flush();
         }
 
-        // Receives player snapshots pushed by other clients that could not bind the port
-        // themselves. Only the snapshot is stored; the SSE loop merges it into otherPlayers.
+        // The client whose world data a browser tab is showing.
+        private sealed class ViewerContext
+        {
+            public string ClientId { get; set; }
+            public bool IsHost { get; set; }
+            public MapViewData Data { get; set; }
+        }
+
+        // Tabs identify their client with the self parameter. An unknown or stale id falls back
+        // to the host's data so the page still draws while that client re-registers; IsHost then
+        // describes where the data came from, not who the viewer is.
+        private ViewerContext ResolveViewer(HttpListenerRequest request, World world)
+        {
+            string self = request.QueryString["self"];
+
+            bool isHost = string.IsNullOrEmpty(self)
+                || string.IsNullOrEmpty(LocalClientId)
+                || self == LocalClientId;
+
+            if (!isHost)
+            {
+                lock (_remotePlayersLock)
+                {
+                    if (_remotePlayers.TryGetValue(self, out RemotePlayerState state)
+                        && DateTime.UtcNow - state.LastSeenUtc <= RemotePlayerRetention)
+                    {
+                        // Serve the last snapshot even if it has stopped refreshing: the client
+                        // may be stalled loading a map, and its own tab must not flip to the
+                        // host's world.
+                        return new ViewerContext { ClientId = self, IsHost = false, Data = state.Data };
+                    }
+                }
+            }
+
+            return new ViewerContext
+            {
+                ClientId = isHost ? LocalClientId : self,
+                IsHost = true,
+                Data = BuildViewData(world)
+            };
+        }
+
+        private MapViewResponse BuildResponse(ViewerContext viewer, World world, List<MapJournalEntry> journal)
+        {
+            MapViewData view = viewer.Data ?? BuildViewData(world);
+
+            int mapWidth = 0;
+            int mapHeight = 0;
+
+            if (world != null && view.MapIndex == world.MapIndex)
+            {
+                Texture2D mapTexture = UI.Gumps.WorldMapGump.GetMapTextureForMap();
+                mapWidth = mapTexture?.Width ?? 0;
+                mapHeight = mapTexture?.Height ?? 0;
+            }
+
+            // Marker files are shared configuration, not per-client state, so prefer the host's
+            // loaded copy filtered to the viewer's facet. A joined client that has not opened its
+            // world map still gets its facet's markers this way; its pushed copy is the fallback.
+            List<MapMarker> markers = UI.Gumps.WorldMapGump._markerFiles.Count > 0
+                ? BuildMarkers(view.MapIndex)
+                : view.Markers;
+
+            return new MapViewResponse
+            {
+                MapIndex = view.MapIndex,
+                MapWidth = mapWidth,
+                MapHeight = mapHeight,
+                Player = view.Player ?? new MapPlayer(),
+                Party = view.Party ?? new List<MapPartyMember>(),
+                Guild = view.Guild ?? new List<MapGuildMember>(),
+                Markers = markers ?? new List<MapMarker>(),
+                Mobiles = view.Mobiles ?? new MapMobiles
+                {
+                    Enemies = new List<MapMobile>(),
+                    Others = new List<MapMobile>(),
+                    Allies = new List<MapMobile>()
+                },
+                OtherPlayers = GetOtherPlayersData(view.MapIndex, viewer, world),
+                HostClientId = LocalClientId,
+                Journal = journal ?? new List<MapJournalEntry>()
+            };
+        }
+
+        // Receives snapshots pushed by other clients that could not bind the port themselves.
+        // Each is served to that client's own browser tab and merged into otherPlayers.
         private void HandleRegisterPlayer(HttpListenerRequest request, HttpListenerResponse response)
         {
             try
@@ -573,7 +781,7 @@ namespace ClassicUO.Game.Managers
                     update = JsonSerializer.Deserialize(body, MapWebServerJsonContext.Default.RemotePlayerUpdate);
                 }
 
-                if (update == null || string.IsNullOrEmpty(update.ClientId))
+                if (update == null || string.IsNullOrEmpty(update.ClientId) || update.Data == null)
                 {
                     response.StatusCode = 400;
                     response.Close();
@@ -584,10 +792,7 @@ namespace ClassicUO.Game.Managers
                 {
                     _remotePlayers[update.ClientId] = new RemotePlayerState
                     {
-                        MapIndex = update.MapIndex,
-                        X = update.X,
-                        Y = update.Y,
-                        Name = update.Name ?? "",
+                        Data = update.Data,
                         LastSeenUtc = DateTime.UtcNow
                     };
                 }
@@ -611,15 +816,13 @@ namespace ClassicUO.Game.Managers
             }
         }
 
-        // Snapshots of other clients' players on the same facet, for clients multi-clienting
-        // against this server. Stale entries (client closed or stopped pushing) are pruned.
-        private List<object> GetOtherPlayersData()
+        // Snapshots of the other clients whose players are on the given facet. Entries older than
+        // the retention window (client closed) are pruned; those past the display window are left
+        // out but kept. The viewer's own entry is skipped so it does not draw twice, and the host
+        // is added for joined viewers because the host never registers itself.
+        private List<MapOtherPlayer> GetOtherPlayersData(int mapIndex, ViewerContext viewer, World world)
         {
-            var otherPlayers = new List<object>();
-
-            if (World.Instance == null) return otherPlayers;
-
-            int mapIndex = World.Instance.MapIndex;
+            var otherPlayers = new List<MapOtherPlayer>();
             DateTime now = DateTime.UtcNow;
             List<string> stale = null;
 
@@ -629,15 +832,21 @@ namespace ClassicUO.Game.Managers
                 {
                     RemotePlayerState state = pair.Value;
 
-                    if (now - state.LastSeenUtc > RemotePlayerTimeout)
+                    if (now - state.LastSeenUtc > RemotePlayerRetention)
                     {
                         (stale ??= new List<string>()).Add(pair.Key);
                         continue;
                     }
 
-                    if (state.MapIndex != mapIndex) continue;
+                    if (now - state.LastSeenUtc > RemotePlayerTimeout) continue;
 
-                    otherPlayers.Add(new { x = state.X, y = state.Y, name = state.Name, clientId = pair.Key });
+                    MapViewData data = state.Data;
+
+                    if (data == null || data.MapIndex != mapIndex) continue;
+
+                    if (pair.Key == viewer.ClientId) continue;
+
+                    otherPlayers.Add(ToOtherPlayer(pair.Key, data.Player));
                 }
 
                 if (stale != null)
@@ -647,55 +856,111 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
+            if (!viewer.IsHost && world != null && world.InGame && world.MapIndex == mapIndex)
+            {
+                otherPlayers.Add(ToOtherPlayer(LocalClientId, new MapPlayer
+                {
+                    X = world.Player.X,
+                    Y = world.Player.Y,
+                    Name = world.Player.Name ?? ""
+                }));
+            }
+
             return otherPlayers;
         }
 
-        private object GetPartyData()
+        private static MapOtherPlayer ToOtherPlayer(string clientId, MapPlayer player) => new MapOtherPlayer
         {
-            var partyMembers = new List<object>();
+            X = player?.X ?? 0,
+            Y = player?.Y ?? 0,
+            Name = player?.Name ?? "",
+            ClientId = clientId
+        };
 
-            if (World.Instance == null) return partyMembers;
+        /// <summary>
+        /// Builds the map data for a client's own world. Used both to serve the hosting client's
+        /// own viewer and by joined clients to push their view to the host.
+        /// </summary>
+        /// <param name="world">World to snapshot. A null or empty world yields empty collections.</param>
+        internal static MapViewData BuildViewData(World world)
+        {
+            if (world == null)
+            {
+                return new MapViewData
+                {
+                    Player = new MapPlayer(),
+                    Party = new List<MapPartyMember>(),
+                    Guild = new List<MapGuildMember>(),
+                    Markers = new List<MapMarker>(),
+                    Mobiles = new MapMobiles
+                    {
+                        Enemies = new List<MapMobile>(),
+                        Others = new List<MapMobile>(),
+                        Allies = new List<MapMobile>()
+                    }
+                };
+            }
+
+            return new MapViewData
+            {
+                MapIndex = world.MapIndex,
+                Player = new MapPlayer
+                {
+                    X = world.Player?.X ?? 0,
+                    Y = world.Player?.Y ?? 0,
+                    Name = world.Player?.Name ?? ""
+                },
+                Party = BuildParty(world),
+                Guild = BuildGuild(world),
+                Markers = BuildMarkers(world.MapIndex),
+                Mobiles = BuildMobiles(world)
+            };
+        }
+
+        private static List<MapPartyMember> BuildParty(World world)
+        {
+            var partyMembers = new List<MapPartyMember>();
 
             for (int i = 0; i < 10; i++)
             {
-                PartyMember partyMember = World.Instance.Party.Members[i];
+                PartyMember partyMember = world.Party.Members[i];
 
-                if (partyMember != null && SerialHelper.IsValid(partyMember.Serial))
+                if (partyMember == null || !SerialHelper.IsValid(partyMember.Serial))
+                    continue;
+
+                Mobile mob = world.Mobiles.Get(partyMember.Serial);
+
+                if (mob != null && mob.Distance <= world.ClientViewRange)
                 {
-                    Mobile mob = World.Instance.Mobiles.Get(partyMember.Serial);
+                    WMapEntity wme = world.WMapManager.GetEntity(mob);
 
-                    if (mob != null && mob.Distance <= World.Instance.ClientViewRange)
+                    if (wme == null) continue;
+
+                    if (string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(partyMember.Name)) wme.Name = partyMember.Name;
+
+                    partyMembers.Add(new MapPartyMember
                     {
-                        WMapEntity wme = World.Instance.WMapManager.GetEntity(mob);
+                        X = wme.X,
+                        Y = wme.Y,
+                        Name = wme.Name,
+                        IsGuild = wme.IsGuild,
+                        Map = world.MapIndex
+                    });
+                }
+                else
+                {
+                    WMapEntity wme = world.WMapManager.GetEntity(partyMember.Serial);
 
-                        if(wme == null) continue;
-
-                        if (string.IsNullOrEmpty(wme.Name) && !string.IsNullOrEmpty(partyMember.Name)) wme.Name = partyMember.Name;
-
-                        partyMembers.Add(new
+                    if (wme != null && !wme.IsGuild)
+                    {
+                        partyMembers.Add(new MapPartyMember
                         {
-                            x = wme.X,
-                            y = wme.Y,
-                            name = wme.Name,
-                            isGuild = wme.IsGuild,
-                            map = World.Instance.MapIndex
+                            X = wme.X,
+                            Y = wme.Y,
+                            Name = wme.Name,
+                            IsGuild = wme.IsGuild,
+                            Map = world.MapIndex
                         });
-                    }
-                    else
-                    {
-                        WMapEntity wme = World.Instance.WMapManager.GetEntity(partyMember.Serial);
-
-                        if (wme != null && !wme.IsGuild)
-                        {
-                            partyMembers.Add(new
-                            {
-                                x = wme.X,
-                                y = wme.Y,
-                                name = wme.Name,
-                                isGuild = wme.IsGuild,
-                                map = World.Instance.MapIndex
-                            });
-                        }
                     }
                 }
             }
@@ -703,22 +968,22 @@ namespace ClassicUO.Game.Managers
             return partyMembers;
         }
 
-        private List<object> GetGuildData()
+        private static List<MapGuildMember> BuildGuild(World world)
         {
-            var guildMembers = new List<object>();
+            var guildMembers = new List<MapGuildMember>();
 
-            if (World.Instance?.WMapManager != null && World.Instance.WMapManager.Entities != null)
+            if (world.WMapManager?.Entities != null)
             {
-                foreach (WMapEntity wme in World.Instance.WMapManager.Entities.Values)
+                foreach (WMapEntity wme in world.WMapManager.Entities.Values)
                 {
-                    if (wme.IsGuild && !World.Instance.Party.Contains(wme.Serial))
+                    if (wme.IsGuild && !world.Party.Contains(wme.Serial))
                     {
-                        guildMembers.Add(new
+                        guildMembers.Add(new MapGuildMember
                         {
-                            x = wme.X,
-                            y = wme.Y,
-                            name = wme.Name ?? "<out of range>",
-                            map = wme.Map
+                            X = wme.X,
+                            Y = wme.Y,
+                            Name = wme.Name ?? "<out of range>",
+                            Map = wme.Map
                         });
                     }
                 }
@@ -727,60 +992,60 @@ namespace ClassicUO.Game.Managers
             return guildMembers;
         }
 
-        private List<object> GetMarkersData()
+        private static List<MapMarker> BuildMarkers(int mapIndex)
         {
-            var markers = new List<object>();
+            var markers = new List<MapMarker>();
 
-            if (UI.Gumps.WorldMapGump._markerFiles != null)
+            foreach (UI.Gumps.WorldMapGump.WMapMarkerFile markerFile in UI.Gumps.WorldMapGump._markerFiles)
             {
-                foreach (UI.Gumps.WorldMapGump.WMapMarkerFile markerFile in UI.Gumps.WorldMapGump._markerFiles)
+                if (markerFile.Hidden || markerFile.Markers == null)
+                    continue;
+
+                foreach (UI.Gumps.WorldMapGump.WMapMarker marker in markerFile.Markers)
                 {
-                    if (markerFile.Hidden || markerFile.Markers == null)
+                    if (marker.MapId != mapIndex)
                         continue;
 
-                    foreach (UI.Gumps.WorldMapGump.WMapMarker marker in markerFile.Markers)
+                    Color color = marker.Color;
+
+                    markers.Add(new MapMarker
                     {
-                        if (marker.MapId == World.Instance.MapIndex)
-                        {
-                            markers.Add(new
-                            {
-                                x = marker.X,
-                                y = marker.Y,
-                                name = marker.Name,
-                                color = marker.Color == Color.Transparent ? new { r = (byte)255, g = (byte)255, b = (byte)255, a = (byte)255 } : new
-                                {
-                                    r = marker.Color.R,
-                                    g = marker.Color.G,
-                                    b = marker.Color.B,
-                                    a = marker.Color.A
-                                },
-                                iconName = marker.MarkerIconName
-                            });
-                        }
-                    }
+                        X = marker.X,
+                        Y = marker.Y,
+                        Name = marker.Name,
+                        Color = color == Color.Transparent
+                            ? new MapColor { R = 255, G = 255, B = 255, A = 255 }
+                            : new MapColor { R = color.R, G = color.G, B = color.B, A = color.A },
+                        IconName = marker.MarkerIconName
+                    });
                 }
             }
 
             return markers;
         }
 
-        private object GetMobilesData()
+        private static MapMobiles BuildMobiles(World world)
         {
-            var enemyMobiles = new List<object>();
-            var otherMobiles = new List<object>();
-            var allyMobiles = new List<object>();
+            var enemyMobiles = new List<MapMobile>();
+            var otherMobiles = new List<MapMobile>();
+            var allyMobiles = new List<MapMobile>();
 
-            return MainThreadQueue.InvokeOnMainThread(() => {
-
-                if (World.Instance?.Mobiles == null)
+            return MainThreadQueue.InvokeOnMainThread(() =>
+            {
+                if (world.Mobiles == null)
                 {
-                    return new { enemies = enemyMobiles, others = otherMobiles, allies = allyMobiles };
+                    return new MapMobiles
+                    {
+                        Enemies = enemyMobiles,
+                        Others = otherMobiles,
+                        Allies = allyMobiles
+                    };
                 }
 
-                foreach (Mobile mob in World.Instance.Mobiles.Values)
+                foreach (Mobile mob in world.Mobiles.Values)
                 {
                     // Skip the player
-                    if (mob == World.Instance.Player)
+                    if (mob == world.Player)
                         continue;
 
                     // Skip hidden mobiles
@@ -788,11 +1053,11 @@ namespace ClassicUO.Game.Managers
                         continue;
 
                     // Skip party members (shown separately)
-                    if (World.Instance.Party.Contains(mob.Serial))
+                    if (world.Party.Contains(mob.Serial))
                         continue;
 
                     // Skip guild members (shown separately)
-                    WMapEntity wme = World.Instance.WMapManager.GetEntity(mob.Serial);
+                    WMapEntity wme = world.WMapManager.GetEntity(mob.Serial);
                     if (wme != null && wme.IsGuild)
                         continue;
 
@@ -800,14 +1065,14 @@ namespace ClassicUO.Game.Managers
                     if (mob.NotorietyFlag == NotorietyFlag.Ally)
                     {
                         // Ally mobile (lime green) - only within view range
-                        if (mob.Distance <= World.Instance.ClientViewRange)
+                        if (mob.Distance <= world.ClientViewRange)
                         {
-                            allyMobiles.Add(new
+                            allyMobiles.Add(new MapMobile
                             {
-                                serial = mob.Serial,
-                                x = mob.X,
-                                y = mob.Y,
-                                name = mob.Name ?? ""
+                                Serial = mob.Serial,
+                                X = mob.X,
+                                Y = mob.Y,
+                                Name = mob.Name ?? ""
                             });
                         }
                     }
@@ -816,36 +1081,41 @@ namespace ClassicUO.Game.Managers
                              mob.NotorietyFlag == NotorietyFlag.Criminal)
                     {
                         // Enemy/hostile mobile (red)
-                        enemyMobiles.Add(new
+                        enemyMobiles.Add(new MapMobile
                         {
-                            serial = mob.Serial,
-                            x = mob.X,
-                            y = mob.Y,
-                            name = mob.Name ?? "",
-                            notoriety = (byte)mob.NotorietyFlag
+                            Serial = mob.Serial,
+                            X = mob.X,
+                            Y = mob.Y,
+                            Name = mob.Name ?? "",
+                            Notoriety = (byte)mob.NotorietyFlag
                         });
                     }
                     else
                     {
                         // Other mobile (gray) - Unknown, Innocent, Gray, Invulnerable
-                        otherMobiles.Add(new
+                        otherMobiles.Add(new MapMobile
                         {
-                            serial = mob.Serial,
-                            x = mob.X,
-                            y = mob.Y,
-                            name = mob.Name ?? "",
-                            notoriety = (byte)mob.NotorietyFlag
+                            Serial = mob.Serial,
+                            X = mob.X,
+                            Y = mob.Y,
+                            Name = mob.Name ?? "",
+                            Notoriety = (byte)mob.NotorietyFlag
                         });
                     }
                 }
 
-                return new { enemies = enemyMobiles, others = otherMobiles, allies = allyMobiles };
+                return new MapMobiles
+                {
+                    Enemies = enemyMobiles,
+                    Others = otherMobiles,
+                    Allies = allyMobiles
+                };
             });
         }
 
-        private List<object> GetNewJournalEntries(ClientState clientState)
+        private List<MapJournalEntry> GetNewJournalEntries(ClientState clientState)
         {
-            var newEntries = new List<object>();
+            var newEntries = new List<MapJournalEntry>();
 
             int currentCount = JournalManager.Entries.Count;
 
@@ -860,13 +1130,13 @@ namespace ClassicUO.Game.Managers
                     if (index < currentCount)
                     {
                         JournalEntry entry = JournalManager.Entries[index];
-                        newEntries.Add(new
+                        newEntries.Add(new MapJournalEntry
                         {
-                            text = entry.Text,
-                            hue = entry.Hue,
-                            name = entry.Name ?? "",
-                            time = entry.Time.ToString("HH:mm:ss"),
-                            textType = entry.TextType.ToString()
+                            Text = entry.Text,
+                            Hue = entry.Hue,
+                            Name = entry.Name ?? "",
+                            Time = entry.Time.ToString("HH:mm:ss"),
+                            TextType = entry.TextType.ToString()
                         });
                     }
                 }
@@ -1528,21 +1798,10 @@ namespace ClassicUO.Game.Managers
             journalBox.style.display = remote ? 'none' : '';
         }
 
-        // The character this viewer controls: the host player for the host's own viewer,
-        // otherwise this client's entry in otherPlayers. Falls back to the host player when
-        // the viewer's identity is unknown (e.g. a manually opened page).
+        // The character this viewer controls. The server resolves each tab to the world state of
+        // the client that opened it, so mapData.player is always that client's own player.
         function getSelfPlayer() {
-            if (!mapData) return null;
-
-            if (selfClientId && mapData.hostClientId === selfClientId)
-                return mapData.player;
-
-            if (selfClientId && mapData.otherPlayers) {
-                const self = mapData.otherPlayers.find(p => p.clientId === selfClientId);
-                if (self) return self;
-            }
-
-            return mapData.player;
+            return mapData ? mapData.player : null;
         }
 
         let mapImage = null;
@@ -1636,7 +1895,12 @@ namespace ClassicUO.Game.Managers
         async function loadMapTexture(retryCount = 0, centerAfterLoad = false) {
             try {
                 updateStatus(false, 'Loading map...');
-                const response = await fetch('/api/maptexture');
+
+                // The tab's own facet decides which map PNG to ask for. Before the first data
+                // arrives the server falls back to the host's map, which is then corrected once
+                // the viewer's snapshot is known.
+                const mapParam = mapData && Number.isInteger(mapData.mapIndex) ? `?map=${mapData.mapIndex}` : '';
+                const response = await fetch('/api/maptexture' + mapParam);
 
                 if (!response.ok) {
                     console.log(`Map texture not ready, retrying... (attempt ${retryCount + 1})`);
@@ -1662,6 +1926,12 @@ namespace ClassicUO.Game.Managers
                 };
                 img.onerror = (err) => {
                     console.error('Image load error:', err);
+                    // The PNG may have been mid-write when fetched; retry like a 404.
+                    if (retryCount < 60) {
+                        updateStatus(false, `Loading map... (attempt ${retryCount + 1})`);
+                        setTimeout(() => loadMapTexture(retryCount + 1, centerAfterLoad), 1000);
+                        return;
+                    }
                     updateStatus(false, 'Image failed to load');
                 };
                 img.src = URL.createObjectURL(blob);
@@ -1673,7 +1943,8 @@ namespace ClassicUO.Game.Managers
 
         async function loadMapData() {
             try {
-                const response = await fetch('/api/mapdata');
+                const selfParam = selfClientId ? `?self=${encodeURIComponent(selfClientId)}` : '';
+                const response = await fetch('/api/mapdata' + selfParam);
                 if (!response.ok) throw new Error('Not in game');
 
                 mapData = await response.json();
@@ -1696,14 +1967,12 @@ namespace ClassicUO.Game.Managers
         function updateTitle() {
             if (!mapData) return;
 
-            const names = [];
-            if (mapData.player && mapData.player.name) names.push(mapData.player.name);
-            if (mapData.otherPlayers) {
-                mapData.otherPlayers.forEach(p => { if (p.name) names.push(p.name); });
-            }
+            // The tab belongs to one client, so only that client's player belongs in the title.
+            const selfPlayer = getSelfPlayer();
+            const name = selfPlayer && selfPlayer.name;
 
-            document.getElementById('mapTitleText').textContent = names.length
-                ? `TazUO Web Map - ${names.join(', ')}`
+            document.getElementById('mapTitleText').textContent = name
+                ? `TazUO Web Map - ${name}`
                 : 'TazUO Web Map';
         }
 
@@ -2758,9 +3027,9 @@ namespace ClassicUO.Game.Managers
         // Initialize
         loadJournalSize();
         loadMinimizeStates();
-        loadMapTexture();
-        loadMapData();
         connectEventStream();
+        // Load the viewer's data first so the texture request asks for the right map.
+        loadMapData().then(() => loadMapTexture(0, true));
 
         // Reload map texture every 30 seconds in case it changes
         setInterval(loadMapTexture, 30000);

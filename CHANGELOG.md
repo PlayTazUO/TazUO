@@ -5,6 +5,9 @@ All notable changes to TazUO will be recorded here.
 
 ## 12/11/26
 * ***Fix:*** Corpses now show equipment in the version `Equipconv.def` assigns to the wearer's body (for example female-cut armor on a female corpse) instead of the unconverted piece - [P.R 1275](https://github.com/PlayTazUO/TazUO/pull/1275) ([DavideRei](https://github.com/DavideRei))
+* ***Feature:*** Two new macro actions: `Pretarget` arms the target that the next target cursor from the server answers automatically - choose `Last Target` or `Selected Target` - and `Clear Pretarget` cancels a pending one - [P.R 1279](https://github.com/PlayTazUO/TazUO/pull/1279) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** With multiple clients connected to the web map, each browser tab now shows the client that opened it - its own character, facet, markers and mobiles - instead of the hosting client's, and one client changing facet no longer changes every other tab - [P.R 1278](https://github.com/PlayTazUO/TazUO/pull/1278) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** EnhancedMap chat now has its own window, opened from the world map's right-click menu, showing a rolling log of room messages with an input for sending your own - [P.R 1277](https://github.com/PlayTazUO/TazUO/pull/1277) ([bittiez](https://github.com/bittiez))
 
 ## 12/10/26
 * ***Feature:*** The Gump Position Manager now has an `Auto Close` column - tick it to close a gump automatically whenever the server sends it, and untick it in the saved list to let the gump open again - [P.R 1273](https://github.com/PlayTazUO/TazUO/pull/1273)

@@ -1993,7 +1993,7 @@ def BandageSelf() -> "bool":
     """
     pass
 
-def ClearLeftHand() -> "ApiItem":
+def ClearLeftHand(kr: "bool" = False) -> "ApiItem":
     """
     If you have an item in your left hand, move it to your backpack
     Sets API.Found to the item's serial.
@@ -2008,7 +2008,7 @@ def ClearLeftHand() -> "ApiItem":
     """
     pass
 
-def ClearRightHand() -> "ApiItem":
+def ClearRightHand(kr: "bool" = False) -> "ApiItem":
     """
     If you have an item in your right hand, move it to your backpack
     Sets API.Found to the item's serial.
@@ -2125,7 +2125,7 @@ def GrayMenuResponseCurrent(index: "int") -> "bool":
     """
     pass
 
-def EquipItem(serial: "int") -> None:
+def EquipItem(serial: "int", kr: "bool" = False) -> None:
     """
     Attempt to equip an item. Layer is automatically detected.
     
