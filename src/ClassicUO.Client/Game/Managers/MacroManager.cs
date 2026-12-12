@@ -2561,6 +2561,22 @@ namespace ClassicUO.Game.Managers
                     });
                     break;
 
+                case MacroType.Pretarget:
+                    uint pretargetSerial = macro.SubCode == MacroSubType.PretargetSelectedTarget
+                        ? _world.TargetManager.SelectedTarget
+                        : _world.TargetManager.LastTargetInfo.Serial;
+
+                    if (SerialHelper.IsValid(pretargetSerial))
+                        TargetManager.SetAutoTarget(pretargetSerial, TargetType.Neutral, true);
+                    else
+                        GameActions.Print(_world, TazLang.Get("entity_not_found"));
+
+                    break;
+
+                case MacroType.ClearPretarget:
+                    TargetManager.NextAutoTarget.Clear();
+                    break;
+
                 case MacroType.ToggleAutoWalk:
                     GameScene.Instance.ToggleAutoWalk(null);
                     break;
@@ -3383,17 +3399,30 @@ namespace ClassicUO.Game.Managers
 
         /// <summary>
         /// Display name for a macro sub-type. Skill sub-types keep their hard-coded enum order but
-        /// show the skill name from the client data files.
+        /// show the skill name from the client data files, and pretarget options read as labels
+        /// instead of their compound enum names.
         /// </summary>
         public static string GetSubTypeName(MacroType code, MacroSubType sub, string fallback = null)
         {
-            if (code == MacroType.UseSkill)
+            switch (code)
             {
-                return GetUseSkillName(sub, fallback);
-            }
+                case MacroType.UseSkill:
+                    return GetUseSkillName(sub, fallback);
 
-            return fallback ?? sub.ToString();
+                case MacroType.Pretarget:
+                    return GetPretargetName(sub, fallback);
+
+                default:
+                    return fallback ?? sub.ToString();
+            }
         }
+
+        private static string GetPretargetName(MacroSubType sub, string fallback) => sub switch
+        {
+            MacroSubType.PretargetLastTarget => TazLang.Get("macrostab_pretarget_lasttarget"),
+            MacroSubType.PretargetSelectedTarget => TazLang.Get("macrostab_pretarget_selectedtarget"),
+            _ => fallback ?? sub.ToString()
+        };
 
         public static MacroObject Create(MacroType code)
         {
@@ -3554,6 +3583,11 @@ namespace ClassicUO.Game.Managers
                     offset = (int)MacroSubType.Inspire;
                     count = 1 + (int)MacroSubType.Boarding - (int)MacroSubType.Inspire;
                     break;
+
+                case MacroType.Pretarget:
+                    offset = (int)MacroSubType.PretargetLastTarget;
+                    count = 1 + MacroSubType.PretargetSelectedTarget - MacroSubType.PretargetLastTarget;
+                    break;
             }
         }
     }
@@ -3586,6 +3620,7 @@ namespace ClassicUO.Game.Managers
                 case MacroType.UseObject:
                 case MacroType.LookAtMouse:
                 case MacroType.CastMasterySpell:
+                case MacroType.Pretarget:
 
                     if (sub == MacroSubType.MSC_NONE)
                     {
