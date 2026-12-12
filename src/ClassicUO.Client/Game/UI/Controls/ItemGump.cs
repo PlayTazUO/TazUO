@@ -71,11 +71,8 @@ namespace ClassicUO.Game.UI.Controls
         public bool HighlightOnMouseOver { get; set; }
         public bool CanPickUp { get; set; }
 
-        /// <remarks>
-        ///     Only icons already alive at a profile swap need the push; one built afterwards reads the
-        ///     setting in its constructor. A swap before the first icon exists therefore has nothing to
-        ///     refresh, which is why lazily initializing this subscription cannot miss anything.
-        /// </remarks>
+        // Icons already on screen when the profile changes need updating; ones built later read the
+        // setting in their constructor.
         static ItemGump()
         {
             ProfileManager.CurrentProfileChanged += OnCurrentProfileChanged;
@@ -83,10 +80,7 @@ namespace ClassicUO.Game.UI.Controls
 
         private static void OnCurrentProfileChanged(object sender, EventArgs e) => RefreshClickPadding();
 
-        /// <summary>
-        /// Pushes <see cref="Profile.ItemClickPaddingContainers" /> onto every live item icon.
-        /// Instances built after the change read it in their constructor instead.
-        /// </summary>
+        /// <summary>Pushes <see cref="Profile.ItemClickPaddingContainers" /> onto every live item icon</summary>
         public static void RefreshClickPadding()
         {
             byte padding = CurrentClickPadding;
@@ -97,17 +91,15 @@ namespace ClassicUO.Game.UI.Controls
 
         /// <summary>
         /// The configured padding. Narrowing is safe because <see cref="Profile.MaxItemClickPadding" />
-        /// bounds the setting to what <see cref="Control.HitTestPadding" /> holds.
+        /// keeps it inside a byte.
         /// </summary>
         private static byte CurrentClickPadding =>
             (byte)(ProfileManager.CurrentProfile?.ItemClickPaddingContainers ?? 0);
 
-        /// <remarks>
-        ///     Null and disposed entries are screened here rather than per call site because both the
-        ///     gump list and a control's children can hold them until the next cleanup pass.
-        /// </remarks>
         private static void ApplyClickPadding(IGui control, byte padding)
         {
+            // The gump list and a control's children can both hold null or disposed entries until
+            // the next cleanup pass.
             if (control is not { IsDisposed: false })
                 return;
 
@@ -306,10 +298,10 @@ namespace ClassicUO.Game.UI.Controls
                 y = (int)(y / scale);
             }
 
-            int padding = HitTestPadding; // Local copy to avoid extra deref
+            int padding = HitTestPadding;
 
-            // Screen pixels to sprite pixels, so the margin holds its on-screen size at any container
-            // scale. Floored to one, or scaling up drops a small margin entirely.
+            // The art is tested at its own size, so scale the margin down to match - otherwise it
+            // shrinks on screen. Floored to one, or scaling up drops a small margin entirely.
             int spritePadding = padding == 0 || scale <= 0f ? padding : Math.Max(1, (int)(padding / scale));
 
             if (PixelCheck(x, y, spritePadding))
@@ -422,8 +414,8 @@ namespace ClassicUO.Game.UI.Controls
                     && ProfileManager.CurrentProfile.RelativeDragAndDropItems
                 )
                 {
-                    // Click padding lets the grab land outside the art, and this offset also shifts
-                    // where a drop lands, so keep the grab point on the item itself.
+                    // Padding lets the grab land off the art, and the offset shifts the drop too, so
+                    // keep the grab point on the item.
                     var grab = new Point(
                         Math.Clamp(Mouse.Position.X - ScreenCoordinateX, 0, Width),
                         Math.Clamp(Mouse.Position.Y - ScreenCoordinateY, 0, Height)

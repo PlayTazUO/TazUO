@@ -180,8 +180,8 @@ public class PixelPickerTests
     }
 
     /// <summary>
-    /// Answers each query straight from the source pixels, so it is an oracle for what the picker
-    /// should report rather than for how an earlier implementation reported it.
+    /// Answers each query straight from the source pixels - an oracle for what the picker should
+    /// report, not for how it reports it.
     /// </summary>
     private sealed class ReferencePicker
     {

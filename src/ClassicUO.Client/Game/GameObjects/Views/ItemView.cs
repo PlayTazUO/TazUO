@@ -596,14 +596,13 @@ namespace ClassicUO.Game.GameObjects
         }
 
         /// <summary>
-        /// The graphic this item actually draws, which differs from <see cref="DisplayedGraphic" />
-        /// only for an animated field lying on the ground.
+        /// The graphic this item actually draws, which differs from <see cref="DisplayedGraphic" /> only
+        /// for an animated field lying on the ground.
         /// </summary>
-        /// <returns>The art graphic to render and to hit-test against.</returns>
+        /// <returns>The art graphic to render and to hit-test against</returns>
         /// <remarks>
-        ///     Every hit test has to resolve this the same way the renderer does, or a cached
-        ///     selection re-validated against one graphic while the pixel pass used the other makes
-        ///     the selection alternate frame to frame.
+        ///     Every hit test has to use the same graphic the renderer drew - testing a different one
+        ///     makes the item select and deselect on alternating frames.
         /// </remarks>
         public ushort GetDrawnGraphic()
         {
@@ -634,11 +633,11 @@ namespace ClassicUO.Game.GameObjects
         }
 
         /// <summary>
-        /// Whether the cursor falls on this item's art - by exact pixel, then by the margin
-        /// <see cref="SelectedObject.GroundItemClickPadding" /> adds.
+        /// Whether the cursor falls on this item's art - on a visible pixel, or within the margin
+        /// <see cref="SelectedObject.GroundItemClickPadding" /> allows.
         /// </summary>
-        /// <param name="graphic">Art graphic, with any animated-field substitution already applied.</param>
-        /// <returns>Whether the cursor is over the item.</returns>
+        /// <param name="graphic">Art graphic, with any animated-field substitution already applied</param>
+        /// <returns>Whether the cursor is over the item</returns>
         private bool IsCursorOnItemArt(ushort graphic)
         {
             ref readonly SpriteInfo spriteInfo = ref Client.Game.UO.Arts.GetArt(graphic);
@@ -670,14 +669,13 @@ namespace ClassicUO.Game.GameObjects
 
             Rectangle bounds = Client.Game.UO.Arts.GetRealArtBounds(graphic);
 
-            // An empty entry means the art never reached the atlas builder, so its trimmed bounds
-            // are unknown.
+            // Empty means this art was never scanned for its visible area, so fall back to the whole
+            // sprite.
             if (bounds.Width == 0 || bounds.Height == 0)
                 bounds = new Rectangle(0, 0, spriteInfo.UV.Width, spriteInfo.UV.Height);
 
-            // The trimmed bounds discard almost every object for four compares, so only what survives
-            // pays for the dilated walk - and they contain every opaque pixel, so nothing the
-            // dilation would have accepted is discarded here.
+            // These bounds enclose every visible pixel of the art, so anything outside them is ruled
+            // out with four compares instead of searching the art for a pixel near the cursor.
             if (SelectedObject.IsPointInPaddedBounds(bounds, localX, localY, padding)
                 && Client.Game.UO.Arts.PixelCheck(graphic, localX, localY, extraRange: padding))
             {

@@ -76,10 +76,9 @@ namespace ClassicUO.Game.UI.Controls
     public ref Rectangle Bounds => ref _bounds;
 
     /// <summary>
-    ///     Screen pixels by which <see cref="BoundsContainCursor" /> grows this control's rect. A hit
-    ///     still has to clear the parent's own rect, so a parent that sets no padding of its own
-    ///     confines this to space it already owns, and a pixel-accurate <see cref="Contains" />
-    ///     override has to honour it to have any effect.
+    ///     Screen pixels by which <see cref="BoundsContainCursor" /> grows this control's rect. The
+    ///     parent's own rect still gates the hit, and a pixel-accurate <see cref="Contains" /> override
+    ///     has to honour the padding for it to have any effect.
     /// </summary>
     public byte HitTestPadding { get; protected set; }
 
@@ -610,8 +609,8 @@ namespace ClassicUO.Game.UI.Controls
     /// <summary>
     ///     The rect gate <see cref="HitTest" /> applies, for callers that need to repeat it
     /// </summary>
-    /// <param name="localX">Point X, parent-relative and with the scroll offset already removed</param>
-    /// <param name="localY">Point Y, parent-relative and with the scroll offset already removed</param>
+    /// <param name="localX">Point X, parent-relative and with the scroll offset removed</param>
+    /// <param name="localY">Point Y, same space as <paramref name="localX" /></param>
     /// <returns>Whether the point is inside the bounds grown by <see cref="HitTestPadding" /></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool BoundsContainCursor(int localX, int localY)

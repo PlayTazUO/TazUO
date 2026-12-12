@@ -61,9 +61,8 @@ namespace ClassicUO.Game.Scenes
         // World mouse-selection cache: the per-object pixel pass (CheckMouseSelection) is skipped
         // while neither the cursor nor the view transform moved, and last frame's selection is
         // reused. _selectionDirty is raised by GetViewPort when the view transform changes.
-        // Best claim that only matched through the ground click padding. Held apart from
-        // SelectedObject.Object so the padded reach cannot outrank something the cursor is really
-        // over, and applied after the walk only where the exact pass found nothing but ground.
+        // Best item found only because the click padding widened its clickable area. Kept out of
+        // SelectedObject.Object so it cannot beat an item the cursor is directly over.
         private GameObject _paddedSelection;
 
         private bool _runWorldSelection;
@@ -815,6 +814,8 @@ namespace ClassicUO.Game.Scenes
                 && obj.CheckMouseSelection()
             )
             {
+                // Don't select it yet - FillGameObjectList falls back to this only if the cursor turns
+                // out to be over nothing but floor. Frontmost wins, same rule as a direct hit.
                 if (SelectedObject.MatchedByPadding)
                 {
                     SelectedObject.MatchedByPadding = false;
@@ -896,16 +897,15 @@ namespace ClassicUO.Game.Scenes
         }
 
         /// <summary>
-        /// Whether a selection result is only the ground the cursor happens to rest on, and so should
-        /// give way to an item that the click padding brought within reach.
+        /// Whether the cursor is over nothing but floor, so a nearby item that only the click padding
+        /// brought within reach may be selected instead.
         /// </summary>
         /// <remarks>
-        ///     Terrain always claims the cursor's own tile, and a floor claims it indoors, so without
-        ///     this the padded reach would never win anything. Surfaces are identified from tiledata;
-        ///     naming the three object kinds is only how their tiledata is reached.
+        ///     Terrain always covers the cursor's own tile, and a floor covers it indoors, so without
+        ///     this the padding could never win anything.
         /// </remarks>
-        /// <param name="obj">The exact pass's winner, or <see langword="null" /> when it found none.</param>
-        /// <returns>Whether a padded claim may replace it.</returns>
+        /// <param name="obj">What the cursor is directly over, or <see langword="null" /> if nothing</param>
+        /// <returns>Whether an item found through the padding may replace it</returns>
         private static bool IsNothingButGround(GameObject obj) =>
             obj switch
             {
@@ -944,8 +944,8 @@ namespace ClassicUO.Game.Scenes
                 height
             );
 
-            // Same margin as the pixel pass, or a cursor resting in the padded fringe deselects on the
-            // next frame and re-selects on the one after.
+            // Same margin the hit test used, or an item selected only thanks to the padding is
+            // dropped on the next frame and selected again on the one after.
             int padding = SelectedObject.GroundItemClickPadding;
 
             if (SelectedObject.IsPointInPaddedBounds(rect, mouse.X, mouse.Y, padding))

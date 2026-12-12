@@ -232,7 +232,6 @@ public static class VideoTab
     ///     Sliders widening the clickable area around item art, in screen pixels. 0 is the
     ///     pixel-perfect hit test.
     /// </summary>
-    /// <returns>The section.</returns>
     private static OptionFragment GetItemClickPaddingSection()
     {
         Profile profile = ProfileManager.CurrentProfile;

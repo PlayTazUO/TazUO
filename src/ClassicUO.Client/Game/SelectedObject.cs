@@ -12,15 +12,15 @@ namespace ClassicUO.Game
         public static Point TranslatedMousePositionByViewport;
 
         /// <summary>
-        ///     Extra world pixels a ground item's clickable area is grown by, already converted from
-        ///     the profile's screen-pixel setting through the camera zoom.
+        ///     Extra world pixels a ground item's clickable area grows by, already converted from the
+        ///     profile's screen-pixel setting through the camera zoom.
         /// </summary>
         public static int GroundItemClickPadding;
 
         /// <summary>
-        ///     Set by a world object whose mouse test only matched because of
-        ///     <see cref="GroundItemClickPadding" />, so the selection pass can rank such a claim below
-        ///     anything the cursor is genuinely over. Read and cleared by the pass.
+        ///     Set by a ground item whose hit test only succeeded thanks to
+        ///     <see cref="GroundItemClickPadding" />. The scene reads and clears it, and ranks such an
+        ///     item below anything the cursor is directly over.
         /// </summary>
         public static bool MatchedByPadding;
 
@@ -51,13 +51,13 @@ namespace ClassicUO.Game
 
         /// <summary>
         ///     Tests a point against <paramref name="bounds" /> grown by <paramref name="padding" /> on
-        ///     every side.
+        ///     every side. Every argument is in the same space.
         /// </summary>
-        /// <param name="bounds">Sprite-space bounds of the art.</param>
-        /// <param name="x">Point X, in the same space as <paramref name="bounds" />.</param>
-        /// <param name="y">Point Y, in the same space as <paramref name="bounds" />.</param>
-        /// <param name="padding">Pixels to grow by, in the same space.</param>
-        /// <returns>Whether the point falls inside the grown bounds.</returns>
+        /// <param name="bounds">Bounds of the art</param>
+        /// <param name="x">Point X</param>
+        /// <param name="y">Point Y</param>
+        /// <param name="padding">Pixels to grow by</param>
+        /// <returns>Whether the point falls inside the grown bounds</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool IsPointInPaddedBounds(in Rectangle bounds, int x, int y, int padding) =>
             x >= bounds.X - padding

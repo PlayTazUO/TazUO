@@ -26,15 +26,15 @@ namespace ClassicUO.Renderer
         /// Whether the texture has an opaque pixel at the given point, or within
         /// <paramref name="extraRange" /> of it.
         /// </summary>
-        /// <param name="textureId">Texture the query applies to.</param>
-        /// <param name="x">Query X in sprite pixels.</param>
-        /// <param name="y">Query Y in sprite pixels.</param>
-        /// <param name="scale">Divides the query point before testing, for scaled draws.</param>
+        /// <param name="textureId">Texture the query applies to</param>
+        /// <param name="x">Query X in sprite pixels</param>
+        /// <param name="y">Query Y in sprite pixels</param>
+        /// <param name="scale">Divides the query point before testing, for scaled draws</param>
         /// <param name="extraRange">
-        ///     Box radius to accept around any opaque pixel. 0 resumes the span walk at the queried
-        ///     row; anything higher widens it to the rows the radius spans.
+        ///     Also accept an opaque pixel up to this many pixels away, measured as a box. 0 reads only
+        ///     the queried row; anything higher reads every row within that distance.
         /// </param>
-        /// <returns>Whether an accepted pixel is opaque.</returns>
+        /// <returns>Whether an accepted pixel is opaque</returns>
         public bool Get(ulong textureId, int x, int y, double scale = 1f, int extraRange = 0)
         {
             int? index = _ids.Get(textureId);
@@ -53,12 +53,12 @@ namespace ClassicUO.Renderer
 
             if (extraRange != 0)
             {
-                // The dilated query reaches extraRange outside the sprite, so it gets a looser bound
-                // than the exact one below.
+                // An extraRange query can match from extraRange outside the sprite, so it needs the
+                // looser bound.
                 if (x < -extraRange || x >= width + extraRange || y < -extraRange || y >= height + extraRange)
                     return false;
 
-                return GetDilated(textureId, index.Value, x, y, width, height, extraRange);
+                return GetWithinRange(textureId, index.Value, x, y, width, height, extraRange);
             }
 
             if (x < 0 || x >= width || y < 0 || y >= height)
@@ -78,8 +78,8 @@ namespace ClassicUO.Renderer
             bool inTransparentSpan = row.InTransparentSpan;
             int target = x + y * width;
 
-            // A span covers [current, current + spanLength), so the target is only ruled out of a span
-            // once current has passed it, never when it has merely reached it.
+            // A span covers [current, current + spanLength), so the target is only ruled out of it
+            // once current has passed it, not when it has merely reached it.
             while (current <= target)
             {
                 int spanLength = ReadIntegerFromData(ref textureIdx);
@@ -94,13 +94,10 @@ namespace ClassicUO.Renderer
         }
 
         /// <summary>
-        /// Exact span walk from the texture's first pixel, for a texture with no recorded row data.
+        /// Exact span walk from the texture's first pixel, for a texture with no recorded row data
         /// </summary>
-        /// <param name="textureIdx">Offset of the texture's entry in the RLE stream.</param>
-        /// <param name="x">Query X in sprite pixels.</param>
-        /// <param name="y">Query Y in sprite pixels.</param>
-        /// <param name="width">Sprite width.</param>
-        /// <returns>Whether the queried pixel is opaque.</returns>
+        /// <param name="textureIdx">Offset of the texture's entry in the RLE stream</param>
+        /// <returns>Whether the queried pixel is opaque</returns>
         private bool GetWalk(int textureIdx, int x, int y, int width)
         {
             // Skip the width/height varints at the head of the texture data.
@@ -127,22 +124,16 @@ namespace ClassicUO.Renderer
         }
 
         /// <summary>
-        /// Whether any opaque pixel lies within <paramref name="extraRange" /> of the query point.
+        /// Whether any opaque pixel lies within <paramref name="extraRange" /> of the query point
         /// </summary>
         /// <remarks>
-        ///     Only rows within the radius can contribute, so the walk resumes at the first of them
-        ///     and stops after the last - bounding it to 2 * extraRange + 1 rows rather than to
-        ///     everything preceding the cursor.
+        ///     Only rows within the radius can contribute, so the walk resumes at the first of them and
+        ///     stops after the last - bounding it to 2 * extraRange + 1 rows.
         /// </remarks>
-        /// <param name="textureId">Texture whose row jump points to use.</param>
-        /// <param name="textureIdx">Offset of the texture's entry in the RLE stream.</param>
-        /// <param name="x">Query X in sprite pixels.</param>
-        /// <param name="y">Query Y in sprite pixels.</param>
-        /// <param name="width">Sprite width.</param>
-        /// <param name="height">Sprite height.</param>
-        /// <param name="extraRange">Box radius to accept around any opaque pixel.</param>
-        /// <returns>Whether an accepted pixel is opaque.</returns>
-        private bool GetDilated(ulong textureId, int textureIdx, int x, int y, int width, int height, int extraRange)
+        /// <param name="textureIdx">Offset of the texture's entry in the RLE stream</param>
+        /// <param name="extraRange">Box radius to accept around any opaque pixel</param>
+        /// <returns>Whether an accepted pixel is opaque</returns>
+        private bool GetWithinRange(ulong textureId, int textureIdx, int x, int y, int width, int height, int extraRange)
         {
             int firstRow = Math.Max(0, y - extraRange);
             int lastRow = Math.Min(height - 1, y + extraRange);
@@ -192,16 +183,12 @@ namespace ClassicUO.Renderer
 
         /// <summary>
         /// Whether any pixel of an opaque span lies within <paramref name="extraRange" /> of the query
-        /// point, measured as a box. A span is a linear run and so may cover several rows; only those
-        /// inside the query's vertical window are examined.
+        /// point, as a box. A span is a linear run and may cover several rows; only those inside the
+        /// query's vertical window are examined.
         /// </summary>
-        /// <param name="spanStart">Linear index of the span's first pixel.</param>
-        /// <param name="spanEnd">Linear index of the span's last pixel, inclusive.</param>
-        /// <param name="x">Query X in sprite pixels.</param>
-        /// <param name="y">Query Y in sprite pixels.</param>
-        /// <param name="width">Sprite width.</param>
-        /// <param name="extraRange">Box radius around the query point.</param>
-        /// <returns>Whether the span reaches the query point's box.</returns>
+        /// <param name="spanStart">Linear index of the span's first pixel</param>
+        /// <param name="spanEnd">Linear index of the span's last pixel, inclusive</param>
+        /// <returns>Whether the span reaches the query point's box</returns>
         private static bool SpanWithinRange(int spanStart, int spanEnd, int x, int y, int width, int extraRange)
         {
             int firstRow = Math.Max(spanStart / width, y - extraRange);

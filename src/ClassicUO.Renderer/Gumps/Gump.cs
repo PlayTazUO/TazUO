@@ -104,15 +104,15 @@ namespace ClassicUO.Renderer.Gumps
         ///     Whether the gump art has an opaque pixel at the given point, or within
         ///     <paramref name="extraRange" /> of it.
         /// </summary>
-        /// <param name="idx">Gump graphic ID.</param>
-        /// <param name="x">Query X in sprite pixels.</param>
-        /// <param name="y">Query Y in sprite pixels.</param>
-        /// <param name="scale">Divides the query point before testing, for scaled draws.</param>
+        /// <param name="idx">Gump graphic ID</param>
+        /// <param name="x">Query X in sprite pixels</param>
+        /// <param name="y">Query Y in sprite pixels</param>
+        /// <param name="scale">Divides the query point before testing, for scaled draws</param>
         /// <param name="extraRange">
-        ///     Box radius to accept around any opaque pixel. 0 takes the fast exact path; anything
-        ///     higher walks every row the radius spans, so cost grows with it.
+        ///     Also accept a visible pixel up to this many pixels away from the point. 0 tests the one
+        ///     pixel and is cheap; anything higher scans the art, so keep it off hot paths.
         /// </param>
-        /// <returns>Whether an accepted pixel is opaque.</returns>
+        /// <returns>Whether an accepted pixel is opaque</returns>
         public bool PixelCheck(uint idx, int x, int y, double scale = 1f, int extraRange = 0) =>
             _picker.Get(idx, x, y, scale, extraRange);
 

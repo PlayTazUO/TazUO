@@ -1059,9 +1059,9 @@ namespace ClassicUO.Game.Scenes
                 _lastTranslatedCameraVersion = Camera.TransformVersion;
             }
 
-            // The selection pass works in world pixels and the camera draws the world at 1/Zoom, so
-            // one screen pixel of the setting spans Zoom world pixels. World pixels are the finest
-            // unit available, so zoomed in far enough the setting floors to one rather than to none.
+            // Hit tests measure in world pixels while the camera draws the world at 1/Zoom, so one
+            // screen pixel of the setting is Zoom world pixels. Floored to one, or zooming in far
+            // enough rounds the setting away entirely.
             int groundClickPadding = currentProfile?.ItemClickPaddingGround ?? 0;
 
             SelectedObject.GroundItemClickPadding = groundClickPadding == 0
