@@ -1,29 +1,27 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
 using ClassicUO.Configuration;
-using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Input;
-using ClassicUO.Assets;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
-using ClassicUO.Game.Scenes;
 
 namespace ClassicUO.Game.UI.Controls
 {
     public class ItemGump : Control
     {
         private ushort _graphic;
-        private readonly bool _is_gump;
+        private readonly bool _isGump;
         private readonly Gump _gump;
 
-        public ItemGump(Gump gump, uint serial, ushort graphic, ushort hue, int x, int y, bool is_gump = false)
+        public ItemGump(Gump gump, uint serial, ushort graphic, ushort hue, int x, int y, bool isGump = false)
         {
             _gump = gump;
-            _is_gump = is_gump;
+            _isGump = isGump;
 
             AcceptMouseInput = true;
             X = (short)x;
@@ -36,6 +34,7 @@ namespace ClassicUO.Game.UI.Controls
 
             Graphic = graphic;
             Hue = hue;
+            HitTestPadding = CurrentClickPadding;
 
             SetTooltip(serial);
         }
@@ -47,7 +46,7 @@ namespace ClassicUO.Game.UI.Controls
             {
                 _graphic = value;
 
-                ref readonly SpriteInfo spriteInfo = ref _is_gump
+                ref readonly SpriteInfo spriteInfo = ref _isGump
                     ? ref Client.Game.UO.Gumps.GetGump(value)
                     : ref Client.Game.UO.Arts.GetArt(value);
 
@@ -63,7 +62,7 @@ namespace ClassicUO.Game.UI.Controls
 
                 // A custom or newer item graphic can exceed the loaded tiledata (a truncated or
                 // non-standard file), so look it up through the bounds-checked accessor.
-                IsPartialHue = !_is_gump && Client.Game.UO.FileManager.TileData.GetStaticTile(value).IsPartialHue;
+                IsPartialHue = !_isGump && Client.Game.UO.FileManager.TileData.GetStaticTile(value).IsPartialHue;
             }
         }
 
@@ -71,6 +70,47 @@ namespace ClassicUO.Game.UI.Controls
         public bool IsPartialHue { get; set; }
         public bool HighlightOnMouseOver { get; set; }
         public bool CanPickUp { get; set; }
+
+        // Icons already on screen when the profile changes need updating; ones built later read the
+        // setting in their constructor.
+        static ItemGump()
+        {
+            ProfileManager.CurrentProfileChanged += OnCurrentProfileChanged;
+        }
+
+        private static void OnCurrentProfileChanged(object sender, EventArgs e) => RefreshClickPadding();
+
+        /// <summary>Pushes <see cref="Profile.ItemClickPaddingContainers" /> onto every live item icon</summary>
+        public static void RefreshClickPadding()
+        {
+            byte padding = CurrentClickPadding;
+            foreach (IGui gump in UIManager.Gumps)
+                ApplyClickPadding(gump, padding);
+        }
+
+
+        /// <summary>
+        /// The configured padding. Narrowing is safe because <see cref="Profile.MaxItemClickPadding" />
+        /// keeps it inside a byte.
+        /// </summary>
+        private static byte CurrentClickPadding =>
+            (byte)(ProfileManager.CurrentProfile?.ItemClickPaddingContainers ?? 0);
+
+        private static void ApplyClickPadding(IGui control, byte padding)
+        {
+            // The gump list and a control's children can both hold null or disposed entries until
+            // the next cleanup pass.
+            if (control is not { IsDisposed: false })
+                return;
+
+            if (control is ItemGump item)
+                item.HitTestPadding = padding;
+
+            List<IGui> children = control.Children;
+
+            foreach (IGui child in children)
+                ApplyClickPadding(child, padding);
+        }
 
         public override void Update()
         {
@@ -81,28 +121,28 @@ namespace ClassicUO.Game.UI.Controls
 
             base.Update();
 
-            if (_gump.World.InGame)
-            {
-                if (
-                    CanPickUp
-                    && !Client.Game.UO.GameCursor.ItemHold.Enabled
-                    && Mouse.LButtonPressed
-                    && UIManager.LastControlMouseDown(MouseButtonType.Left) == this
-                    && (
-                        Mouse.LastLeftButtonClickTime != 0xFFFF_FFFF
-                            && Mouse.LastLeftButtonClickTime != 0
-                            && Mouse.LastLeftButtonClickTime + Mouse.MOUSE_DELAY_DOUBLE_CLICK
-                                < Time.Ticks
-                        || CanPickup()
-                    )
+            if (!_gump.World.InGame)
+                return;
+
+            if (
+                CanPickUp
+                && !Client.Game.UO.GameCursor.ItemHold.Enabled
+                && Mouse.LButtonPressed
+                && UIManager.LastControlMouseDown(MouseButtonType.Left) == this
+                && (
+                    Mouse.LastLeftButtonClickTime != 0xFFFF_FFFF
+                    && Mouse.LastLeftButtonClickTime != 0
+                    && Mouse.LastLeftButtonClickTime + Mouse.MOUSE_DELAY_DOUBLE_CLICK
+                    < Time.Ticks
+                    || CanPickup()
                 )
-                {
-                    AttemptPickUp();
-                }
-                else if (MouseIsOver)
-                {
-                    SelectedObject.Object = _gump.World.Get(LocalSerial);
-                }
+            )
+            {
+                AttemptPickUp();
+            }
+            else if (MouseIsOver)
+            {
+                SelectedObject.Object = _gump.World.Get(LocalSerial);
             }
         }
 
@@ -126,7 +166,7 @@ namespace ClassicUO.Game.UI.Controls
 
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(hue, partialHue, 1);
 
-            ref readonly SpriteInfo spriteInfo = ref _is_gump
+            ref readonly SpriteInfo spriteInfo = ref _isGump
                 ? ref Client.Game.UO.Gumps.GetGump(Graphic)
                 : ref Client.Game.UO.Arts.GetArt(Graphic);
 
@@ -140,7 +180,8 @@ namespace ClassicUO.Game.UI.Controls
                     && !item.IsCoin
                     && item.Amount > 1
                     && item.ItemData.IsStackable;
-                var stackedRect = rect;
+
+                Rectangle stackedRect = rect;
 
                 if (stacked)
                 {
@@ -197,7 +238,7 @@ namespace ClassicUO.Game.UI.Controls
             if (
                 profile == null
                 || !profile.GridHighlightLowContrastItems
-                || _is_gump
+                || _isGump
                 || _gump is not ContainerGump container
             )
             {
@@ -232,7 +273,7 @@ namespace ClassicUO.Game.UI.Controls
 
         public override bool Contains(int x, int y)
         {
-            ref readonly SpriteInfo spriteInfo = ref _is_gump
+            ref readonly SpriteInfo spriteInfo = ref _isGump
                 ? ref Client.Game.UO.Gumps.GetGump(Graphic)
                 : ref Client.Game.UO.Arts.GetArt(Graphic);
 
@@ -244,54 +285,42 @@ namespace ClassicUO.Game.UI.Controls
             x -= Offset.X;
             y -= Offset.Y;
 
+            float scale = 1f;
+
             if (
                 ProfileManager.CurrentProfile != null
                 && ProfileManager.CurrentProfile.ScaleItemsInsideContainers
             )
             {
-                float scale = UIManager.ContainerScale;
+                scale = UIManager.ContainerScale;
 
                 x = (int)(x / scale);
                 y = (int)(y / scale);
             }
 
-            if (_is_gump)
-            {
-                if (Client.Game.UO.Gumps.PixelCheck(Graphic, x, y))
-                {
-                    return true;
-                }
+            int padding = HitTestPadding;
 
-                Item item = _gump.World.Items.Get(LocalSerial);
+            // The art is tested at its own size, so scale the margin down to match - otherwise it
+            // shrinks on screen. Floored to one, or scaling up drops a small margin entirely.
+            int spritePadding = padding == 0 || scale <= 0f ? padding : Math.Max(1, (int)(padding / scale));
 
-                if (item != null && !item.IsCoin && item.Amount > 1 && item.ItemData.IsStackable)
-                {
-                    if (Client.Game.UO.Gumps.PixelCheck(Graphic, x - 5, y - 5))
-                    {
-                        return true;
-                    }
-                }
-            }
-            else
-            {
-                if (Client.Game.UO.Arts.PixelCheck(Graphic, x, y))
-                {
-                    return true;
-                }
+            if (PixelCheck(x, y, spritePadding))
+                return true;
 
-                Item item = _gump.World.Items.Get(LocalSerial);
+            Item item = _gump.World.Items.Get(LocalSerial);
 
-                if (item != null && !item.IsCoin && item.Amount > 1 && item.ItemData.IsStackable)
-                {
-                    if (Client.Game.UO.Arts.PixelCheck(Graphic, x - 5, y - 5))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            // A stack draws a second copy 5px down-right, so its art covers that offset too.
+            return item != null
+                && !item.IsCoin
+                && item.Amount > 1
+                && item.ItemData.IsStackable
+                && PixelCheck(x - 5, y - 5, spritePadding);
         }
+
+        private bool PixelCheck(int x, int y, int extraRange) =>
+            _isGump
+                ? Client.Game.UO.Gumps.PixelCheck(Graphic, x, y, extraRange: extraRange)
+                : Client.Game.UO.Arts.PixelCheck(Graphic, x, y, extraRange: extraRange);
 
         public override void OnMouseUp(int x, int y, MouseButtonType button)
         {
@@ -363,7 +392,7 @@ namespace ClassicUO.Game.UI.Controls
         {
             if (CanPickUp)
             {
-                ref readonly SpriteInfo spriteInfo = ref _is_gump
+                ref readonly SpriteInfo spriteInfo = ref _isGump
                     ? ref Client.Game.UO.Gumps.GetGump(Graphic)
                     : ref Client.Game.UO.Arts.GetArt(Graphic);
 
@@ -385,16 +414,20 @@ namespace ClassicUO.Game.UI.Controls
                     && ProfileManager.CurrentProfile.RelativeDragAndDropItems
                 )
                 {
-                    var p = new Point(
-                        centerX - (Mouse.Position.X - ScreenCoordinateX),
-                        centerY - (Mouse.Position.Y - ScreenCoordinateY)
+                    // Padding lets the grab land off the art, and the offset shifts the drop too, so
+                    // keep the grab point on the item.
+                    var grab = new Point(
+                        Math.Clamp(Mouse.Position.X - ScreenCoordinateX, 0, Width),
+                        Math.Clamp(Mouse.Position.Y - ScreenCoordinateY, 0, Height)
                     );
 
-                    GameActions.PickUp(_gump.World, LocalSerial, centerX, centerY, offset: p, isGump: _is_gump);
+                    var p = new Point(centerX - grab.X, centerY - grab.Y);
+
+                    GameActions.PickUp(_gump.World, LocalSerial, centerX, centerY, offset: p, isGump: _isGump);
                 }
                 else
                 {
-                    GameActions.PickUp(_gump.World, LocalSerial, centerX, centerY, isGump: _is_gump);
+                    GameActions.PickUp(_gump.World, LocalSerial, centerX, centerY, isGump: _isGump);
                 }
             }
         }

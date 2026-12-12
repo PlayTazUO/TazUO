@@ -10,6 +10,20 @@ namespace ClassicUO.Game
     internal static class SelectedObject
     {
         public static Point TranslatedMousePositionByViewport;
+
+        /// <summary>
+        ///     Extra world pixels a ground item's clickable area grows by, already converted from the
+        ///     profile's screen-pixel setting through the camera zoom.
+        /// </summary>
+        public static int GroundItemClickPadding;
+
+        /// <summary>
+        ///     Set by a ground item whose hit test only succeeded thanks to
+        ///     <see cref="GroundItemClickPadding" />. The scene reads and clears it, and ranks such an
+        ///     item below anything the cursor is directly over.
+        /// </summary>
+        public static bool MatchedByPadding;
+
         public static BaseGameObject Object;
         public static BaseGameObject LastLeftDownObject;
         public static Entity HealthbarObject;
@@ -35,13 +49,29 @@ namespace ClassicUO.Game
         }
 
 
+        /// <summary>
+        ///     Tests a point against <paramref name="bounds" /> grown by <paramref name="padding" /> on
+        ///     every side. Every argument is in the same space.
+        /// </summary>
+        /// <param name="bounds">Bounds of the art</param>
+        /// <param name="x">Point X</param>
+        /// <param name="y">Point Y</param>
+        /// <param name="padding">Pixels to grow by</param>
+        /// <returns>Whether the point falls inside the grown bounds</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool IsPointInPaddedBounds(in Rectangle bounds, int x, int y, int padding) =>
+            x >= bounds.X - padding
+            && x < bounds.X + bounds.Width + padding
+            && y >= bounds.Y - padding
+            && y < bounds.Y + bounds.Height + padding;
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool IsPointInLand(int x, int y)
         {
             x = TranslatedMousePositionByViewport.X - x;
             y = TranslatedMousePositionByViewport.Y - y;
 
-            return x >= 0 && x < 44 && y >= 0 && y < 44 && _InternalArea[x, y];
+            return x is >= 0 and < 44 && y is >= 0 and < 44 && _InternalArea[x, y];
         }
 
         public static bool IsPointInStretchedLand(ref UltimaBatcher2D.YOffsets yOffsets, int x, int y)

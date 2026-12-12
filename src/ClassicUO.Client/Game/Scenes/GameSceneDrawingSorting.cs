@@ -13,6 +13,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System.Collections.Generic;
 using ClassicUO.Assets;
+using ClassicUO.IO;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -60,6 +61,10 @@ namespace ClassicUO.Game.Scenes
         // World mouse-selection cache: the per-object pixel pass (CheckMouseSelection) is skipped
         // while neither the cursor nor the view transform moved, and last frame's selection is
         // reused. _selectionDirty is raised by GetViewPort when the view transform changes.
+        // Best item found only because the click padding widened its clickable area. Kept out of
+        // SelectedObject.Object so it cannot beat an item the cursor is directly over.
+        private GameObject _paddedSelection;
+
         private bool _runWorldSelection;
         private bool _selectionDirty = true;
         private Point _lastSelectionMousePosition = new Point(int.MinValue, int.MinValue);
@@ -632,8 +637,7 @@ namespace ClassicUO.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static ref readonly SpriteInfo GetCullArt(ushort graphic)
         {
-            ref var index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
-
+            ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
             return ref Client.Game.UO.Arts.GetArt((ushort)(graphic + index.AnimOffset));
         }
 
@@ -810,7 +814,15 @@ namespace ClassicUO.Game.Scenes
                 && obj.CheckMouseSelection()
             )
             {
-                if (SelectedObject.Object is GameObject prev)
+                // Don't select it yet - FillGameObjectList falls back to this only if the cursor turns
+                // out to be over nothing but floor. Frontmost wins, same rule as a direct hit.
+                if (SelectedObject.MatchedByPadding)
+                {
+                    SelectedObject.MatchedByPadding = false;
+                    if (_paddedSelection == null || obj.CalculateDepthZ() >= _paddedSelection.CalculateDepthZ())
+                        _paddedSelection = obj;
+                }
+                else if (SelectedObject.Object is GameObject prev)
                 {
                     if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
                     {
@@ -884,30 +896,30 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
+        /// <summary>
+        /// Whether the cursor is over nothing but floor, so a nearby item that only the click padding
+        /// brought within reach may be selected instead.
+        /// </summary>
+        /// <remarks>
+        ///     Terrain always covers the cursor's own tile, and a floor covers it indoors, so without
+        ///     this the padding could never win anything.
+        /// </remarks>
+        /// <param name="obj">What the cursor is directly over, or <see langword="null" /> if nothing</param>
+        /// <returns>Whether an item found through the padding may replace it</returns>
+        private static bool IsNothingButGround(GameObject obj) =>
+            obj switch
+            {
+                null => true,
+                Land => true,
+                Static staticObject => staticObject.ItemData.IsSurface,
+                Multi multi => multi.ItemData.IsSurface,
+                Item item => item.ItemData.IsSurface, // e.g., Rugs or other 'floor' items
+                _ => false
+            };
+
         private static bool IsPointInItemArtBounds(Item item, in Point mouse)
         {
-            ushort graphic = item.DisplayedGraphic;
-
-            if (item.OnGround && item.ItemData.IsAnimated)
-            {
-                if (
-                    ProfileManager.CurrentProfile.FieldsType == 2
-                    && (StaticFilters.IsFireField(item.Graphic)
-                        || StaticFilters.IsParalyzeField(item.Graphic)
-                        || StaticFilters.IsEnergyField(item.Graphic)
-                        || StaticFilters.IsPoisonField(item.Graphic)
-                        || StaticFilters.IsWallOfStone(item.Graphic))
-                )
-                {
-                    graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                }
-                else
-                {
-                    graphic += (ushort)Client.Game.UO.FileManager.Arts.File
-                        .GetValidRefEntry(graphic + 0x4000)
-                        .AnimOffset;
-                }
-            }
+            ushort graphic = item.GetDrawnGraphic();
 
             ref readonly SpriteInfo info = ref Client.Game.UO.Arts.GetArt(graphic);
 
@@ -925,24 +937,26 @@ namespace ClassicUO.Game.Scenes
 
             // The art is anchored at its center offset (index.Width = (w >> 1) - 22, index.Height = h - 44),
             // so the picker's bounds rect is the full sprite shifted by that anchor.
-            Rectangle rect = new Rectangle(
+            var rect = new Rectangle(
                 position.X + 22 - (width >> 1),
                 position.Y + 44 - height,
                 width,
                 height
             );
 
-            if (rect.Contains(mouse))
-            {
+            // Same margin the hit test used, or an item selected only thanks to the padding is
+            // dropped on the next frame and selected again on the one after.
+            int padding = SelectedObject.GroundItemClickPadding;
+
+            if (SelectedObject.IsPointInPaddedBounds(rect, mouse.X, mouse.Y, padding))
                 return true;
-            }
 
             // Stacked piles repeat the art 5px up-left, matching the second PixelCheck in ItemView.
-            return !item.IsMulti
-                && !item.IsCoin
-                && item.Amount > 1
-                && item.ItemData.IsStackable
-                && new Rectangle(rect.X - 5, rect.Y - 5, width, height).Contains(mouse);
+            if (item.IsMulti || item.IsCoin || item.Amount <= 1 || !item.ItemData.IsStackable)
+                return false;
+
+            var stackedRect = new Rectangle(rect.X - 5, rect.Y - 5, width, height);
+            return SelectedObject.IsPointInPaddedBounds(stackedRect, mouse.X, mouse.Y, padding);
         }
 
         // Records a drawn opaque tile (terrain/static/multi) as a light occluder, bucketed by isometric column (X - Y).
