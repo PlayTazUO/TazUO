@@ -1707,7 +1707,20 @@ namespace ClassicUO.Game.UI.Gumps
 
                 int configuredLimit = ProfileManager.CurrentProfile == null ? 1000 : ProfileManager.CurrentProfile.GridContainerSlotLimit;
                 int slotLimit = Math.Max(1, Math.Min(1000, configuredLimit));
-                amount = Math.Max(1, Math.Min(slotLimit, containerContents.Count));
+                int requestedAmount = Math.Max(1, containerContents.Count);
+
+                // Keep saved gaps for current items so resizing does not overwrite their positions.
+                foreach (Item item in containerContents)
+                {
+                    if (gridContainer.gridContainerEntry.Slots.TryGetValue(item.Serial, out GridContainerSlotEntry savedPosition))
+                    {
+                        int savedSlot = savedPosition.Slot;
+                        if (savedSlot >= 0 && savedSlot < slotLimit)
+                            requestedAmount = Math.Max(requestedAmount, savedSlot + 1);
+                    }
+                }
+
+                amount = Math.Min(slotLimit, requestedAmount);
 
                 for (int i = gridSlots.Count - 1; i >= amount; i--)
                 {
