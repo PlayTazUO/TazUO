@@ -22,7 +22,20 @@ namespace ClassicUO.Renderer
         // the span walk at the cursor's row instead of re-walking the whole texture from pixel 0.
         private readonly FastUlongLookupTable<RowInfo[]> _rows = new(shortIdBiased);
 
-        public bool Get(ulong textureId, int x, int y, int extraRange = 0, double scale = 1f)
+        /// <summary>
+        /// Whether the texture has an opaque pixel at the given point, or within
+        /// <paramref name="extraRange" /> of it.
+        /// </summary>
+        /// <param name="textureId">Texture the query applies to.</param>
+        /// <param name="x">Query X in sprite pixels.</param>
+        /// <param name="y">Query Y in sprite pixels.</param>
+        /// <param name="scale">Divides the query point before testing, for scaled draws.</param>
+        /// <param name="extraRange">
+        ///     Box radius to accept around any opaque pixel. 0 resumes the span walk at the queried
+        ///     row; anything higher widens it to the rows the radius spans.
+        /// </param>
+        /// <returns>Whether an accepted pixel is opaque.</returns>
+        public bool Get(ulong textureId, int x, int y, double scale = 1f, int extraRange = 0)
         {
             int? index = _ids.Get(textureId);
             if (!index.HasValue)

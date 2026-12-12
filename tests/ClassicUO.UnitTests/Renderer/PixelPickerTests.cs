@@ -162,8 +162,8 @@ public class PixelPickerTests
                 double scale = _rng.Next(4) == 0 ? 0.5 : 1.0;
 
                 Assert.Equal(
-                    reference.Get(id, x, y, extra, scale),
-                    picker.Get(id, x, y, extra, scale)
+                    reference.Get(id, x, y, scale, extra),
+                    picker.Get(id, x, y, scale, extra)
                 );
             }
         }
@@ -210,7 +210,7 @@ public class PixelPickerTests
             width = height = 0;
         }
 
-        public bool Get(ulong textureId, int x, int y, int extraRange = 0, double scale = 1f)
+        public bool Get(ulong textureId, int x, int y, double scale = 1f, int extraRange = 0)
         {
             if (!_textures.TryGetValue(textureId, out (int Width, int Height, uint[] Pixels) texture))
             {

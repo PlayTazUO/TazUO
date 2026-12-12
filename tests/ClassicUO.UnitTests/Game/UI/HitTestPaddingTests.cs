@@ -84,7 +84,7 @@ public class HitTestPaddingTests
 
     [Theory]
     [InlineData(0, 0)]
-    [InlineData(50, 50)]
+    [InlineData(8, 8)]
     [InlineData(Profile.MaxItemClickPadding, Profile.MaxItemClickPadding)]
     [InlineData(Profile.MaxItemClickPadding + 1, Profile.MaxItemClickPadding)]
     [InlineData(int.MaxValue, Profile.MaxItemClickPadding)]

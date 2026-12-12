@@ -420,10 +420,9 @@ namespace ClassicUO.Configuration
         public bool RelativeDragAndDropItems { get; set => SetProperty(ref field, value); }
 
         /// <summary>
-        ///     Ceiling for the item click padding settings, enforced in their setters so a hand-edited
-        ///     profile cannot overflow the narrower types the hit tests hold them in
+        /// Maximum allowed item padding - beyond a certain point, it's both not useful and non-linearly computationally intensive
         /// </summary>
-        public const int MaxItemClickPadding = byte.MaxValue;
+        public const int MaxItemClickPadding = 24;
 
         /// <summary>
         ///     Screen pixels added around a container or trade-window item icon's clickable area. 0 is
