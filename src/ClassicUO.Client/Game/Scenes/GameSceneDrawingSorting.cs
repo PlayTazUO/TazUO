@@ -812,7 +812,7 @@ namespace ClassicUO.Game.Scenes
             {
                 if (SelectedObject.Object is GameObject prev)
                 {
-                    if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
+                    if (IsSelectionInFront(obj, prev))
                     {
                         SelectedObject.Object = obj;
                     }
@@ -831,6 +831,25 @@ namespace ClassicUO.Game.Scenes
             {
                 renderList.Add(obj);
             }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="candidate"/> is drawn in front of <paramref name="current"/> where both contain
+        /// the mouse.
+        /// </summary>
+        /// <remarks>
+        /// Land against an object compares draw depths: land sits in a lower band than what stands on it, and a
+        /// corpse is drawn forward over the rows in front of it, so tile depth alone lets the next row's land take
+        /// clicks on the corpse. Other pairs keep the tile depth order.
+        /// </remarks>
+        private static bool IsSelectionInFront(GameObject candidate, GameObject current)
+        {
+            if ((candidate is Land) != (current is Land))
+            {
+                return candidate.CalculateSelectionDepthZ() >= current.CalculateSelectionDepthZ();
+            }
+
+            return candidate.CalculateDepthZ() >= current.CalculateDepthZ();
         }
 
         /// <summary>
