@@ -520,7 +520,9 @@ namespace ClassicUO.Game.UI.Gumps
         private class StbPageTextBox : StbTextBox
         {
             private static readonly StringBuilder _sb = new StringBuilder();
-            private static string[] _handler;
+            // Per book: a shared static buffer leaked the lines of the last edited book into the
+            // empty pages of the next one, which then got marked as changed and sent to the server.
+            private string[] _handler;
             private readonly ModernBookGump _gump;
 
             public StbPageTextBox
