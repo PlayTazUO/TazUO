@@ -693,7 +693,6 @@ namespace ClassicUO.Game.GameObjects
 
             SelectedObject.MatchedByPadding = true;
             return true;
-
         }
     }
 }

@@ -228,6 +228,11 @@ public static class VideoTab
             GetItemClickPaddingSection()
         ).WithSearch(new SearchMetadata(TazLang.Get("mog_videotab_zoom_label"), Tags: [TazLang.Get("mog_kw_zoom"), TazLang.Get("mog_kw_scale")]));
 
+    // Past this the padded areas of neighbouring items overlap so heavily that the winner is decided
+    // by draw depth rather than by what the cursor is nearest to, and the ground pass walks most of
+    // the screen's art every time the cursor moves.
+    private const int MAX_CLICK_PADDING = 24;
+
     /// <summary>
     ///     Sliders widening the clickable area around item art, in screen pixels. 0 is the
     ///     pixel-perfect hit test.
@@ -242,7 +247,7 @@ public static class VideoTab
             Option.Slider(
                 TazLang.Get("mog_videotab_clickpadding_containers"),
                 0,
-                100,
+                MAX_CLICK_PADDING,
                 new Accessor<float>(
                     () => profile.ItemClickPaddingContainers,
                     f =>
@@ -265,7 +270,7 @@ public static class VideoTab
             Option.Slider(
                 TazLang.Get("mog_videotab_clickpadding_ground"),
                 0,
-                100,
+                MAX_CLICK_PADDING,
                 new Accessor<float>(
                     () => profile.ItemClickPaddingGround,
                     f => profile.ItemClickPaddingGround = (int)f

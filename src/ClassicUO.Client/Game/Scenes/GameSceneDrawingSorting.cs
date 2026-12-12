@@ -913,6 +913,7 @@ namespace ClassicUO.Game.Scenes
                 Land => true,
                 Static staticObject => staticObject.ItemData.IsSurface,
                 Multi multi => multi.ItemData.IsSurface,
+                Item item => item.ItemData.IsSurface, // e.g., Rugs or other 'floor' items
                 _ => false
             };
 

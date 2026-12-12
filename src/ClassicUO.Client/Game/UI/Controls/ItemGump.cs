@@ -103,12 +103,12 @@ namespace ClassicUO.Game.UI.Controls
             (byte)(ProfileManager.CurrentProfile?.ItemClickPaddingContainers ?? 0);
 
         /// <remarks>
-        ///     Disposal is screened here rather than per call site because both the gump list and a
-        ///     control's children hold disposed entries until the next cleanup pass.
+        ///     Null and disposed entries are screened here rather than per call site because both the
+        ///     gump list and a control's children can hold them until the next cleanup pass.
         /// </remarks>
         private static void ApplyClickPadding(IGui control, byte padding)
         {
-            if (control.IsDisposed)
+            if (control is not { IsDisposed: false })
                 return;
 
             if (control is ItemGump item)
@@ -308,8 +308,9 @@ namespace ClassicUO.Game.UI.Controls
 
             int padding = HitTestPadding; // Local copy to avoid extra deref
 
-            // Screen pixels to sprite pixels, so the margin holds its on-screen size at any container scale.
-            int spritePadding = padding == 0 || scale <= 0f ? padding : (int)(padding / scale);
+            // Screen pixels to sprite pixels, so the margin holds its on-screen size at any container
+            // scale. Floored to one, or scaling up drops a small margin entirely.
+            int spritePadding = padding == 0 || scale <= 0f ? padding : Math.Max(1, (int)(padding / scale));
 
             if (PixelCheck(x, y, spritePadding))
                 return true;

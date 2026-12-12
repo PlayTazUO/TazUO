@@ -81,11 +81,6 @@ namespace ClassicUO.Game.UI.Controls
     ///     confines this to space it already owns, and a pixel-accurate <see cref="Contains" />
     ///     override has to honour it to have any effect.
     /// </summary>
-    /// <remarks>
-    ///     A byte because that fits the padding hole this class' bool fields leave, so it costs no
-    ///     instance memory. Widening the type, or packing those bools differently, puts the instance
-    ///     over its alignment boundary and adds 8 bytes to every control in the client.
-    /// </remarks>
     public byte HitTestPadding { get; protected set; }
 
     public Point Offset => _offset;
