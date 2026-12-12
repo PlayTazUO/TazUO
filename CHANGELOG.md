@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/12/26
+* ***Fix:*** A book page the client can't place no longer garbles the pages after it, and saving a page with characters that take 3 bytes in UTF-8 no longer fails - [P.R 1282](https://github.com/PlayTazUO/TazUO/pull/1282) ([DavideRei](https://github.com/DavideRei))
+
 ## 12/11/26
 * ***Feature:*** Two new macro actions: `Pretarget` arms the target that the next target cursor from the server answers automatically - choose `Last Target` or `Selected Target` - and `Clear Pretarget` cancels a pending one - [P.R 1279](https://github.com/PlayTazUO/TazUO/pull/1279) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** With multiple clients connected to the web map, each browser tab now shows the client that opened it - its own character, facet, markers and mobiles - instead of the hosting client's, and one client changing facet no longer changes every other tab - [P.R 1278](https://github.com/PlayTazUO/TazUO/pull/1278) ([bittiez](https://github.com/bittiez))

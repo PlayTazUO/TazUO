@@ -26,33 +26,33 @@ internal static class BookData
             int pageNum = p.ReadUInt16BE() - 1;
             gump.KnownPages.Add(pageNum);
 
-            if (pageNum < gump.BookPageCount && pageNum >= 0)
+            // Every line is read even when it is dropped: skipping it misaligned all the following pages.
+            ushort lineCnt = p.ReadUInt16BE();
+            bool validPage = pageNum < gump.BookPageCount && pageNum >= 0;
+
+            if (!validPage)
+                Log.Error("BOOKGUMP: The server is sending a page number GREATER than the allowed number of pages in BOOK!");
+
+            for (int line = 0; line < lineCnt; line++)
             {
-                ushort lineCnt = p.ReadUInt16BE();
+                string text = ModernBookGump.IsNewBook ? p.ReadUTF8(true) : p.ReadASCII();
 
-                for (int line = 0; line < lineCnt; line++)
-                {
-                    int index = pageNum * ModernBookGump.MAX_BOOK_LINES + line;
+                if (!validPage)
+                    continue;
 
-                    if (index < gump.BookLines.Length)
-                        gump.BookLines[index] = ModernBookGump.IsNewBook
-                            ? p.ReadUTF8(true)
-                            : p.ReadASCII();
-                    else
-                        Log.Error(
-                            "BOOKGUMP: The server is sending a page number GREATER than the allowed number of pages in BOOK!"
-                        );
-                }
+                // Lines past MAX_BOOK_LINES go on to the next page slots, as before.
+                int index = pageNum * ModernBookGump.MAX_BOOK_LINES + line;
 
-                if (lineCnt < ModernBookGump.MAX_BOOK_LINES)
-                    for (int line = lineCnt; line < ModernBookGump.MAX_BOOK_LINES; line++)
-                        gump.BookLines[pageNum * ModernBookGump.MAX_BOOK_LINES + line] =
-                            string.Empty;
+                if (index < gump.BookLines.Length)
+                    gump.BookLines[index] = text;
+                else
+                    Log.Error("BOOKGUMP: The server is sending more lines than the book can hold!");
             }
-            else
-                Log.Error(
-                    "BOOKGUMP: The server is sending a page number GREATER than the allowed number of pages in BOOK!"
-                );
+
+            if (validPage && lineCnt < ModernBookGump.MAX_BOOK_LINES)
+                for (int line = lineCnt; line < ModernBookGump.MAX_BOOK_LINES; line++)
+                    gump.BookLines[pageNum * ModernBookGump.MAX_BOOK_LINES + line] =
+                        string.Empty;
         }
 
         gump.ServerSetBookText();
