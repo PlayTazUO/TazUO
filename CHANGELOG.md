@@ -4,7 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/11/26
-* ***Fix:*** Equipment that `Equipconv.def` converts for the wearer's body is no longer missing from corpses, and can be clicked on them - [P.R 1275](https://github.com/PlayTazUO/TazUO/pull/1275) ([DavideRei](https://github.com/DavideRei))
+* ***Fix:*** Corpses now show equipment in the version `Equipconv.def` assigns to the wearer's body (for example female-cut armor on a female corpse) instead of the unconverted piece - [P.R 1275](https://github.com/PlayTazUO/TazUO/pull/1275) ([DavideRei](https://github.com/DavideRei))
 
 ## 12/10/26
 * ***Feature:*** The Gump Position Manager now has an `Auto Close` column - tick it to close a gump automatically whenever the server sends it, and untick it in the saved list to let the gump open again - [P.R 1273](https://github.com/PlayTazUO/TazUO/pull/1273)
