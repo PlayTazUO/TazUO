@@ -40,11 +40,25 @@ namespace ClassicUO.Game.UI.Controls
 
         public ushort Graphic { get; }
 
+        /// <summary>
+        /// Pixel-accurate hit test: true only when (<paramref name="x"/>, <paramref name="y"/>) lands on an opaque
+        /// pixel of one of the nine pieces, laid out the same way <see cref="Draw"/> lays them out.
+        /// </summary>
+        /// <param name="x">X relative to this control.</param>
+        /// <param name="y">Y relative to this control.</param>
+        /// <returns>Whether the point hits a visible pixel of the frame or its center.</returns>
+        /// <remarks>
+        /// Edges and the center are tiled, so each is only tested when the control leaves room for it beyond the
+        /// corners: a horizontal strip needs leftover width, a vertical strip leftover height. A piece that is drawn
+        /// but skipped here becomes a hole clicks fall through.
+        /// </remarks>
         public override bool Contains(int x, int y)
         {
             x -= Offset.X;
             y -= Offset.Y;
 
+            // Piece indices (see GetTexture), clockwise round the frame with the center last:
+            // 0 top-left, 1 top, 2 top-right, 3 left, 4 right, 5 bottom-left, 6 bottom, 7 bottom-right, 8 center.
             Texture2D texture0 = GetTexture(0, out Rectangle bounds0);
             Texture2D texture1 = GetTexture(1, out Rectangle bounds1);
             Texture2D texture2 = GetTexture(2, out Rectangle bounds2);
@@ -55,16 +69,19 @@ namespace ClassicUO.Game.UI.Controls
             Texture2D texture7 = GetTexture(7, out Rectangle bounds7);
             Texture2D texture8 = GetTexture(8, out Rectangle bounds8);
 
+            // Compensate for edge pieces thinner than their neighboring corners, matching Draw.
             int offsetTop = Math.Max(bounds0.Height, bounds2.Height) - bounds1.Height;
             int offsetBottom = Math.Max(bounds5.Height, bounds7.Height) - bounds6.Height;
             int offsetLeft = Math.Abs(Math.Max(bounds0.Width, bounds5.Width) - bounds2.Width);
             int offsetRight = Math.Max(bounds2.Width, bounds7.Width) - bounds4.Width;
 
+            // Top-left corner.
             if (PixelsInXY(ref bounds0, Graphic, x, y))
             {
                 return true;
             }
 
+            // Top edge, tiled across the width left between the top corners.
             int DW = Width - bounds0.Width - bounds2.Width;
 
             if (DW >= 1 && PixelsInXY(ref bounds1, (ushort)(Graphic + 1), x - bounds0.Width, y, DW))
@@ -72,6 +89,7 @@ namespace ClassicUO.Game.UI.Controls
                 return true;
             }
 
+            // Top-right corner.
             if (
                 PixelsInXY(
                     ref bounds2,
@@ -84,6 +102,7 @@ namespace ClassicUO.Game.UI.Controls
                 return true;
             }
 
+            // Left edge, tiled down the height left between the left corners.
             int DH = Height - bounds0.Height - bounds5.Height;
 
             if (
@@ -102,6 +121,7 @@ namespace ClassicUO.Game.UI.Controls
                 return true;
             }
 
+            // Right edge, tiled down the height left between the right corners.
             DH = Height - bounds2.Height - bounds7.Height;
 
             if (
@@ -122,15 +142,19 @@ namespace ClassicUO.Game.UI.Controls
                 return true;
             }
 
+            // Bottom-left corner.
             if (PixelsInXY(ref bounds5, (ushort)(Graphic + 6), x, y - (Height - bounds5.Height)))
             {
                 return true;
             }
 
+            // Bottom edge, tiled across the width left between the bottom corners. Gated on that width, not on
+            // leftover height: Draw always draws this strip, so a frame exactly as tall as its corners still has it.
+            // Subtracts the top-right corner's width where Draw uses the bottom-right's; equal in standard art.
             DW = Width - bounds5.Width - bounds2.Width;
 
             if (
-                DH >= 1
+                DW >= 1
                 && PixelsInXY(
                     ref bounds6,
                     (ushort)(Graphic + 7),
@@ -143,6 +167,7 @@ namespace ClassicUO.Game.UI.Controls
                 return true;
             }
 
+            // Bottom-right corner.
             if (
                 PixelsInXY(
                     ref bounds7,
@@ -155,6 +180,7 @@ namespace ClassicUO.Game.UI.Controls
                 return true;
             }
 
+            // Center, tiled over the area inside the frame; skipped when the frame is no larger than its corners.
             DW = Width - bounds0.Width - bounds2.Width;
             DW += offsetLeft + offsetRight;
             DH = Height - bounds2.Height - bounds7.Height;
@@ -178,6 +204,17 @@ namespace ClassicUO.Game.UI.Controls
             return false;
         }
 
+        /// <summary>
+        /// Tests one piece at a point relative to the piece's origin, wrapping the point into the texture so tiled
+        /// pieces repeat.
+        /// </summary>
+        /// <param name="bounds">The piece's texture bounds.</param>
+        /// <param name="graphic">The piece's gump graphic, for the pixel lookup.</param>
+        /// <param name="x">X relative to the piece's origin.</param>
+        /// <param name="y">Y relative to the piece's origin.</param>
+        /// <param name="width">Area the piece is tiled across; 0 for a single, untiled copy.</param>
+        /// <param name="height">Area the piece is tiled down; 0 for a single, untiled copy.</param>
+        /// <returns>Whether the point is inside that area and on an opaque pixel.</returns>
         private static bool PixelsInXY(
             ref Rectangle bounds,
             ushort graphic,
