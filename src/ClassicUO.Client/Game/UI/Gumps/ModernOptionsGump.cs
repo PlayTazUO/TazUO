@@ -2659,6 +2659,21 @@ namespace ClassicUO.Game.UI.Gumps
 
             content.AddToRight
             (
+                c = new SliderWithLabel
+                (
+                    lang.GetTazUO.GridContainerSlotLimit, 0, ThemeSettings.SLIDER_WIDTH, 1, 1000, profile.GridContainerSlotLimit, (i) =>
+                    {
+                        profile.GridContainerSlotLimit = i;
+                        GridContainer.UpdateAllGridContainerSlotLimits();
+                    }
+                ),
+                true, page
+            );
+
+            c.SetTooltip(lang.GetTazUO.GridContainerSlotLimitTooltip);
+            content.BlankLine();
+            content.AddToRight
+            (
                 new SliderWithLabel
                     (lang.GetTazUO.GridContainerScale, 0, ThemeSettings.SLIDER_WIDTH, 50, 200, profile.GridContainersScale, (i) => { profile.GridContainersScale = (byte)i; }),
                 true, page

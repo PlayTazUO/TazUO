@@ -715,6 +715,12 @@ namespace ClassicUO.Game.UI.Gumps
                 _.OptionsUpdated();
         }
 
+        public static void UpdateAllGridContainerSlotLimits()
+        {
+            foreach (GridContainer gridContainer in UIManager.Gumps.OfType<GridContainer>().ToArray())
+                gridContainer.UpdateItems();
+        }
+
         public void HandleObjectMessage(Entity parent, string text, ushort hue)
         {
             if (parent != null)
@@ -1443,7 +1449,7 @@ namespace ClassicUO.Game.UI.Gumps
             private Dictionary<int, GridItem> gridSlots = new Dictionary<int, GridItem>();
             private Item container;
             private List<Item> containerContents;
-            private int amount = 125;
+            private int amount = 1;
             private Control area;
             private Dictionary<int, uint> itemPositions = new Dictionary<int, uint>();
             private List<uint> itemLocks = new List<uint>();
@@ -1698,8 +1704,33 @@ namespace ClassicUO.Game.UI.Gumps
             private void SetupGridItemControls()
             {
                 UpdateItems();
-                if (containerContents.Count > 125)
-                    amount = containerContents.Count;
+
+                int configuredLimit = ProfileManager.CurrentProfile == null ? 1000 : ProfileManager.CurrentProfile.GridContainerSlotLimit;
+                int slotLimit = Math.Max(1, Math.Min(1000, configuredLimit));
+                int requestedAmount = Math.Max(1, containerContents.Count);
+
+                // Keep saved gaps for current items so resizing does not overwrite their positions.
+                foreach (Item item in containerContents)
+                {
+                    if (gridContainer.gridContainerEntry.Slots.TryGetValue(item.Serial, out GridContainerSlotEntry savedPosition))
+                    {
+                        int savedSlot = savedPosition.Slot;
+                        if (savedSlot >= 0 && savedSlot < slotLimit)
+                            requestedAmount = Math.Max(requestedAmount, savedSlot + 1);
+                    }
+                }
+
+                amount = Math.Min(slotLimit, requestedAmount);
+
+                for (int i = gridSlots.Count - 1; i >= amount; i--)
+                {
+                    if (gridSlots.TryGetValue(i, out GridItem gridItem))
+                    {
+                        area.Remove(gridItem);
+                        gridItem.Dispose();
+                        gridSlots.Remove(i);
+                    }
+                }
 
                 for (int i = 0; i < amount; i++)
                 {
