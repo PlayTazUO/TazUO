@@ -280,9 +280,10 @@ namespace ClassicUO.Game.GameObjects
                 graphic = itemEquip.ItemData.AnimID;
                 ispartialhue = itemEquip.ItemData.IsPartialHue;
 
+                // Equipconv.def is keyed by the wearer's body, then by the equipment animation.
                 if (
                     Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(
-                        graphic,
+                        owner.GetGraphicForAnimation(),
                         out Dictionary<ushort, EquipConvData> map
                     )
                 )
@@ -510,7 +511,7 @@ namespace ClassicUO.Game.GameObjects
 
                     if (
                         Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(
-                            graphic,
+                            GetGraphicForAnimation(),
                             out Dictionary<ushort, EquipConvData> map
                         )
                     )
