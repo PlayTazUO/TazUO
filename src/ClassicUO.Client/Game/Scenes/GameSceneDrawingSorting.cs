@@ -911,11 +911,15 @@ namespace ClassicUO.Game.Scenes
             {
                 null => true,
                 Land => true,
-                Static staticObject => staticObject.ItemData.IsSurface,
-                Multi multi => multi.ItemData.IsSurface,
-                Item item => item.ItemData.IsSurface, // e.g., Rugs or other 'floor' items
+                Static staticObject => IsFloor(staticObject.ItemData),
+                Multi multi => IsFloor(multi.ItemData),
+                Item item => IsFloor(item.ItemData), // e.g., Rugs or other 'floor' items
                 _ => false
             };
+
+        // A ship's hatch or a display case is flagged as a surface and as a container; a click has to
+        // open it, so it does not count as floor.
+        private static bool IsFloor(in StaticTiles tileData) => tileData is { IsSurface: true, IsContainer: false };
 
         private static bool IsPointInItemArtBounds(Item item, in Point mouse)
         {
