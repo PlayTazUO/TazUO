@@ -3,6 +3,10 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/13/26
+* ***Feature:*** Optional Item drag padding (accessiblity feature) - - [P.R 1285](https://github.com/PlayTazUO/TazUO/pull/1285) ([yuval-po](https://github.com/yuval-po)) 
+* ***Fix:*** Index Out Of Range crash when a graphic is missing TileData
+
 ## 12/12/26
 * ***Fix:*** Players and NPCs that die with equipment on no longer play their death animation naked, with the clothes popping back only once the corpse appears - [P.R 1274](https://github.com/PlayTazUO/TazUO/pull/1274) ([DavideRei](https://github.com/DavideRei))
 * ***Fix:*** Text written in one book no longer ends up in the empty pages of another book edited later in the same session, where it was saved on the server - [P.R 1281](https://github.com/PlayTazUO/TazUO/pull/1281) ([DavideRei](https://github.com/DavideRei))
