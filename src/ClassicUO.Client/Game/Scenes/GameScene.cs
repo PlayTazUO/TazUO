@@ -863,6 +863,7 @@ namespace ClassicUO.Game.Scenes
             {
                 _lastSelectionMousePosition = SelectedObject.TranslatedMousePositionByViewport;
                 SelectedObject.Object = null;
+                _paddedSelection = null;
             }
             else
             {
@@ -1008,6 +1009,9 @@ namespace ClassicUO.Game.Scenes
 
             if (_runWorldSelection)
             {
+                if (_paddedSelection != null && IsNothingButGround(SelectedObject.Object as GameObject))
+                    SelectedObject.Object = _paddedSelection;
+
                 _lastWorldSelectionObject = SelectedObject.Object as GameObject;
             }
 
@@ -1054,6 +1058,15 @@ namespace ClassicUO.Game.Scenes
                 _lastTranslatedMouseBounds = Camera.Bounds;
                 _lastTranslatedCameraVersion = Camera.TransformVersion;
             }
+
+            // Hit tests measure in world pixels while the camera draws the world at 1/Zoom, so one
+            // screen pixel of the setting is Zoom world pixels. Floored to one, or zooming in far
+            // enough rounds the setting away entirely.
+            int groundClickPadding = currentProfile?.ItemClickPaddingGround ?? 0;
+
+            SelectedObject.GroundItemClickPadding = groundClickPadding == 0
+                ? 0
+                : Math.Max(1, (int)MathF.Round(groundClickPadding * Camera.Zoom));
 
             base.Update();
             SelfHealManager.Update();

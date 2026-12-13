@@ -5,8 +5,14 @@ All notable changes to TazUO will be recorded here.
 
 ## 12/12/26
 * ***Fix:*** A book page the client can't place no longer garbles the pages after it, and saving a page with characters that take 3 bytes in UTF-8 no longer fails - [P.R 1282](https://github.com/PlayTazUO/TazUO/pull/1282) ([DavideRei](https://github.com/DavideRei))
+* ***Feature:*** Optional Item drag padding (accessiblity feature) - - [P.R 1285](https://github.com/PlayTazUO/TazUO/pull/1285) ([yuval-po](https://github.com/yuval-po)) 
+* ***Fix:*** Index Out Of Range crash when a graphic is missing TileData
+* ***Fix:*** Players and NPCs that die with equipment on no longer play their death animation naked, with the clothes popping back only once the corpse appears - [P.R 1274](https://github.com/PlayTazUO/TazUO/pull/1274) ([DavideRei](https://github.com/DavideRei))
+* ***Fix:*** Text written in one book no longer ends up in the empty pages of another book edited later in the same session, where it was saved on the server - [P.R 1281](https://github.com/PlayTazUO/TazUO/pull/1281) ([DavideRei](https://github.com/DavideRei))
 
 ## 12/11/26
+* ***Fix:*** Clicking the lower part of a server gump background that is only as tall as its frame corners now hits the background instead of falling through to whatever is drawn over it - [P.R 1280](https://github.com/PlayTazUO/TazUO/pull/1280) ([Jascen](https://github.com/Jascen))
+* ***Fix:*** Corpses now show equipment in the version `Equipconv.def` assigns to the wearer's body (for example female-cut armor on a female corpse) instead of the unconverted piece - [P.R 1275](https://github.com/PlayTazUO/TazUO/pull/1275) ([DavideRei](https://github.com/DavideRei))
 * ***Feature:*** Two new macro actions: `Pretarget` arms the target that the next target cursor from the server answers automatically - choose `Last Target` or `Selected Target` - and `Clear Pretarget` cancels a pending one - [P.R 1279](https://github.com/PlayTazUO/TazUO/pull/1279) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** With multiple clients connected to the web map, each browser tab now shows the client that opened it - its own character, facet, markers and mobiles - instead of the hosting client's, and one client changing facet no longer changes every other tab - [P.R 1278](https://github.com/PlayTazUO/TazUO/pull/1278) ([bittiez](https://github.com/bittiez))
 * ***Feature:*** EnhancedMap chat now has its own window, opened from the world map's right-click menu, showing a rolling log of room messages with an input for sending your own - [P.R 1277](https://github.com/PlayTazUO/TazUO/pull/1277) ([bittiez](https://github.com/bittiez))
