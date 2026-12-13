@@ -21,6 +21,7 @@ public class QuickOptionsWindow : MyraControl
 {
     private readonly VerticalStackPanel _stack;
     private readonly List<MyraLabel> _inputLabels = new();
+    private readonly List<(MyraLabel Label, Func<string> TextProvider, Func<Color>? ColorProvider)> _statusLines = new();
     private int _labelWidth;
 
     /// <summary>The window title, also used to match existing instances in <see cref="GetExisting"/>.</summary>
@@ -68,6 +69,30 @@ public class QuickOptionsWindow : MyraControl
     public QuickOptionsWindow AddLabel(string text, MyraLabel.TextStyle style = MyraLabel.TextStyle.P)
     {
         _stack.Widgets.Add(new MyraLabel(text, style));
+        Refresh();
+        return this;
+    }
+
+    /// <summary>
+    /// Appends a label re-read from the providers every tick, for state that changes while the
+    /// window is open, such as a connection status.
+    /// </summary>
+    /// <param name="textProvider">Produces the current text.</param>
+    /// <param name="colorProvider">Produces the current colour; the theme's default when null.</param>
+    /// <param name="style">Label style.</param>
+    public QuickOptionsWindow AddStatusLabel(
+        Func<string> textProvider,
+        Func<Color>? colorProvider = null,
+        MyraLabel.TextStyle style = MyraLabel.TextStyle.P
+    )
+    {
+        var label = new MyraLabel(textProvider(), style);
+
+        if (colorProvider != null)
+            label.TextColor = colorProvider();
+
+        _statusLines.Add((label, textProvider, colorProvider));
+        _stack.Widgets.Add(label);
         Refresh();
         return this;
     }
@@ -178,6 +203,27 @@ public class QuickOptionsWindow : MyraControl
         _stack.Widgets.Add(row);
         Refresh();
         return this;
+    }
+
+    public override void Update()
+    {
+        base.Update();
+
+        if (IsDisposed)
+            return;
+
+        foreach ((MyraLabel label, Func<string> textProvider, Func<Color>? colorProvider) in _statusLines)
+        {
+            string text = textProvider();
+
+            if (label.Text != text)
+                label.Text = text;
+
+            Color? color = colorProvider?.Invoke();
+
+            if (color.HasValue && label.TextColor != color.Value)
+                label.TextColor = color.Value;
+        }
     }
 
     private void Refresh()

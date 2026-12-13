@@ -6,6 +6,7 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.UI.MyraWindows;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
 using ClassicUO.Utility.Logging;
+using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Game.Managers.EnhancedMap;
 
@@ -84,6 +85,9 @@ internal sealed class EnhancedMapManager
 
     /// <summary>True while the socket is open and the server has accepted our login.</summary>
     public bool IsConnected => _client.IsAlive && _client.IsAccepted;
+
+    /// <summary>True while a connection attempt is running but the server has not accepted us yet.</summary>
+    public bool IsConnecting => _client.IsAlive && !_client.IsAccepted;
 
     /// <summary>True when an alert can actually be delivered right now.</summary>
     public bool CanSendAlert => IsConnected;
@@ -297,6 +301,8 @@ internal sealed class EnhancedMapManager
 
         window.AddLabel(TazLang.Get("enhancedmap_settings_desc", "Connect to an EnhancedMap server to share your position and see other players."));
 
+        window.AddStatusLabel(GetConnectionStatusText, GetConnectionStatusColor);
+
         window.AddCheckbox(
             TazLang.Get("enhancedmap_enabled", "Enable EnhancedMap"),
             config.Enabled,
@@ -355,6 +361,23 @@ internal sealed class EnhancedMapManager
 
         window.AddButton(TazLang.Get("enhancedmap_reconnect", "Reconnect"), Instance.Reconnect);
     }
+
+    private static string GetConnectionStatusText()
+    {
+        EnhancedMapManager manager = Instance;
+
+        if (manager.IsConnected)
+            return TazLang.Get("enhancedmap_status_connected", "Connected");
+
+        return manager.IsConnecting
+            ? TazLang.Get("enhancedmap_status_connecting", "Connecting...")
+            : TazLang.Get("enhancedmap_status_disconnected", "Not connected");
+    }
+
+    private static Color GetConnectionStatusColor() =>
+        Instance.IsConnected ? Color.LimeGreen
+        : Instance.IsConnecting ? Color.Yellow
+        : Color.OrangeRed;
 
     private void Connect(EnhancedMapConfig config)
     {
