@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/15/26
+* ***Fix:*** Incorrect validation for SOS Gump ID input - [P.R 1291](https://github.com/PlayTazUO/TazUO/pull/1291) ([yuval-po](https://github.com/yuval-po)) 
+
 ## 12/12/26
 * ***Feature:*** The EnhancedMap settings window now shows whether it is connected, and a connected session is marked with a green `[E.M]` next to the world map's coordinates - [P.R 1287](https://github.com/PlayTazUO/TazUO/pull/1287) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** A book page the client can't place no longer garbles the pages after it, and saving a page with characters that take 3 bytes in UTF-8 no longer fails - [P.R 1282](https://github.com/PlayTazUO/TazUO/pull/1282) ([DavideRei](https://github.com/DavideRei))
