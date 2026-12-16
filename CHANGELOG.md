@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/17/26
+* ***Feature:*** Updated Myra/Fork to 1.6.8 and FontStashSharp to 1.6.1 - [P.R 1294](https://github.com/PlayTazUO/TazUO/pull/1294) ([yuval-po](https://github.com/yuval-po)) 
+
 ## 12/15/26
 * ***Fix:*** Incorrect validation for SOS Gump ID input - [P.R 1291](https://github.com/PlayTazUO/TazUO/pull/1291) ([yuval-po](https://github.com/yuval-po)) 
 
