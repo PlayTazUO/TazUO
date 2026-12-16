@@ -184,7 +184,6 @@ internal static class OverlayRulesTab
         {
             Font = TrueTypeLoader.Instance.GetFont(EmbeddedFontNames.NOTO_SANS_2_SYMBOLS, BUILT_IN_GLYPH_SIZE),
             Wrap = false,
-            SingleLine = true,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };

@@ -160,9 +160,9 @@ public static class CililocsTabContent
         else
         {
 #pragma warning disable CS0618
-            var combo = new ComboBox { VerticalAlignment = VerticalAlignment.Center };
+            var combo = new ComboView { VerticalAlignment = VerticalAlignment.Center };
             foreach (string code in langCodes)
-                combo.Items.Add(new ListItem(code.ToUpperInvariant()) { Tag = code });
+                combo.Widgets.Add(new Label { Text = code.ToUpperInvariant(), Tag = code });
 
             int defaultIdx = langCodes.FindIndex(c => c.Equals("enu", StringComparison.OrdinalIgnoreCase));
             combo.SelectedIndex = defaultIdx >= 0 ? defaultIdx : 0;

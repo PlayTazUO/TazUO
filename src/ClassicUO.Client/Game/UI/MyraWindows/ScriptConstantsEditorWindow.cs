@@ -355,7 +355,6 @@ public class ScriptConstantsEditorWindow : MyraControl
         _statusLabel = NoticeLabel(string.Empty, null);
         _statusLabel.MaxWidth = STATUS_LABEL_MAX_WIDTH;
         _statusLabel.Wrap = true;
-        _statusLabel.SingleLine = false;
         _statusLabel.Margin = new Thickness(ITEM_INSET);
         bar.Widgets.Add(_statusLabel);
 
