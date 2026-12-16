@@ -21,6 +21,19 @@ internal static class DeleteObject
         if (world.Player == serial)
             return;
 
+        // The server deleted the item on the cursor (e.g. a summoned weapon that vanishes when unequipped).
+        // On pick up the client already took it out of the world, so the code below would skip it and the
+        // hold would survive: on drop the server denies the move and the deny handler puts the deleted item
+        // back on the paperdoll (or in its container) until a resync. Drop the hold instead.
+        if ((Client.Game.UO.GameCursor.ItemHold.Enabled || Client.Game.UO.GameCursor.ItemHold.Dropped)
+            && Client.Game.UO.GameCursor.ItemHold.Serial == serial)
+        {
+            Client.Game.UO.GameCursor.ItemHold.Clear();
+
+            if (world.ObjectToRemove == serial)
+                world.ObjectToRemove = 0;
+        }
+
         Entity entity = world.Get(serial);
 
         if (entity == null)
