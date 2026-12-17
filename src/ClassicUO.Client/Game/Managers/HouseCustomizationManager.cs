@@ -1031,6 +1031,11 @@ namespace ClassicUO.Game.Managers
             {
                 z = foundationItem.Z;
             }
+            else if (placeY == EndPos.Y)
+            {
+                // Servers store components on the far-south row at relative Z 0
+                z = foundationItem.Z;
+            }
 
             AddBuiltObjectsToHouse(house, foundationItem, list, xx, yy, z);
         }
@@ -1104,7 +1109,7 @@ namespace ClassicUO.Game.Managers
             int y = place.Y - foundationItem.Y + item.Y;
             IEnumerable<Multi> multiAtTarget = house.GetMultiAt(place.X + item.X, place.Y + item.Y);
 
-            if (multiAtTarget?.Any() != true && type != CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR)
+            if (multiAtTarget?.Any() != true && type != CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR && place.Y + item.Y != EndPos.Y)
                 return;
 
             if (!CombinedStair)
