@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/17/26
+* ***Fix:*** First-time floor tile placements on a custom house's front steps row now persist after sync instead of disappearing - [P.R 1303](https://github.com/PlayTazUO/TazUO/pull/1303) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Skill groups in the standard skills window can be deleted with the Delete key again, and clearing a group's name and pressing Enter deletes the group - [P.R 1302](https://github.com/PlayTazUO/TazUO/pull/1302) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Deleting a custom house component on the front steps row (south edge) now sticks instead of reappearing after the next sync - [P.R 1300](https://github.com/PlayTazUO/TazUO/pull/1300) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** With `Use large container gumps` on, original-style containers no longer open and close without sounds - the large gump now uses the original gump's open and close sounds - [P.R 1299](https://github.com/PlayTazUO/TazUO/pull/1299) ([bittiez](https://github.com/bittiez))
