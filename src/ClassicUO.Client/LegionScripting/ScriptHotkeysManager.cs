@@ -72,8 +72,8 @@ namespace ClassicUO.LegionScripting
             if (script == null)
                 return;
 
-            // Only bindings we can actually toggle are accepted; anything else (empty, wheel,
-            // modifier-only) can't reliably toggle a script, so treat it as a clear.
+            // Only bindings the dispatcher can fire are accepted; empty or modifier-only
+            // bindings can't toggle a script, so treat them as a clear.
             if (binding?.IsTriggerable != true)
             {
                 ClearBinding(script);

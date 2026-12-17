@@ -8,22 +8,25 @@ namespace ClassicUO.Game.Managers
 {
     /// <summary>
     /// A single permanently-saved gump position: the gump's cache key (server serial / item serial),
-    /// a human friendly name for display, and the on-screen location it should reopen at.
+    /// a human friendly name for display, the on-screen location it should reopen at, and whether the
+    /// gump should be closed automatically when the server sends it.
     /// </summary>
     public readonly struct SavedGumpPosition
     {
-        public SavedGumpPosition(uint serial, string name, int x, int y)
+        public SavedGumpPosition(uint serial, string name, int x, int y, bool autoClose)
         {
             Serial = serial;
             Name = name;
             X = x;
             Y = y;
+            AutoClose = autoClose;
         }
 
         public uint Serial { get; }
         public string Name { get; }
         public int X { get; }
         public int Y { get; }
+        public bool AutoClose { get; }
     }
 
     /// <summary>
@@ -55,6 +58,7 @@ namespace ClassicUO.Game.Managers
             SqliteColumn.Str("name"),
             SqliteColumn.Int("x", notNull: true, def: "0"),
             SqliteColumn.Int("y", notNull: true, def: "0"),
+            SqliteColumn.Int("auto_close", notNull: true, def: "0"),
             SqliteColumn.Int("last_seen", notNull: true, def: "0"));
 
         // The schema constructor ensures the table; only the stale purge remains.
@@ -95,9 +99,9 @@ namespace ClassicUO.Game.Managers
 
         /// <summary>
         /// Inserts or updates a pinned gump position. Existing rows keep their key and are overwritten
-        /// with the supplied name and coordinates.
+        /// with the supplied name, coordinates and auto-close flag.
         /// </summary>
-        public async Task SaveAsync(uint serial, string name, int x, int y)
+        public async Task SaveAsync(uint serial, string name, int x, int y, bool autoClose)
         {
             try
             {
@@ -107,6 +111,7 @@ namespace ClassicUO.Game.Managers
                     ["name"] = name ?? string.Empty,
                     ["x"] = x,
                     ["y"] = y,
+                    ["auto_close"] = autoClose ? 1 : 0,
                     ["last_seen"] = NowUnix()
                 }).ConfigureAwait(false);
             }
@@ -163,7 +168,12 @@ namespace ClassicUO.Game.Managers
             {
                 IReadOnlyList<SqliteRow> rows = await GetAsync().ConfigureAwait(false);
                 return rows.Select(r =>
-                    new SavedGumpPosition((uint)r.Get<long>("serial"), r.Get<string>("name"), r.Get<int>("x"), r.Get<int>("y"))).ToList();
+                    new SavedGumpPosition(
+                        (uint)r.Get<long>("serial"),
+                        r.Get<string>("name"),
+                        r.Get<int>("x"),
+                        r.Get<int>("y"),
+                        r.Get<long>("auto_close") != 0)).ToList();
             }
             catch (Exception ex)
             {

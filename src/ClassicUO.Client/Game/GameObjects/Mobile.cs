@@ -60,6 +60,11 @@ namespace ClassicUO.Game.GameObjects
 
         private readonly Item[] _equippedLayers = new Item[30];
 
+        /// <summary>Serial bit the death packet sets on a mobile kept alive for its death animation.</summary>
+        private const uint DYING_SERIAL_FLAG = 0x80000000;
+
+        private Item _deathCorpse;
+
         public override void NameUpdated()
         {
             base.NameUpdated();
@@ -94,6 +99,16 @@ namespace ClassicUO.Game.GameObjects
             base.Remove(item);
         }
 
+        /// <summary>
+        /// Finds the item equipped on <paramref name="layer"/>. While the death animation plays, an empty
+        /// layer falls back to the corpse's equipment.
+        /// </summary>
+        /// <param name="layer">Layer to look up.</param>
+        /// <returns>The equipped item, or <c>null</c> when the layer is empty.</returns>
+        /// <remarks>
+        /// Servers move the equipment into the corpse before sending the death packet, so the dying mobile would
+        /// otherwise animate naked while the corpse, which holds the clothes, stays hidden until the animation ends.
+        /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override Item FindItemByLayer(Layer layer)
         {
@@ -101,9 +116,34 @@ namespace ClassicUO.Game.GameObjects
             if (index > 0 && index < _equippedLayers.Length)
             {
                 Item cached = _equippedLayers[index];
-                return cached != null && !cached.IsDestroyed ? cached : null;
+
+                if (cached != null && !cached.IsDestroyed)
+                    return cached;
+
+                return IsDying ? GetDeathCorpse()?.FindItemByLayer(layer) : null;
             }
             return null;
+        }
+
+        /// <summary>Whether this is the leftover of a dead mobile that is still playing its death animation.</summary>
+        public bool IsDying => (Serial & DYING_SERIAL_FLAG) != 0;
+
+        /// <summary>
+        /// Whether there is equipment to draw: the mobile's own, or its corpse's while dying.
+        /// Use instead of <see cref="LinkedObject.IsEmpty"/> when deciding whether to draw equipment layers.
+        /// </summary>
+        public bool HasDrawableEquipment => !IsEmpty || (IsDying && GetDeathCorpse() != null);
+
+        /// <summary>
+        /// Resolves the corpse linked to this dying mobile. Cached once found; until the corpse arrives from the
+        /// server it is looked up again on each call, which only lasts a few frames.
+        /// </summary>
+        private Item GetDeathCorpse()
+        {
+            if (_deathCorpse == null || _deathCorpse.IsDestroyed)
+                _deathCorpse = World.CorpseManager.GetCorpseObject(Serial);
+
+            return _deathCorpse;
         }
 
         public Item Backpack => FindItemByLayer(Layer.Backpack);
@@ -1293,6 +1333,7 @@ namespace ClassicUO.Game.GameObjects
 
             ClearSteps();
             Array.Clear(_equippedLayers, 0, _equippedLayers.Length);
+            _deathCorpse = null;
 
             base.Destroy();
 

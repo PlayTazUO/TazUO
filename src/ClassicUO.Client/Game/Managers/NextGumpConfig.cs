@@ -69,5 +69,36 @@ namespace ClassicUO.Game.Managers
 
             return true;
         }
+
+        /// <summary>
+        /// Consumes a pending one-shot configuration for a server gump that is not being built (it is
+        /// auto-closed on receipt). Only <see cref="AutoRespond"/> can act without a <see cref="Gump"/>;
+        /// position, visibility and auto-close settings are discarded. A configuration that does not match
+        /// the given identities stays pending.
+        /// </summary>
+        /// <param name="localSerial">The gump's sender (its <see cref="Gump.LocalSerial"/>).</param>
+        /// <param name="serverSerial">The gump's server serial (its <see cref="Gump.ServerSerial"/>).</param>
+        /// <returns>True when the configuration matched and was consumed.</returns>
+        public static bool Apply(uint localSerial, uint serverSerial)
+        {
+            if (!Enabled)
+            {
+                return false;
+            }
+
+            if (Serial != 0 && serverSerial != Serial && localSerial != Serial)
+            {
+                return false;
+            }
+
+            if (AutoRespond)
+            {
+                GameActions.ReplyGump(World.Instance, localSerial, serverSerial, AutoRespondButton);
+            }
+
+            Reset();
+
+            return true;
+        }
     }
 }

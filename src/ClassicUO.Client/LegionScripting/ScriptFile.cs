@@ -17,19 +17,67 @@ namespace ClassicUO.LegionScripting;
 
 public partial class ScriptFile : IDisposable
 {
+    /// <summary>Directory the script lives in. For a zip entry, the scripts root rather than the archive.</summary>
     public string Path;
+
+    /// <summary>File name with extension; also what the UI labels the script with.</summary>
     public string FileName;
+
+    /// <summary>Full path, or <c>&lt;zip&gt;::&lt;entry&gt;</c> for a script inside an archive.</summary>
     public string FullPath;
+
+    /// <summary>First path segment below the scripts root, used to group scripts in the UI.</summary>
     public string Group = string.Empty;
+
+    /// <summary>Second path segment below the scripts root; empty when the script is not that deep.</summary>
     public string SubGroup = string.Empty;
+
+    /// <summary>
+    /// The file's lines, verbatim and without line endings. This is the editable form: anything that
+    /// rewrites the script works on these and writes them back through
+    /// <see cref="OverrideFileContents" />.
+    /// </summary>
     public string[] FileContents;
+
+    /// <summary>
+    /// The source the executors actually run. Not a plain join of <see cref="FileContents" /> - the
+    /// script's <c>API</c> imports are blanked out, keeping their newlines so line numbers still
+    /// agree with the lines array. Rebuilt by <see cref="ReadFromFile" />, which is the only thing
+    /// that should assign it.
+    /// </summary>
     public string FileContentsJoined;
+
+    /// <summary>Thread the script runs on; null once it has been stopped and cleaned up.</summary>
     public Thread ScriptThread;
+
+    /// <summary>
+    /// This script's own IronPython engine, created on play. Kept between runs unless module caching
+    /// is disabled, in which case it is dropped on stop so the next run recompiles.
+    /// </summary>
     public ScriptEngine PythonEngine;
+
+    /// <summary>Scope the Python module executes in; recreated per run and cleared on stop.</summary>
     public ScriptScope PythonScope;
+
+    /// <summary>
+    /// The <c>API</c> instance this run is bound to. Disposed when the script stops, after which its
+    /// calls no-op - a detached run holding a stale reference cannot act on the world.
+    /// </summary>
     public LegionAPI ScopedApi;
+
+    /// <summary>Which language the script is in, decided by the file extension.</summary>
     public ScriptType Type;
+
+    /// <summary>
+    /// Cached Roslyn compilation of the wrapped source. Nulled when the file's contents change or
+    /// module caching is off, which is what forces a recompile.
+    /// </summary>
     public Script<object> CSharpCompiledScript;
+
+    /// <summary>
+    /// One-based line in the generated wrapper at which the user's own code begins, so a compiler
+    /// diagnostic or stack frame can be mapped back to a line of the user's file.
+    /// </summary>
     public int UserCodeStartLine { get; private set; }
 
     public bool IsPlaying => ScriptThread != null;
@@ -116,7 +164,10 @@ public partial class ScriptFile : IDisposable
             Type = ScriptType.Python;
     }
 
-    public virtual void OverrideFileContents(string contents)
+    /// <summary>Replaces the script's contents on disk and re-reads them</summary>
+    /// <param name="contents">New contents, newline-joined</param>
+    /// <returns>Whether the write landed; a failure is logged to the game window and nothing changes</returns>
+    public virtual bool OverrideFileContents(string contents)
     {
         string temp = System.IO.Path.GetTempFileName();
 
@@ -125,11 +176,20 @@ public partial class ScriptFile : IDisposable
             File.WriteAllText(temp, contents);
             File.Move(temp, FullPath, true);
 
+            // Re-read so the object does not keep serving the contents it had before the write.
+            // Anything holding this ScriptFile - editors, the constants window - would otherwise
+            // stay stale until something else happened to call ReadFromFile.
+            FileContents = ReadFromFile();
+
             GameActions.Print(World, $"Saved {FileName}.");
+
+            return true;
         }
         catch (Exception ex)
         {
             GameActions.Print(World, ex.ToString());
+
+            return false;
         }
     }
 

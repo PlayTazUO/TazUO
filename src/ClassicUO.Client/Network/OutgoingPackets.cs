@@ -3336,7 +3336,8 @@ namespace ClassicUO.Network
 
                     if (t.Length > 0)
                     {
-                        byte[] buffer = ArrayPool<byte>.Shared.Rent(t.Length * 2);//we have to assume we are using all two byte chars
+                        // UTF-8 takes up to 3 bytes for a character of t: "t.Length * 2" overflowed with text like "€€€€€€".
+                        byte[] buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(t.Length));
 
                         try
                         {

@@ -40,13 +40,13 @@ namespace ClassicUO.Game.UI.Gumps
             };
             Add(background);
 
-            var buffButton = new Button((int)ButtonType.BuffIcon, BUFF_BUTTON_NORMAL, BUFF_BUTTON_PRESSED, BUFF_BUTTON_PRESSED)
-            {
-                X = PADDING,
-                Y = PADDING,
-                ButtonAction = ButtonAction.Activate
-            };
-            Add(buffButton);
+            var buttons = AddStatusButtons(
+                PADDING,
+                PADDING,
+                BUFF_BUTTON_NORMAL,
+                BUFF_BUTTON_PRESSED,
+                BUFF_BUTTON_PRESSED
+            );
 
             (MobileStats, string, string, int)[][] columns = new[]
             {
@@ -87,7 +87,7 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             };
 
-            int top = PADDING + buffButton.Height + ROW_GAP;
+            int top = PADDING + buttons.Buff.Height + ROW_GAP;
             var columnLabels = new List<TextBox>[columns.Length];
             int tallestColumn = top;
 

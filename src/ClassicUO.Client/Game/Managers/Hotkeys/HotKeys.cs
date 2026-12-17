@@ -14,9 +14,9 @@ namespace ClassicUO.Game.Managers.Hotkeys
     /// Central, per-profile hotkey registry. Code registers named hotkeys at startup with
     /// <see cref="Register"/> and queries them with <c>HotKeys.Get(id).IsPressed(...)</c>.
     /// Bindings persist to <c>hotkeys.json</c> in the current profile folder. Keyboard bindings
-    /// dispatch through <see cref="HandleKeyDown"/>; mouse-button and controller-button bindings are
-    /// dispatched here too (from the raw button-down events), so an entry's OnPressed fires for every
-    /// binding kind it supports and consumers never need their own button plumbing.
+    /// dispatch through <see cref="HandleKeyDown"/>; mouse-button, mouse-wheel and controller-button
+    /// bindings are dispatched here too (from the raw input events), so an entry's OnPressed fires for
+    /// every binding kind it supports and consumers never need their own button plumbing.
     ///
     /// Registered entries live for the lifetime of the process (they are code registrations);
     /// <see cref="Load"/> re-applies the active profile's saved bindings onto them, and
@@ -85,6 +85,7 @@ namespace ClassicUO.Game.Managers.Hotkeys
                 Keyboard.KeyDownEvent += OnRawKeyDown;
                 Keyboard.KeyUpEvent += OnRawKeyUp;
                 Mouse.ButtonDownEvent += OnRawMouseButtonDown;
+                Mouse.WheelEvent += OnRawMouseWheel;
                 Controller.ButtonDownEvent += OnRawControllerButtonDown;
                 _subscribed = true;
             }
@@ -232,22 +233,25 @@ namespace ClassicUO.Game.Managers.Hotkeys
             }
         }
 
-        // Mouse and controller button bindings have no keyboard dispatch, so route their raw
-        // button-down events through the same OnPressed callback. This is what lets consumers
+        // Mouse button, mouse wheel and controller button bindings have no keyboard dispatch, so route
+        // their raw input events through the same OnPressed callback. This is what lets consumers
         // (bar cells, scripts, …) register a binding once and get every binding kind.
         private static void OnRawMouseButtonDown(MouseButtonType button)
-            => DispatchButton(b => b.HasMouseButton && b.MouseButton == button);
+            => Dispatch(b => b.HasMouseButton && b.MouseButton == button && b.IsPressed(allowAdditionalModifiers: false));
+
+        private static void OnRawMouseWheel(bool up)
+            => Dispatch(b => b.WheelScroll && b.WheelUp == up && b.ModifiersMatch());
 
         private static void OnRawControllerButtonDown(SDL.SDL_GamepadButton button)
-            => DispatchButton(b => b.HasController && b.ControllerButtons != null && Array.IndexOf(b.ControllerButtons, button) >= 0);
+            => Dispatch(b => b.HasController && b.ControllerButtons != null && Array.IndexOf(b.ControllerButtons, button) >= 0 && b.IsPressed(allowAdditionalModifiers: false));
 
         /// <summary>
-        /// Fires <see cref="HotKeyEntry.OnPressed"/> for every entry whose binding matches the button
-        /// that just went down. Gated the same way as the keyboard path (world must own input; globally
-        /// suppressed entries skipped) so a button can't fire while it is being bound in the capture box
-        /// or while a window/textbox has focus.
+        /// Fires <see cref="HotKeyEntry.OnPressed"/> for every entry whose binding satisfies
+        /// <paramref name="matches"/>. Gated the same way as the keyboard path (world must own input;
+        /// globally suppressed entries skipped) so an input can't fire while it is being bound in the
+        /// capture box or while a window/textbox has focus.
         /// </summary>
-        private static void DispatchButton(Func<HotkeyBinding, bool> isKind)
+        private static void Dispatch(Func<HotkeyBinding, bool> matches)
         {
             if (!WorldHasInputFocus())
                 return;
@@ -264,12 +268,7 @@ namespace ClassicUO.Game.Managers.Hotkeys
                     continue;
 
                 HotkeyBinding b = entry.Binding;
-                if (b == null || !isKind(b))
-                    continue;
-
-                // Exact modifier match (like HandleKeyDown) so a no-modifier button binding doesn't
-                // also fire while modifiers are held.
-                if (entry.IsPressed(allowAdditionalModifiers: false))
+                if (b != null && matches(b))
                     entry.OnPressed.Invoke();
             }
         }

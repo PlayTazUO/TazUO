@@ -845,5 +845,41 @@ namespace ClassicUO.UnitTests.Game.Managers
         }
 
         #endregion
+
+        #region MatchesAllItems Tests
+
+        [Theory]
+        [InlineData(-1)]
+        [InlineData(ushort.MaxValue)]
+        public void MatchesAllItems_AnyGraphicAnyHueNoRegex_ShouldBeTrue(int graphic)
+        {
+            AutoLootManager.AutoLootConfigEntry.MatchesAllItems(graphic, ushort.MaxValue, string.Empty).Should().BeTrue();
+        }
+
+        [Fact]
+        public void MatchesAllItems_NullRegex_ShouldBeTreatedAsNoFilter()
+        {
+            AutoLootManager.AutoLootConfigEntry.MatchesAllItems(ushort.MaxValue, ushort.MaxValue, null).Should().BeTrue();
+        }
+
+        [Fact]
+        public void MatchesAllItems_SpecificGraphic_ShouldBeFalse()
+        {
+            AutoLootManager.AutoLootConfigEntry.MatchesAllItems(3821, ushort.MaxValue, string.Empty).Should().BeFalse();
+        }
+
+        [Fact]
+        public void MatchesAllItems_SpecificHue_ShouldBeFalse()
+        {
+            AutoLootManager.AutoLootConfigEntry.MatchesAllItems(ushort.MaxValue, 1150, string.Empty).Should().BeFalse();
+        }
+
+        [Fact]
+        public void MatchesAllItems_WithRegex_ShouldBeFalse()
+        {
+            AutoLootManager.AutoLootConfigEntry.MatchesAllItems(ushort.MaxValue, ushort.MaxValue, "gold").Should().BeFalse();
+        }
+
+        #endregion
     }
 }

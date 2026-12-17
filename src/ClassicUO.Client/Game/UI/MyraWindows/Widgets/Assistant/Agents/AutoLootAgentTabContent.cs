@@ -7,6 +7,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.MyraWindows.Widgets.ArtTexture;
+using ClassicUO.Game.UI.MyraWindows.Widgets.Search;
 using ClassicUO.Utility;
 using Myra.Graphics2D.UI;
 using Myra.Graphics2D;
@@ -435,105 +436,49 @@ public static class AutoLootAgentTabContent
         BuildEntriesList();
         RefreshListCombo();
 
-        // Add entry inline panel
-        var addEntryPanel = new VerticalStackPanel { Visible = false, Spacing = 4 };
-        var newNameBox = new MyraInputBox { HintText = "Name", Width = 100 };
-        var newGraphicBox = new MyraInputBox { HintText = "Graphic ID", Width = 100, Tooltip = "Graphic (-1 = any)" };
-        var newHueBox = MyraInputBox.Hue(ushort.MaxValue, 100, "Hue (-1 = any)");
-        var newRegexBox = new MyraInputBox { HintText = "Regex (optional)", Width = 200 };
-        var newMaxBox = new MyraInputBox { HintText = "Max (0 = no limit)", Width = 100, Tooltip = "Max matching items to keep in the destination container. 0 = no limit." };
-
-        var addFieldsRow = new HorizontalStackPanel { Spacing = 4 };
-        addFieldsRow.Widgets.Add(new MyraLabel("Name:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newNameBox);
-        addFieldsRow.Widgets.Add(new MyraLabel("Graphic:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newGraphicBox);
-        addFieldsRow.Widgets.Add(new MyraLabel("Hue:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newHueBox);
-        addFieldsRow.Widgets.Add(new MyraLabel("Regex:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newRegexBox);
-        addFieldsRow.Widgets.Add(new MyraLabel("Max:", MyraLabel.TextStyle.P));
-        addFieldsRow.Widgets.Add(newMaxBox);
-
-        var addConfirmRow = new HorizontalStackPanel { Spacing = 4 };
-        addConfirmRow.Widgets.Add(new MyraButton("Add", () =>
+        // Add entry dialog (own QuickOptionsWindow so the assistant window stays uncluttered)
+        void ShowAddEntryDialog()
         {
-            if (StringHelper.TryParseInt(newGraphicBox.Text, out int graphic))
-            {
-                if (graphic > ushort.MaxValue)
-                    return;
-
-                if(graphic == -1)
-                    graphic = ushort.MaxValue;
-
-                if (!MyraInputBox.TryParseHue(newHueBox.Text, out ushort hue))
-                    hue = ushort.MaxValue;
-
-                if (!RegexHelper.IsValid(newRegexBox.Text))
+            AgentEntryDialog.Show(
+                "Add Loot Entry",
+                new AgentEntryDialogLabels(),
+                ushort.MaxValue,
+                invalidRegexMessage,
+                (values, closeDialog) =>
                 {
-                    GameActions.Print(invalidRegexMessage, Constants.HUE_ERROR);
-                    newRegexBox.Text = "";
+                    ushort graphic = values.Graphic == -1 ? ushort.MaxValue : (ushort)values.Graphic;
 
-                    return;
+                    AgentEntryWarning.ConfirmIfMatchesAllItems(
+                        AutoLootManager.AutoLootConfigEntry.MatchesAllItems(graphic, values.Hue, values.Regex),
+                        () =>
+                        {
+                            AutoLootManager.AutoLootConfigEntry? entry = AutoLootManager.Instance.AddAutoLootEntry(
+                                graphic,
+                                values.Hue,
+                                values.Name
+                            );
+                            if (entry == null) return;
+
+                            entry.RegexSearch = values.Regex;
+                            entry.MaxAmount = values.MaxAmount;
+                            closeDialog();
+                            BuildEntriesList();
+                        }
+                    );
                 }
+            );
+        }
 
-                AutoLootManager.AutoLootConfigEntry? entry = AutoLootManager.Instance.AddAutoLootEntry((ushort)graphic, hue, newNameBox.Text);
-                if (entry == null) return;
+        // Import from character combo
+        Dictionary<string, List<AutoLootManager.AutoLootConfigEntry>> otherConfigs = AutoLootManager.Instance.GetOtherCharacterConfigs();
+        var importChoices = new Dictionary<string, (string CharacterName, List<AutoLootManager.AutoLootConfigEntry> Configs)>();
+        var importLabels = new List<string>();
 
-                entry.RegexSearch = newRegexBox.Text;
-                if (int.TryParse(newMaxBox.Text, out int maxAmount))
-                    entry.MaxAmount = maxAmount;
-
-                newNameBox.Text = "";
-                newGraphicBox.Text = "";
-                newHueBox.Text = "";
-                newRegexBox.Text = "";
-                newMaxBox.Text = "";
-                addEntryPanel.Visible = false;
-                BuildEntriesList();
-            }
-        }));
-        addConfirmRow.Widgets.Add(new MyraButton("Cancel", () =>
+        foreach (KeyValuePair<string, List<AutoLootManager.AutoLootConfigEntry>> kv in otherConfigs.OrderBy(c => c.Key))
         {
-            addEntryPanel.Visible = false;
-            newGraphicBox.Text = "";
-            newHueBox.Text = "";
-            newRegexBox.Text = "";
-        }));
-
-        addEntryPanel.Widgets.Add(new MyraLabel("Add New Entry:", MyraLabel.TextStyle.H3));
-        addEntryPanel.Widgets.Add(addFieldsRow);
-        addEntryPanel.Widgets.Add(addConfirmRow);
-
-        // Import from character inline panel
-        var importCharPanel = new VerticalStackPanel { Visible = false, Spacing = 4 };
-
-        void BuildImportCharPanel()
-        {
-            importCharPanel.Widgets.Clear();
-            Dictionary<string, List<AutoLootManager.AutoLootConfigEntry>>? otherConfigs = AutoLootManager.Instance.GetOtherCharacterConfigs();
-
-            if (otherConfigs.Count == 0)
-            {
-                importCharPanel.Widgets.Add(new MyraLabel("No other character configurations found.", MyraLabel.TextStyle.P));
-            }
-            else
-            {
-                importCharPanel.Widgets.Add(new MyraLabel("Select a character to import from:", MyraLabel.TextStyle.H3));
-                foreach (KeyValuePair<string, List<AutoLootManager.AutoLootConfigEntry>> kv in otherConfigs.OrderBy(c => c.Key))
-                {
-                    string charName = kv.Key;
-                    List<AutoLootManager.AutoLootConfigEntry> configs = kv.Value;
-                    importCharPanel.Widgets.Add(new MyraButton($"{charName} ({configs.Count} items)", () =>
-                    {
-                        AutoLootManager.Instance.ImportFromOtherCharacter(charName, configs);
-                        BuildEntriesList();
-                        importCharPanel.Visible = false;
-                    }));
-                }
-            }
-
-            importCharPanel.Widgets.Add(new MyraButton("Cancel", () => importCharPanel.Visible = false));
+            string label = $"{kv.Key} ({kv.Value.Count} items)";
+            importLabels.Add(label);
+            importChoices[label] = (kv.Key, kv.Value);
         }
 
         // Action buttons
@@ -556,28 +501,46 @@ public static class AutoLootAgentTabContent
             GameActions.Print("Exported loot list to your clipboard!", Constants.HUE_SUCCESS);
         }) { Tooltip = "Export your list to clipboard." });
 
-        actionRow.Widgets.Add(new MyraButton("Import from Character", () =>
+        var importCharCombo = new ContainsLevenshteinComboBox(importLabels, label =>
         {
-            BuildImportCharPanel();
-            importCharPanel.Visible = !importCharPanel.Visible;
-        }) { Tooltip = "Import autoloot configuration from another character." });
+            if (label == null || !importChoices.TryGetValue(label, out var choice))
+                return;
 
-        actionRow.Widgets.Add(new MyraButton("Add Manual Entry", () => addEntryPanel.Visible = !addEntryPanel.Visible));
+            AutoLootManager.Instance.ImportFromOtherCharacter(choice.CharacterName, choice.Configs);
+            BuildEntriesList();
+        })
+        {
+            MinWidth = 250,
+            VerticalAlignment = VerticalAlignment.Center,
+            PlaceholderText = importLabels.Count > 0
+                ? "Import from Character"
+                : "No other character configurations found.",
+            Tooltip = "Import autoloot configuration from another character."
+        };
+
+        MyraStyle.ApplySearchComboBoxPopupBorder(importCharCombo);
+        actionRow.Widgets.Add(importCharCombo);
+
+        actionRow.Widgets.Add(new MyraButton("Add Manual Entry", ShowAddEntryDialog));
         actionRow.Widgets.Add(new MyraButton("Add from Target", () =>
         {
             World.Instance.TargetManager.SetTargeting(targeted =>
             {
                 if (targeted is Entity entity && SerialHelper.IsItem(entity))
                 {
-                    AutoLootManager.Instance.AddAutoLootEntry(entity.Graphic, entity.Hue, entity.Name);
-                    BuildEntriesList();
+                    AgentEntryWarning.ConfirmIfMatchesAllItems(
+                        AutoLootManager.AutoLootConfigEntry.MatchesAllItems(entity.Graphic, entity.Hue, string.Empty),
+                        () =>
+                        {
+                            AutoLootManager.Instance.AddAutoLootEntry(entity.Graphic, entity.Hue, entity.Name);
+                            BuildEntriesList();
+                        }
+                    );
                 }
             });
         }) { Tooltip = "Target an item to add it to the loot list." });
 
         root.Widgets.Add(actionRow);
-        root.Widgets.Add(addEntryPanel);
-        root.Widgets.Add(importCharPanel);
         root.Widgets.Add(new ScrollViewer { MaxHeight = 300, Content = entriesPanel });
 
         return root;

@@ -21,8 +21,14 @@ public class ApiEntity : ApiGameObject
     /// Initializes a new instance of the <see cref="ApiEntity"/> class from an <see cref="Entity"/>.
     /// </summary>
     /// <param name="entity">The entity to wrap.</param>
-    internal ApiEntity(Entity entity) : base(entity)
+    /// <param name="api">
+    /// The script API that created the wrapper, used to observe its stop signal while waiting on OPL
+    /// data. Null for wrappers created outside a script (event args are bound when dispatched).
+    /// </param>
+    internal ApiEntity(Entity entity, LegionAPI api = null) : base(entity)
     {
+        Api = api;
+
         if (entity == null) return; //Prevent crashes for invalid entities.
 
         Serial = entity.Serial;
@@ -30,10 +36,65 @@ public class ApiEntity : ApiGameObject
     }
 
     /// <summary>
+    /// Returns this wrapper if it is already bound to an API, otherwise a new wrapper of the same
+    /// kind bound to <paramref name="api" />. Used to attach the receiving script to a shared event
+    /// argument without mutating it for other scripts.
+    /// </summary>
+    /// <param name="api">The API the returned wrapper should belong to.</param>
+    internal ApiEntity Bind(LegionAPI api)
+    {
+        if (Api != null || entity == null) return this;
+
+        return entity switch
+        {
+            Mobile mobile => new ApiMobile(mobile, api),
+            Item item => new ApiItem(item, api),
+            _ => new ApiEntity(entity, api),
+        };
+    }
+
+    /// <summary>
     /// Returns a readable string representation of the entity.
     /// Used when printing or converting the object to a string in Python scripts.
     /// </summary>
     public override string ToString() => $"<{__class__} Serial=0x{Serial:X8} Graphic=0x{Graphic:X4} Hue=0x{Hue:X4} Pos=({X},{Y},{Z})>";
+
+    /// <summary>
+    /// Determines whether this wrapper refers to the same in-world entity as <paramref name="other"/>.
+    /// Comparison is by <see cref="Serial"/>, so independently created wrappers for the same entity are equal.
+    /// </summary>
+    /// <param name="other">The entity wrapper to compare against.</param>
+    /// <returns><c>true</c> if both wrappers refer to the same serial; otherwise <c>false</c>.</returns>
+    public bool Equals(ApiEntity other)
+    {
+        if (other is null) return false;
+        if (ReferenceEquals(this, other)) return true;
+
+        // Serial 0 means the backing entity is unavailable; distinct invalid wrappers are not the same object.
+        return Serial != 0 && Serial == other.Serial;
+    }
+
+    /// <inheritdoc/>
+    public override bool Equals(object obj) => obj is ApiEntity other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => (int)Serial;
+
+    /// <summary>
+    /// Compares two entity wrappers by <see cref="Serial"/>.
+    /// </summary>
+    /// <param name="left">The left wrapper.</param>
+    /// <param name="right">The right wrapper.</param>
+    /// <returns><c>true</c> if both refer to the same serial; otherwise <c>false</c>.</returns>
+    public static bool operator ==(ApiEntity left, ApiEntity right) => left is null ? right is null : left.Equals(right);
+
+    /// <summary>
+    /// Compares two entity wrappers by <see cref="Serial"/>.
+    /// </summary>
+    /// <param name="left">The left wrapper.</param>
+    /// <param name="right">The right wrapper.</param>
+    /// <returns><c>true</c> if they refer to different serials; otherwise <c>false</c>.</returns>
+    public static bool operator !=(ApiEntity left, ApiEntity right) => !(left == right);
 
     /// <summary>
     /// Implicitly converts a <see cref="ApiEntity"/> to its underlying <see cref="uint"/> serial.
@@ -140,6 +201,8 @@ public class ApiEntity : ApiGameObject
     }
 
     protected Entity entity;
+    private protected readonly LegionAPI Api;
+
     protected Entity GetEntity()
     {
         if (entity != null && !entity.IsDestroyed && entity.Serial == Serial) return entity;
@@ -167,25 +230,12 @@ public class ApiEntity : ApiGameObject
     /// <param name="timeout">Timeout in seconds while waiting.</param>
     /// <returns>Name and properties joined by a newline, or an empty string if unavailable.</returns>
     protected string GetNameAndProps(bool wait, int timeout)
-    {
-        if (wait)
-        {
-            System.DateTime expire = System.DateTime.UtcNow.AddSeconds(timeout);
-
-            while (!MainThreadQueue.InvokeOnMainThread(() => Client.Game.UO.World.OPL.Contains(Serial)) && System.DateTime.UtcNow < expire)
-            {
-                System.Threading.Thread.Sleep(100);
-            }
-        }
-
-        return MainThreadQueue.InvokeOnMainThread(() =>
-        {
-            if (Client.Game.UO.World.OPL.TryGetNameAndData(Serial, out string n, out string d))
-            {
-                return n + "\n" + d;
-            }
-
-            return string.Empty;
-        });
-    }
+        => NameAndPropsQuery.Get(
+            Client.Game.UO.World,
+            Serial,
+            wait,
+            timeout,
+            Api?.AbortToken ?? default,
+            Api?.LifecycleToken ?? default
+        );
 }

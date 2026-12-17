@@ -1,3 +1,4 @@
+using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
@@ -243,6 +244,34 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
                 "Major Artifact",
                 "Legendary Artifact"
             };
+
+        private static Func<IEnumerable<string>> _skillNameLookup;
+
+        /// <summary>Supplies the skill names treated as item properties, so skill bonus lines can be
+        /// matched and counted. Defaults to the client's loaded skill list; assign <c>null</c> to restore
+        /// it. Replace this where client data is unavailable.</summary>
+        internal static Func<IEnumerable<string>> SkillNameLookup
+        {
+            get => _skillNameLookup ??= ReadClientSkillNames;
+            set => _skillNameLookup = value;
+        }
+
+        /// <summary>Names of the skills the client currently has loaded. Servers send their own skill
+        /// list, so this is read live instead of being a fixed set.</summary>
+        public static HashSet<string> SkillProperties =>
+            new(SkillNameLookup() ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+
+        private static IEnumerable<string> ReadClientSkillNames()
+        {
+            SkillsLoader loader = Client.Game?.UO?.FileManager?.Skills;
+
+            if (loader == null)
+                return Array.Empty<string>();
+
+            return loader.Skills
+                .Select(skill => skill.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name));
+        }
 
         public static string[] FlattenAndDistinctParameters(params HashSet<string>[] propertySets) => propertySets
                 .SelectMany(set => set)

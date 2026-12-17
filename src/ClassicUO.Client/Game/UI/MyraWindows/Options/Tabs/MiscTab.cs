@@ -198,7 +198,8 @@ public static class MiscTab
                 TazLang.Get("mog_misctab_sosgumpid"),
                 new Accessor<uint>(() => profile.SOSGumpID),
                 tooltip: TazLang.Get("mog_misctab_sosgumpidlabeltooltip"),
-                search: new SearchMetadata(TazLang.Get("mog_misctab_sosgumpid"), Keywords: [TazLang.Get("mog_kw_sos"), TazLang.Get("mog_kw_gump")])
+                search: new SearchMetadata(TazLang.Get("mog_misctab_sosgumpid"), Keywords: [TazLang.Get("mog_kw_sos"), TazLang.Get("mog_kw_gump")]),
+                max: uint.MaxValue
             ),
             Option.Checkbox(
                 TazLang.Get("mog_misctab_enableautoresynconhangdetection"),

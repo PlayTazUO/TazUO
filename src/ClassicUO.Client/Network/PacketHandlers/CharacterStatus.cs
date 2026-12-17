@@ -15,14 +15,23 @@ internal static class CharacterStatus
             return;
 
         uint serial = p.ReadUInt32BE();
+        string name = p.ReadASCII(30);
         Entity entity = world.Get(serial);
 
         if (entity == null)
+        {
+            // Party members receive a 0x11 on add/rejoin even when out of range or on another
+            // facet (e.g. POL send_stats_on_add), and it carries their name. Persist it so the
+            // party chat and world map can resolve the name without ever loading the Mobile.
+            if (!string.IsNullOrEmpty(name) && world.Party.Contains(serial))
+                _ = FriendliesSQLManager.Instance.AddAsync(serial, name);
+
             return;
+        }
 
         string oldName = entity.Name;
         ushort oldHits = entity.Hits;
-        entity.Name = p.ReadASCII(30);
+        entity.Name = name;
         entity.Hits = p.ReadUInt16BE();
         entity.HitsMax = p.ReadUInt16BE();
 

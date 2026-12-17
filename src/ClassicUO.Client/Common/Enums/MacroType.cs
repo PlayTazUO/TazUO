@@ -119,5 +119,7 @@ public enum MacroType
     SetZoomLevel,
     LootHoveredItem,
     PrivateSay,
-    ToggleScavenging
+    ToggleScavenging,
+    Pretarget,
+    ClearPretarget
 }
