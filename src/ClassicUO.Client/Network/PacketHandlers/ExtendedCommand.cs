@@ -459,18 +459,19 @@ internal static class ExtendedCommand
                         break;
 
                     case 4: // begin
-                        HouseCustomizationGump gump = UIManager.GetGump<HouseCustomizationGump>();
-
-                        if (gump != null)
+                        if (world.CustomHouseManager != null || UIManager.GetGump<HouseCustomizationGump>() != null)
                             break;
 
-                        gump = new HouseCustomizationGump(world, serial, 50, 50);
+                        HouseCustomizationGump gump = new HouseCustomizationGump(world, serial, 50, 50);
                         UIManager.Add(gump);
 
                         break;
 
                     case 5: // end
-                        UIManager.GetGump<HouseCustomizationGump>(serial)?.Dispose();
+                        if (world.CustomHouseManager?.View != null)
+                            world.CustomHouseManager.View.Dispose();
+                        else
+                            UIManager.GetGump<HouseCustomizationGump>(serial)?.Dispose();
 
                         break;
                 }
