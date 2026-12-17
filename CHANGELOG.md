@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/17/26
+* ***Fix:*** Deleting a custom house component on the front steps row (south edge) now sticks instead of reappearing after the next sync - [P.R 1300](https://github.com/PlayTazUO/TazUO/pull/1300) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** With `Use large container gumps` on, original-style containers no longer open and close without sounds - the large gump now uses the original gump's open and close sounds - [P.R 1299](https://github.com/PlayTazUO/TazUO/pull/1299) ([bittiez](https://github.com/bittiez))
 
 ## 12/15/26

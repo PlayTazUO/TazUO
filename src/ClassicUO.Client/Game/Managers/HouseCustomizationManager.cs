@@ -740,9 +740,16 @@ namespace ClassicUO.Game.Managers
 
             int z = 7 + (CurrentFloor - 1) * FLOOR_HEIGHT;
 
-            // Adjust Z for stair or roof erasure to match the target's actual Z
             if (type is CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR or CUSTOM_HOUSE_BUILD_TYPE.CHBT_ROOF)
+            {
+                // Adjust Z for stair or roof erasure to match the target's actual Z
                 z = place.Z - (foundationItem.Z + z) + z;
+            }
+            else if (place.Y == EndPos.Y)
+            {
+                // Servers store components on the far-south row at relative Z 0
+                z = 0;
+            }
 
             switch (type)
             {
