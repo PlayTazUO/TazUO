@@ -1063,6 +1063,7 @@ public partial class GridContainer : ResizableGump
             UIManager.GetGump<ContainerGump>(serial)?.Dispose();
 
             ushort graphic = _originalContainerItemGraphic;
+            ushort soundGraphic = graphic;
 
             if (Client.Game.UO.Version >= Utility.ClientVersion.CV_706000 &&
                 ProfileManager.CurrentProfile?.UseLargeContainerGumps == true)
@@ -1101,7 +1102,7 @@ public partial class GridContainer : ResizableGump
 
             World.ContainerManager.CalculateContainerPosition(serial, graphic);
 
-            var container = new ContainerGump(World, this.Container.Serial, graphic, true, true)
+            var container = new ContainerGump(World, this.Container.Serial, graphic, true, true, soundGraphic)
             {
                 X = World.ContainerManager.X,
                 Y = World.ContainerManager.Y,

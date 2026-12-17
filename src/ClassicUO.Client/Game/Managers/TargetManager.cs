@@ -312,7 +312,7 @@ namespace ClassicUO.Game.Managers
                     _world.CustomHouseManager.SelectedGraphic = 0;
                     _world.CustomHouseManager.CombinedStair = false;
 
-                    UIManager.GetGump<HouseCustomizationGump>()?.Update();
+                    _world.CustomHouseManager.View?.RefreshView();
                 }
             }
 

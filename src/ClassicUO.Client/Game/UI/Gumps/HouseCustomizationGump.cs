@@ -2,11 +2,11 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Game.UI.MyraWindows;
 using ClassicUO.Assets;
 using ClassicUO.Network;
 using Microsoft.Xna.Framework;
@@ -15,7 +15,7 @@ using ClassicUO.Configuration;
 
 namespace ClassicUO.Game.UI.Gumps
 {
-    public class HouseCustomizationGump : Gump
+    public class HouseCustomizationGump : Gump, IHouseCustomizationView
     {
         private readonly HouseCustomizationManager _customHouseManager;
         private readonly DataBox _dataBox;
@@ -24,17 +24,31 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly Label _textComponents;
         private readonly Label _textCost;
         private readonly Label _textFixtures;
+        private bool _switchingView;
 
-        public HouseCustomizationGump(World world, uint serial, int x, int y) : base(world, serial, 0)
+        public HouseCustomizationGump(World world, uint serial, int x, int y) : this(world, serial, x, y, null, 0)
+        {
+        }
+
+        internal HouseCustomizationGump(
+            World world,
+            uint serial,
+            int x,
+            int y,
+            HouseCustomizationManager manager,
+            int page
+        ) : base(world, serial, 0)
         {
             X = x;
             Y = y;
+            Page = page;
             CanMove = true;
             AcceptMouseInput = false;
             CanCloseWithRightClick = true;
-            _customHouseManager = new HouseCustomizationManager(world, serial);
+            _customHouseManager = manager ?? new HouseCustomizationManager(world, serial);
             World.CustomHouseManager = _customHouseManager;
-            SetOtherHousesState(false);
+            _customHouseManager.View = this;
+            _customHouseManager.SetOtherHousesState(false);
 
             Add(new GumpPicTiled(121, 36, 397, 120, 0x0E14));
 
@@ -176,6 +190,22 @@ namespace ClassicUO.Game.UI.Gumps
             _textCost.SetTooltip(TazLang.Get("cost"));
             Add(_textCost);
 
+            var viewButton = new NiceButton(
+                9,
+                155,
+                108,
+                16,
+                ButtonAction.Activate,
+                TazLang.Get("house_customization_use_modern_ui")
+            )
+            {
+                ButtonParameter = (int)ID_GUMP_CUSTOM_HOUSE.ID_GCH_SWITCH_VIEW,
+                IsSelectable = false,
+                DisplayBorder = true
+            };
+            viewButton.SetTooltip(TazLang.Get("house_customization_switch_to_modern_tooltip"));
+            Add(viewButton);
+
             //HitBox box = new HitBox(36, 137, 84, 23)
             //{
             //    Priority = ClickPriority.Default
@@ -201,17 +231,7 @@ namespace ClassicUO.Game.UI.Gumps
             Update();
         }
 
-        private void SetOtherHousesState(bool visible)
-        {
-            foreach (Multi multi in World.HouseManager.Houses.Where(s => s.Serial != LocalSerial)
-                                       .SelectMany(s => s.Components))
-            {
-                if (visible)
-                    multi.State &= ~CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER;
-                else
-                    multi.State |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER;
-            }
-        }
+        public void RefreshView() => Update();
 
         public new void Update()
         {
@@ -2075,15 +2095,36 @@ namespace ClassicUO.Game.UI.Gumps
                     }
 
                     break;
+
+                case ID_GUMP_CUSTOM_HOUSE.ID_GCH_SWITCH_VIEW:
+                    SwitchToMyraView();
+
+                    break;
             }
+        }
+
+        private void SwitchToMyraView()
+        {
+            HouseCustomizationManager manager = _customHouseManager;
+            int x = X;
+            int y = Y;
+            int page = Page;
+
+            _switchingView = true;
+            Dispose();
+
+            UIManager.Add(new HouseCustomizationWindow(World, manager, x, y, page));
         }
 
         public override void Dispose()
         {
-            SetOtherHousesState(true);
-            World.CustomHouseManager = null;
-            AsyncNetClient.Socket.Send_CustomHouseBuildingExit(World);
-            World.TargetManager.CancelTarget();
+            if (IsDisposed)
+                return;
+
+            if (!_switchingView)
+                _customHouseManager.CloseView(this);
+            else if (ReferenceEquals(_customHouseManager.View, this))
+                _customHouseManager.View = null;
 
             base.Dispose();
         }
@@ -2124,6 +2165,8 @@ namespace ClassicUO.Game.UI.Gumps
             ID_GCH_WALL_SHOW_WINDOW,
             ID_GCH_ROOF_Z_UP,
             ID_GCH_ROOF_Z_DOWN,
+
+            ID_GCH_SWITCH_VIEW,
 
             ID_GCH_AREA_OBJECTS_INFO,
             ID_GCH_AREA_COST_INFO,
