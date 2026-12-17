@@ -165,6 +165,8 @@ internal static class OpenContainer
                         }
                     }
 
+                    ushort soundGraphic = graphic;
+
                     if (
                         Client.Game.UO.Version >= Utility.ClientVersion.CV_706000
                         && ProfileManager.CurrentProfile != null
@@ -199,7 +201,7 @@ internal static class OpenContainer
 
                         UIManager.Add
                         (
-                            new ContainerGump(world, item, graphic, playsound)
+                            new ContainerGump(world, item, graphic, playsound, soundGraphic: soundGraphic)
                             {
                                 X = x, Y = y, InvalidateContents = true
                             }
@@ -358,6 +360,8 @@ internal static class OpenContainer
                     bool isvendor = graphic == 10009 || graphic == 2330 || (graphic >= 10060 && graphic <= 10081) || (graphic >= 10258 && graphic <= 10291) || graphic == 11000 || graphic == 11156 || graphic == 11415 || graphic == 11417 || graphic == 11422 || (graphic >= 11747 && graphic <= 11750) || (graphic >= 11765 && graphic <= 11770) || (graphic >= 19800 && graphic <= 19835) || graphic == 29724 || graphic == 40558 || graphic == 40560 || graphic == 40562 || graphic == 40586 || graphic == 49922 || graphic == 49934 || graphic == 50138 || (graphic >= 50153 && graphic <= 50167) || (graphic >= 50246 && graphic == 50250) || (graphic >= 50298 && graphic == 50300);
 
                     // TODO: check client version ?
+                    ushort soundGraphic = graphic;
+
                     if (
                         Client.Game.UO.Version >= Utility.ClientVersion.CV_706000
                         && ProfileManager.CurrentProfile != null
@@ -367,11 +371,15 @@ internal static class OpenContainer
                         if (graphic == 10009 || (graphic >= 10060 && graphic <= 10081) || (graphic >= 10258 && graphic <= 10291) || graphic == 11000 || graphic == 11156 || graphic == 11415 || graphic == 11417 || graphic == 11422 || (graphic >= 11747 && graphic <= 11750) || (graphic >= 11765 && graphic <= 11770) || (graphic >= 19800 && graphic <= 19835) || graphic == 29724 || graphic == 40558 || graphic == 40560 || graphic == 40562 || graphic == 40586 || graphic == 49922 || graphic == 49934 || graphic == 50138 || (graphic >= 50153 && graphic <= 50167) || (graphic >= 50246 && graphic == 50250) || (graphic >= 50298 && graphic == 50300))
                             graphic -= 10000;
 
+                        soundGraphic = graphic;
+
                         EventineUpdateLargeContainerGraphics(ref graphic);
 
                         if (graphic == 1009 || graphic == 20724 || graphic == 1081 || graphic == 1278 || graphic == 2417 || (graphic >= 1060 && graphic <= 1068) || (graphic >= 1071 && graphic <= 1079) || (graphic >= 1258 && graphic <= 1270) || (graphic >= 1282 && graphic <= 1291) || (graphic >= 1071 && graphic <= 1079))
+                        {
                             graphic -= 1000;
-
+                            soundGraphic = graphic;
+                        }
                     }
 
                     bool useGridContainer = ShouldUseGridContainer(ProfileManager.CurrentProfile, item.IsCorpse);
@@ -383,10 +391,16 @@ internal static class OpenContainer
                     else
                     {
                         if (graphic == 10009 || (graphic >= 10060 && graphic <= 10081) || (graphic >= 10258 && graphic <= 10291) || graphic == 11000 || graphic == 11156 || graphic == 11415 || graphic == 11417 || graphic == 11422 || (graphic >= 11747 && graphic <= 11750) || (graphic >= 11765 && graphic <= 11770) || (graphic >= 19800 && graphic <= 19835) || graphic == 29724 || graphic == 40558 || graphic == 40560 || graphic == 40562 || graphic == 40586 || graphic == 49922 || graphic == 49934 || graphic == 50138 || (graphic >= 50153 && graphic <= 50167) || (graphic >= 50246 && graphic == 50250) || (graphic >= 50298 && graphic == 50300))
+                        {
                             graphic -= 10000;
+                            soundGraphic -= 10000;
+                        }
 
                         if (graphic == 1009 || graphic == 20724 || graphic == 1081 || graphic == 1278 || graphic == 2417 || (graphic >= 1060 && graphic <= 1068) || (graphic >= 1071 && graphic <= 1079) || (graphic >= 1258 && graphic <= 1270) || (graphic >= 1282 && graphic <= 1291) || (graphic >= 1071 && graphic <= 1079))
+                        {
                             graphic -= 1000;
+                            soundGraphic -= 1000;
+                        }
 
                         ContainerGump container = UIManager.GetGump<ContainerGump>(serial);
                         bool playsound = false;
@@ -409,7 +423,7 @@ internal static class OpenContainer
 
                         UIManager.Add
                         (
-                            new ContainerGump(world, item, graphic, playsound)
+                            new ContainerGump(world, item, graphic, playsound, soundGraphic: soundGraphic)
                             {
                                 X = x,
                                 Y = y,
