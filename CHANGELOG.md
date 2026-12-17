@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/17/26
+* ***Fix:*** With `Use large container gumps` on, original-style containers no longer open and close without sounds - the large gump now uses the original gump's open and close sounds - [P.R 1299](https://github.com/PlayTazUO/TazUO/pull/1299) ([bittiez](https://github.com/bittiez))
+
 ## 12/15/26
 * ***Fix:*** Incorrect validation for SOS Gump ID input - [P.R 1291](https://github.com/PlayTazUO/TazUO/pull/1291) ([yuval-po](https://github.com/yuval-po)) 
 
