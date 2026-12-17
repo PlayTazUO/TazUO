@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/17/26
+* ***Feature:*** Updated Myra/Fork to 1.6.8 and FontStashSharp to 1.6.1 - [P.R 1294](https://github.com/PlayTazUO/TazUO/pull/1294) ([yuval-po](https://github.com/yuval-po))
 * ***Feature:*** House customization now has an alternative Myra window that shows every category item in scrollable lists instead of pages, with dropdown story and floor visibility controls - both the classic gump and the new window have a button to switch between them - [P.R 1304](https://github.com/PlayTazUO/TazUO/pull/1304) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** First-time floor tile placements on a custom house's front steps row now persist after sync instead of disappearing - [P.R 1303](https://github.com/PlayTazUO/TazUO/pull/1303) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Skill groups in the standard skills window can be deleted with the Delete key again, and clearing a group's name and pressing Enter deletes the group - [P.R 1302](https://github.com/PlayTazUO/TazUO/pull/1302) ([bittiez](https://github.com/bittiez))

@@ -225,7 +225,7 @@ public sealed class XmlGumpEditorCanvas : Panel
         Desktop.TouchUp += OnDesktopTouchUp;
     }
 
-    private void OnDesktopMouseMoved(object? sender, EventArgs e)
+    private void OnDesktopMouseMoved(object? sender, MyraEventArgs e)
     {
         if (_dragPreview == null || Desktop == null)
             return;
@@ -240,7 +240,7 @@ public sealed class XmlGumpEditorCanvas : Panel
         _dragPreview.Top = y;
     }
 
-    private void OnDesktopTouchUp(object? sender, EventArgs e)
+    private void OnDesktopTouchUp(object? sender, MyraEventArgs e)
     {
         if (_dragPreview == null)
             return;

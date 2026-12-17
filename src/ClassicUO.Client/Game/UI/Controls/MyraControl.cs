@@ -63,7 +63,7 @@ public class MyraControl : IGui, IDisposable
     ///     Goes through <see cref="Dispose" /> rather than setting the flag, so a title-bar close runs
     ///     a subclass's teardown. <see cref="ExecuteDispose" /> is not virtual and would skip it.
     /// </remarks>
-    private void OnRootWindowOnClosed(object s, EventArgs a)
+    private void OnRootWindowOnClosed(object s, MyraEventArgs a)
     {
         // _disposeRequested as well as IsDisposed: a close already requested this frame has had its
         // teardown run, and Dispose() overrides are not all safe to run twice.
@@ -73,7 +73,7 @@ public class MyraControl : IGui, IDisposable
         Dispose();
     }
 
-    private void RootWindowOnSizeChanged(object sender = null, EventArgs e = null) => UpdateBoundsToContents(false);
+    private void RootWindowOnSizeChanged(object sender = null, MyraEventArgs e = null) => UpdateBoundsToContents(false);
 
     /// <summary>
     /// Update this <see cref="Bounds"/> to fit to the content of the window.
@@ -97,13 +97,13 @@ public class MyraControl : IGui, IDisposable
         Bounds.Y = _rootWindow.Top;
     }
 
-    private void DesktopWindowOnLocationChanged(object sender, EventArgs e)
+    private void DesktopWindowOnLocationChanged(object sender, MyraEventArgs e)
     {
         Bounds.X = _rootWindow.Left;
         Bounds.Y = _rootWindow.Top;
     }
 
-    private void DesktopOnTouchUp(object sender, EventArgs e) =>
+    private void DesktopOnTouchUp(object sender, MyraEventArgs e) =>
         OnMouseUp(Mouse.Position.X, Mouse.Position.Y, MouseButtonType.Left);
 
     private void DesktopOnTouchDown(object sender, TouchEventArgs e) =>

@@ -1,4 +1,5 @@
 #nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -8,8 +9,9 @@ using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
 using ClassicUO.Utility.Logging;
-using Myra.Graphics2D.TextureAtlases;
+using Myra.Events;
 using Myra.Graphics2D.UI;
+using Myra.Graphics2D.TextureAtlases;
 using ClassicUO.Configuration;
 using static ClassicUO.Game.UI.Gumps.WorldMapGump;
 
@@ -109,7 +111,7 @@ public sealed class MarkersManagerWindow : MyraControl
         return toolbar;
     }
 
-    private void OnTabChanged(object? sender, EventArgs e)
+    private void OnTabChanged(object? sender, MyraEventArgs e)
     {
         _categoryId = _tabControl?.SelectedIndex ?? 0;
         // Selections are per-file, so switching tabs starts a fresh selection.

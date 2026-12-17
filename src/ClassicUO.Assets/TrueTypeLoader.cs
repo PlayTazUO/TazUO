@@ -142,7 +142,7 @@ public class TrueTypeLoader
     {
         if (!Utility.StringHelper.TryParseInt(arg, out int g) || _artLoader == null || _graphicsDevice == null)
             return FSSRenderableTexture.Empty;
-        
+
         _imageCache ??= new();
 
         if(_imageCache.TryGetValue(g, out Texture2D tex))
@@ -152,7 +152,7 @@ public class TrueTypeLoader
 
         if (info.Pixels.IsEmpty)
             return FSSRenderableTexture.Empty;
-        
+
         tex = new Texture2D(_graphicsDevice, info.Width, info.Height);
         tex.SetData(info.Pixels.ToArray());
 
@@ -167,7 +167,7 @@ public class TrueTypeLoader
     {
         public static readonly FSSRenderableTexture Empty = new FSSRenderableTexture();
         public Point Size => Point.Zero;
-        public void Draw(FSRenderContext context, Vector2 position, Color color){}
+        public void Draw(IFSRenderContext context, Vector2 position, Color color) { } // Changed to interface alongside FontStash commit 920bbb03f674789359ca9b92a087552c3a1447b4
     }
 
     /// <summary>

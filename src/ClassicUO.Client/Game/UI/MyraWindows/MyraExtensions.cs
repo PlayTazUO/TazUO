@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using FontStashSharp;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 
 namespace ClassicUO.Game.UI.MyraWindows;
 

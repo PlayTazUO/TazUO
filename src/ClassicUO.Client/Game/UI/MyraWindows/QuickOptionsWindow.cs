@@ -181,13 +181,13 @@ public class QuickOptionsWindow : MyraControl
         row.Widgets.Add(new MyraLabel(label, MyraLabel.TextStyle.P));
 
 #pragma warning disable CS0612, CS0618
-        var combo = new ComboBox { VerticalAlignment = VerticalAlignment.Center };
+        var combo = new ComboView { VerticalAlignment = VerticalAlignment.Center };
 
         if (tooltip != null)
             combo.Tooltip = tooltip;
 
         foreach (string item in items)
-            combo.Items.Add(new ListItem(item));
+            combo.Widgets.Add(new Myra.Graphics2D.UI.Label { Text = item });
 
         if (selectedIndex >= 0 && selectedIndex < items.Length)
             combo.SelectedIndex = selectedIndex;
