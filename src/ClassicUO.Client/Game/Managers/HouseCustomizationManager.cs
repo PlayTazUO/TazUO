@@ -7,7 +7,6 @@ using System.Linq;
 using ClassicUO.Assets;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
-using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Input;
 using ClassicUO.Network;
 using Microsoft.Xna.Framework;
@@ -38,6 +37,8 @@ namespace ClassicUO.Game.Managers
         public readonly List<CustomHouseTeleport> Teleports = new List<CustomHouseTeleport>();
         public readonly List<CustomHouseRoofCategory> Roofs = new List<CustomHouseRoofCategory>();
         public readonly List<CustomHousePlaceInfo> ObjectsInfo = new List<CustomHousePlaceInfo>();
+
+        public IHouseCustomizationView View { get; internal set; }
 
         // The component tables above are immutable once parsed, so graphic lookups are memoized.
         // GenerateFloorPlace and the customization gump classify every component, and an uncached
@@ -710,12 +711,46 @@ namespace ClassicUO.Game.Managers
             if (Erasing && !ProcessErasing(place, house, foundationItem))
                 return;
 
-            HouseCustomizationGump gump = UIManager.GetGump<HouseCustomizationGump>(Serial);
             if (SelectedGraphic != 0)
-                ProcessBuilding(place, house, foundationItem, gump);
+                ProcessBuilding(place, house, foundationItem, View);
 
             GenerateFloorPlace();
-            gump.Update();
+            View?.RefreshView();
+        }
+
+        /// <summary>
+        /// Hides or restores other houses while this one is being customized.
+        /// </summary>
+        /// <param name="visible">True to restore the components of other houses.</param>
+        public void SetOtherHousesState(bool visible)
+        {
+            foreach (Multi multi in _world.HouseManager.Houses.Where(s => s.Serial != Serial)
+                                       .SelectMany(s => s.Components))
+            {
+                if (visible)
+                    multi.State &= ~CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER;
+                else
+                    multi.State |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER;
+            }
+        }
+
+        /// <summary>
+        /// Tears down the customization session when its active view is closed.
+        /// </summary>
+        /// <param name="view">The view asking to close; ignored if it is no longer the active view.</param>
+        public void CloseView(IHouseCustomizationView view)
+        {
+            if (!ReferenceEquals(View, view))
+                return;
+
+            View = null;
+            SetOtherHousesState(true);
+
+            if (_world.CustomHouseManager == this)
+                _world.CustomHouseManager = null;
+
+            AsyncNetClient.Socket.Send_CustomHouseBuildingExit(_world);
+            _world.TargetManager.CancelTarget();
         }
 
         /// <summary>
@@ -1001,8 +1036,8 @@ namespace ClassicUO.Game.Managers
         /// <param name="place">The targeted game object (used for coordinates).</param>
         /// <param name="house">The house object.</param>
         /// <param name="foundationItem">The house foundation item.</param>
-        /// <param name="gump">The house customization gump.</param>
-        private void ProcessBuilding(GameObject place, House house, Item foundationItem, HouseCustomizationGump gump)
+        /// <param name="gump">The active house customization view.</param>
+        private void ProcessBuilding(GameObject place, House house, Item foundationItem, IHouseCustomizationView gump)
         {
             var list = new List<CustomBuildObject>();
 
@@ -1070,12 +1105,12 @@ namespace ClassicUO.Game.Managers
         /// Sends a request to build a combined (multi-tile) staircase.
         /// </summary>
         /// <param name="foundationItem">The house foundation item.</param>
-        /// <param name="gump">The house customization gump.</param>
+        /// <param name="gump">The active house customization view.</param>
         /// <param name="placeX">The target X coordinate.</param>
         /// <param name="placeY">The target Y coordinate.</param>
-        private void BuildCombinedStair(Item foundationItem, HouseCustomizationGump gump, int placeX, int placeY)
+        private void BuildCombinedStair(Item foundationItem, IHouseCustomizationView gump, int placeX, int placeY)
         {
-            if (gump.Page < 0 || gump.Page >= Stairs.Count)
+            if (gump == null || gump.Page < 0 || gump.Page >= Stairs.Count)
                 return;
 
             CustomHouseStair stair = Stairs[gump.Page];
@@ -1201,7 +1236,10 @@ namespace ClassicUO.Game.Managers
                 return;
 
             State = state;
-            HouseCustomizationGump gump = UIManager.GetGump<HouseCustomizationGump>(Serial);
+            IHouseCustomizationView gump = View;
+
+            if (gump == null)
+                return;
 
             if (State is CUSTOM_HOUSE_GUMP_STATE.CHGS_WALL or CUSTOM_HOUSE_GUMP_STATE.CHGS_ROOF or CUSTOM_HOUSE_GUMP_STATE.CHGS_MISC)
             {
@@ -1217,7 +1255,7 @@ namespace ClassicUO.Game.Managers
             gump.UpdateMaxPage();
             SetTargetMulti();
             SelectedGraphic = graphic;
-            gump.Update();
+            gump.RefreshView();
         }
 
         /// <summary>
