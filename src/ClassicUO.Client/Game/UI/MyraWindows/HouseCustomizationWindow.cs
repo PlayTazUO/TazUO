@@ -42,9 +42,7 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
     private const int CONTENT_MAX_WIDTH = 820;
     private const int CONTENT_MAX_HEIGHT = 440;
     private const int ITEM_CELL_SIZE = 50;
-    private const int ITEM_ART_SIZE = 42;
     private const int CATEGORY_CELL_SIZE = 58;
-    private const int CATEGORY_ART_SIZE = 50;
     private const int MENU_BUTTON_WIDTH = 140;
     private const int ROOF_Z_MIN = 1;
     private const int ROOF_Z_MAX = 6;
@@ -798,10 +796,10 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
             TCategory capturedCategory = category;
             var button = new MyraButton("", () => onSelect(capturedCategory))
             {
-                Content = CreateArtPreview(graphic, CATEGORY_ART_SIZE),
+                Content = CreateArtPreview(graphic, CATEGORY_CELL_SIZE),
                 Tooltip = string.Format(TazLang.Get("house_customization_category"), category.Index),
-                Width = CATEGORY_CELL_SIZE,
-                Height = CATEGORY_CELL_SIZE,
+                MinWidth = CATEGORY_CELL_SIZE,
+                MinHeight = CATEGORY_CELL_SIZE,
                 Padding = new Thickness(3),
                 Margin = new Thickness(2),
                 Background = _cellBackground,
@@ -854,13 +852,13 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
     {
         var button = new MyraButton("", () => SelectGraphic(graphic, styleIndex, combinedStair))
         {
-            Content = CreateArtPreview(graphic, ITEM_ART_SIZE),
+            Content = CreateArtPreview(graphic, ITEM_CELL_SIZE),
             Tooltip = string.Format(
                 TazLang.Get("house_customization_graphic_tooltip"),
                 $"0x{graphic:X4}"
             ),
-            Width = ITEM_CELL_SIZE,
-            Height = ITEM_CELL_SIZE,
+            MinWidth = ITEM_CELL_SIZE,
+            MinHeight = ITEM_CELL_SIZE,
             Padding = new Thickness(3),
             Margin = new Thickness(1),
             Background = _cellBackground,
@@ -899,29 +897,18 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
         return card;
     }
 
-    private static Widget CreateArtPreview(ushort graphic, int maxSize)
+    private static Widget CreateArtPreview(ushort graphic, int fallbackSize)
     {
         ref readonly SpriteInfo artInfo = ref Client.Game.UO.Arts.GetArt(graphic);
 
         if (artInfo.Texture == null)
-            return new Image { Width = maxSize, Height = maxSize };
+            return new Image { Width = fallbackSize, Height = fallbackSize };
 
-        var image = new MyraArtTexture(graphic, maxSize: maxSize)
+        return new MyraArtTexture(graphic, maxSize: null)
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-
-        Point size = image.Renderable?.Size ?? new Point(maxSize, maxSize);
-
-        if (size.X > 0 && size.Y > 0)
-        {
-            float scale = MathF.Min(1f, (float)maxSize / Math.Max(size.X, size.Y));
-            image.Width = Math.Max(1, (int)MathF.Round(size.X * scale));
-            image.Height = Math.Max(1, (int)MathF.Round(size.Y * scale));
-        }
-
-        return image;
     }
 
     #endregion
