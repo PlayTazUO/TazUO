@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/18/26
+* ***Fix:*** Art previews in the Myra house customization window now show at full size instead of being scaled down to fit their cells - [P.R 1305](https://github.com/PlayTazUO/TazUO/pull/1305) ([bittiez](https://github.com/bittiez))
+
 ## 12/17/26
 * ***Feature:*** Updated Myra/Fork to 1.6.8 and FontStashSharp to 1.6.1 - [P.R 1294](https://github.com/PlayTazUO/TazUO/pull/1294) ([yuval-po](https://github.com/yuval-po))
 * ***Feature:*** House customization now has an alternative Myra window that shows every category item in scrollable lists instead of pages, with dropdown story and floor visibility controls - both the classic gump and the new window have a button to switch between them - [P.R 1304](https://github.com/PlayTazUO/TazUO/pull/1304) ([bittiez](https://github.com/bittiez))
