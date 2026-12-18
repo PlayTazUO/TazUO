@@ -1,6 +1,8 @@
 #nullable enable
+
 using System;
 using System.Collections.Generic;
+using Myra.Events;
 using Myra.Graphics2D.UI;
 
 namespace ClassicUO.Game.UI.MyraWindows.Widgets;
@@ -113,7 +115,7 @@ public class MyraTabControl : TabControl
         }
     }
 
-    private void OnTabSelected(object? sender, EventArgs e)
+    private void OnTabSelected(object? sender, MyraEventArgs e)
     {
         if (SelectedItem == null) return;
 

@@ -19,8 +19,8 @@ public class MyraArtTexture : Image, IDisposable
     /// </summary>
     /// <param name="graphic">Art graphic ID, without the 0x4000 offset.</param>
     /// <param name="hue">UO hue to display the graphic in. 0 renders it unhued.</param>
-    /// <param name="maxSize">Upper bound on both dimensions; the sprite scales down to fit.</param>
-    public MyraArtTexture(uint graphic, ushort hue = 0, int maxSize = 36)
+    /// <param name="maxSize">Upper bound on both dimensions; the sprite scales down to fit. Null shows it at native size.</param>
+    public MyraArtTexture(uint graphic, ushort hue = 0, int? maxSize = 36)
     {
         _texture = new HuedTexture(graphic, hue);
 

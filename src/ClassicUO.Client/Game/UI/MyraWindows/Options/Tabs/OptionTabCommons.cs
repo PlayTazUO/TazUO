@@ -7,12 +7,9 @@ using ClassicUO.Game.UI.MyraWindows.Widgets;
 using ClassicUO.Game.UI.MyraWindows.Widgets.Search;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
-using FontStashSharp;
-using FontStashSharp.RichText;
-using Microsoft.Xna.Framework;
+
 using Myra.Graphics2D;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 
 using ClassicUO.Game.UI.MyraWindows.Theme;
 

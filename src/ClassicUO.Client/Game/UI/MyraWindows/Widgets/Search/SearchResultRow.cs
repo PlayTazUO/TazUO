@@ -178,7 +178,6 @@ internal sealed class SearchResultRow : Panel
         var name = new MyraLabel(_entry.Label, MyraLabel.TextStyle.P)
         {
             Wrap = false,
-            SingleLine = true,
             Font = MyraStyle.GetUiFont(FontOffset)
         };
 
@@ -193,7 +192,6 @@ internal sealed class SearchResultRow : Panel
         )
         {
             Wrap = false,
-            SingleLine = true,
             VerticalAlignment = VerticalAlignment.Center,
             Font = MyraStyle.GetUiFont(FontOffset)
         };

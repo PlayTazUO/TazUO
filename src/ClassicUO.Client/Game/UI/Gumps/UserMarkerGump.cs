@@ -161,10 +161,10 @@ namespace ClassicUO.Game.UI.Gumps
         private static Widget BuildCombo(string[] items, int selectedIndex, Action<int> onChange)
         {
 #pragma warning disable CS0612, CS0618
-            var combo = new ComboBox { VerticalAlignment = VerticalAlignment.Center, Width = 200 };
+            var combo = new ComboView { VerticalAlignment = VerticalAlignment.Center, Width = 200 };
 
             foreach (var item in items)
-                combo.Items.Add(new ListItem(item));
+                combo.Widgets.Add(new Myra.Graphics2D.UI.Label { Text = item });
 
             if (selectedIndex >= 0 && selectedIndex < items.Length)
                 combo.SelectedIndex = selectedIndex;

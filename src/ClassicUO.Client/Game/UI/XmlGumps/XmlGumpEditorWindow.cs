@@ -1,7 +1,4 @@
 #nullable enable
-// Myra's ComboBox/ListBox/ListItem are deprecated in favour of ComboView/ListView, but every other
-// window in this client still uses them; matching that rather than introducing a second convention.
-#pragma warning disable CS0612, CS0618
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -48,10 +45,10 @@ public sealed class XmlGumpEditorWindow : MyraControl
     ];
 
     private readonly XmlGumpEditorCanvas _canvas;
-    private readonly ListBox _elementList = new();
+    private readonly ListView _elementList = new();
     private readonly VerticalStackPanel _properties = new();
-    private readonly ComboBox _openCombo = new();
-    private readonly ComboBox _addCombo = new();
+    private readonly ComboView _openCombo = new();
+    private readonly ComboView _addCombo = new();
     private readonly MyraLabel _status = new(string.Empty, MyraLabel.TextStyle.P);
 
     private XmlGumpDocument _document;
@@ -195,7 +192,7 @@ public sealed class XmlGumpEditorWindow : MyraControl
         _addCombo.Width = 120;
 
         foreach (XmlGumpTagDefinition tag in XmlGumpSchema.Tags)
-            _addCombo.Items.Add(new ListItem(TazLang.Get(XmlGumpSchema.LabelKey(tag.Tag), tag.Display), null, tag.Tag));
+            _addCombo.Widgets.Add(new Myra.Graphics2D.UI.Label { Text = TazLang.Get(XmlGumpSchema.LabelKey(tag.Tag), tag.Display), Tag = tag.Tag });
 
         addRow.Widgets.Add(_addCombo);
         addRow.Widgets.Add(new MyraButton(TazLang.Get("xmlgumpeditor_add", "Add"), AddSelectedElement));
@@ -265,11 +262,11 @@ public sealed class XmlGumpEditorWindow : MyraControl
 
     private void RefreshFileList()
     {
-        _openCombo.Items.Clear();
-        _openCombo.Items.Add(new ListItem(TazLang.Get("xmlgumpeditor_open", "Open...")));
+        _openCombo.Widgets.Clear();
+        _openCombo.Widgets.Add(new Myra.Graphics2D.UI.Label { Text = TazLang.Get("xmlgumpeditor_open", "Open...") });
 
         foreach (string name in XmlGumpHandler.GetAllXmlGumps())
-            _openCombo.Items.Add(new ListItem(name, null, name));
+            _openCombo.Widgets.Add(new Myra.Graphics2D.UI.Label { Text = name, Tag = name });
     }
 
     private void NewDocument()
@@ -449,7 +446,7 @@ public sealed class XmlGumpEditorWindow : MyraControl
     private void RebuildElementList()
     {
         _suppressList = true;
-        _elementList.Items.Clear();
+        _elementList.Widgets.Clear();
         AddListItems(_document.Elements, 0);
         _suppressList = false;
 
@@ -461,8 +458,8 @@ public sealed class XmlGumpEditorWindow : MyraControl
     {
         foreach (XmlGumpElement element in elements)
         {
-            var item = new ListItem(new string(' ', depth * 2) + Label(element), null, element);
-            _elementList.Items.Add(item);
+            var item = new Myra.Graphics2D.UI.Label { Text = new string(' ', depth * 2) + Label(element), Tag = element };
+            _elementList.Widgets.Add(item);
             AddListItems(element.Children, depth + 1);
         }
     }
@@ -478,9 +475,9 @@ public sealed class XmlGumpEditorWindow : MyraControl
     {
         _suppressList = true;
 
-        for (int i = 0; i < _elementList.Items.Count; i++)
+        for (int i = 0; i < _elementList.Widgets.Count; i++)
         {
-            if (_elementList.Items[i].Tag is XmlGumpElement candidate && ReferenceEquals(candidate, element))
+            if (_elementList.Widgets[i].Tag is XmlGumpElement candidate && ReferenceEquals(candidate, element))
             {
                 _elementList.SelectedIndex = i;
 
@@ -764,12 +761,12 @@ public sealed class XmlGumpEditorWindow : MyraControl
         string[] options = attribute.Options ?? [];
         string current = get(attribute.Name) ?? attribute.Default;
 
-        var combo = new ComboBox { Width = EDITOR_WIDTH };
+        var combo = new ComboView { Width = EDITOR_WIDTH };
         int selected = 0;
 
         for (int i = 0; i < options.Length; i++)
         {
-            combo.Items.Add(new ListItem(TazLang.Get(XmlGumpSchema.OptionKey(options[i]), options[i])));
+            combo.Widgets.Add(new Myra.Graphics2D.UI.Label { Text = TazLang.Get(XmlGumpSchema.OptionKey(options[i]), options[i]) });
 
             if (string.Equals(options[i], current, StringComparison.OrdinalIgnoreCase))
                 selected = i;

@@ -12,11 +12,12 @@ using ClassicUO.Game.UI.MyraWindows.Widgets;
 using ClassicUO.Game.UI.MyraWindows.Widgets.Search;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
+
+using Myra.Events;
 using Myra.Graphics2D;
 using Myra.Graphics2D.Brushes;
 using Myra.Graphics2D.UI;
 using Myra.Graphics2D.UI.Styles;
-using Myra.Graphics2D.UI.WrapPanel;
 
 namespace ClassicUO.Game.UI.MyraWindows.Options;
 
@@ -529,7 +530,7 @@ public class OptionsWindow : MyraControl
         _pendingSearchText = string.Empty;
     }
 
-    private ButtonBase2 GetCategoryButton(string category)
+    private ButtonBase GetCategoryButton(string category)
     {
         var unstyledButton = new ToggleTextButton(category, _ => NavigateTo(new SearchPath(category))) { SpringLoaded = true };
 
@@ -909,7 +910,7 @@ public class OptionsWindow : MyraControl
         return found;
     }
 
-    private void OnNestedTabSelected(object? sender, EventArgs e)
+    private void OnNestedTabSelected(object? sender, MyraEventArgs e)
     {
         WatchTabControls();
 
@@ -1103,7 +1104,7 @@ public class OptionsWindow : MyraControl
     private static ButtonStyle _lastUsedButtonStylesheet = null!;
     private static ButtonStyle _tabButtonStyle = null!;
 
-    private static ButtonBase2 ApplyTabStyleToButton(ButtonBase2 tabButton)
+    private static ButtonBase ApplyTabStyleToButton(ButtonBase tabButton)
     {
         if (_tabButtonStyle == null! || _lastUsedButtonStylesheet != Stylesheet.Current.ButtonStyle)
         {
@@ -1113,7 +1114,6 @@ public class OptionsWindow : MyraControl
                 Background = new SolidBrush(Color.Transparent),
                 Border = new SolidBrush(new Color(0, 0, 0, MyraStyle.STANDARD_BORDER_ALPHA)),
                 BorderThickness = new Thickness(0, 0, 1, 1),
-                LabelStyle = { Font = MyraStyle.UiFont },
                 OverBackground = new SolidBrush(new Color(0, 0, 0, 55)),
                 PressedBackground = new SolidBrush(new Color(0, 0, 0, 155)),
                 MinWidth = 125

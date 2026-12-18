@@ -52,6 +52,9 @@ public class WorldMapGump : ResizableGump
 {
     public const string USER_MARKERS_FILE = "userMarkers";
 
+    /// <summary>UO text hue that renders as green.</summary>
+    private const int EnhancedMapStatusHue = 0x0044;
+
     private static readonly string[] _mapFilesPath = [Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client"), Path.Combine(Settings.GlobalSettings.ResolvedUltimaOnlineDirectory, "MapMarkers"), Path.Combine(CUOEnviroment.ExecutablePath, "Data", FileSystemHelper.RemoveInvalidChars(World.Instance.ServerName), "MapMarkers")];
     private static readonly string[] _mapIconsPath = [Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", "MapIcons"), Path.Combine(Settings.GlobalSettings.ResolvedUltimaOnlineDirectory, "MapIcons"), Path.Combine(CUOEnviroment.ExecutablePath, "Data", FileSystemHelper.RemoveInvalidChars(World.Instance.ServerName), "MapIcons")];
 
@@ -3051,9 +3054,12 @@ public class WorldMapGump : ResizableGump
             DrawGrid(batcher, srcRect, gX, gY, halfWidth, halfHeight, Zoom);
         }
 
+        string coordinateLine = null;
+
         if (_showCoordinates)
         {
-            string text = $"{World.Player.X}, {World.Player.Y}, {World.Player.Z} [{_zoomIndex}]";
+            coordinateLine = $"{World.Player.X}, {World.Player.Y}, {World.Player.Z} [{_zoomIndex}]";
+            string text = coordinateLine;
 
             if (_showSextantCoordinates && Sextant.FormatString(new Point(World.Player.X, World.Player.Y), _map, out string sextantCoords))
                 text += "\n" + sextantCoords;
@@ -3064,6 +3070,8 @@ public class WorldMapGump : ResizableGump
             hueVector = ShaderHueTranslator.GetHueVector(0);
             batcher.DrawString(Fonts.Bold, text, gX + 5, gY + 5, hueVector);
         }
+
+        DrawEnhancedMapStatus(batcher, gX, gY, coordinateLine);
 
         if (_showMouseCoordinates && _lastMousePosition != null)
         {
@@ -3877,6 +3885,29 @@ public class WorldMapGump : ResizableGump
             rot.Y += DOT_SIZE + 1;
             DrawHpBar(batcher, rot.X, rot.Y, entity.HP);
         }
+    }
+
+    /// <summary>
+    /// Marks the map's top-left corner while the EnhancedMap service is connected. Sits after the
+    /// coordinate line when that line is drawn.
+    /// </summary>
+    /// <param name="batcher">Batcher for the current frame.</param>
+    /// <param name="x">Map content origin X.</param>
+    /// <param name="y">Map content origin Y.</param>
+    /// <param name="coordinateLine">First line of the coordinate block, or null when coordinates are hidden.</param>
+    private static void DrawEnhancedMapStatus(UltimaBatcher2D batcher, int x, int y, string coordinateLine)
+    {
+        if (!EnhancedMapManager.Instance.IsConnected)
+            return;
+
+        const string marker = "[E.M]";
+        int markerX = x + 5;
+
+        if (coordinateLine != null)
+            markerX += (int)Math.Ceiling(Fonts.Bold.MeasureString(coordinateLine).X) + 4;
+
+        batcher.DrawString(Fonts.Bold, marker, markerX + 1, y + 6, new Vector3(0f, 1f, 1f));
+        batcher.DrawString(Fonts.Bold, marker, markerX, y + 5, ShaderHueTranslator.GetHueVector(EnhancedMapStatusHue));
     }
 
     /// <summary>

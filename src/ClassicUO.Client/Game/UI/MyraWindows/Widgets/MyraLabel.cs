@@ -88,7 +88,6 @@ public class MyraLabel : Label
         var label = new MyraLabel(text, TextStyle.P)
         {
             Wrap = false,
-            SingleLine = true,
             VerticalAlignment = VerticalAlignment.Center,
             TextColor = color ?? MyraTheme.Current.DisabledText
         };
@@ -130,7 +129,6 @@ public class MyraLabel : Label
     {
         Font = TrueTypeLoader.Instance.GetFont(EmbeddedFontNames.NOTO_SANS_2_SYMBOLS, size);
         Wrap = false;
-        SingleLine = true;
         TextAlign = TextHorizontalAlignment.Center;
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Center;

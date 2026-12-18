@@ -3,8 +3,26 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/18/26
+* ***Fix:*** Art previews in the Myra house customization window now show at full size instead of being scaled down to fit their cells - [P.R 1305](https://github.com/PlayTazUO/TazUO/pull/1305) ([bittiez](https://github.com/bittiez))
+
+## 12/17/26
+* ***Feature:*** Updated Myra/Fork to 1.6.8 and FontStashSharp to 1.6.1 - [P.R 1294](https://github.com/PlayTazUO/TazUO/pull/1294) ([yuval-po](https://github.com/yuval-po))
+* ***Feature:*** House customization now has an alternative Myra window that shows every category item in scrollable lists instead of pages, with dropdown story and floor visibility controls - both the classic gump and the new window have a button to switch between them - [P.R 1304](https://github.com/PlayTazUO/TazUO/pull/1304) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** First-time floor tile placements on a custom house's front steps row now persist after sync instead of disappearing - [P.R 1303](https://github.com/PlayTazUO/TazUO/pull/1303) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Skill groups in the standard skills window can be deleted with the Delete key again, and clearing a group's name and pressing Enter deletes the group - [P.R 1302](https://github.com/PlayTazUO/TazUO/pull/1302) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Deleting a custom house component on the front steps row (south edge) now sticks instead of reappearing after the next sync - [P.R 1300](https://github.com/PlayTazUO/TazUO/pull/1300) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** With `Use large container gumps` on, original-style containers no longer open and close without sounds - the large gump now uses the original gump's open and close sounds - [P.R 1299](https://github.com/PlayTazUO/TazUO/pull/1299) ([bittiez](https://github.com/bittiez))
+
+## 12/15/26
+* ***Fix:*** Incorrect validation for SOS Gump ID input - [P.R 1291](https://github.com/PlayTazUO/TazUO/pull/1291) ([yuval-po](https://github.com/yuval-po)) 
+
 ## 12/12/26
 * ***Fix:*** Corpses respond to hover and clicks over their whole graphic, instead of only the part above their own tile - [P.R 1284](https://github.com/PlayTazUO/TazUO/pull/1284) ([DavideRei](https://github.com/DavideRei))
+* ***Feature:*** The EnhancedMap settings window now shows whether it is connected, and a connected session is marked with a green `[E.M]` next to the world map's coordinates - [P.R 1287](https://github.com/PlayTazUO/TazUO/pull/1287) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** A book page the client can't place no longer garbles the pages after it, and saving a page with characters that take 3 bytes in UTF-8 no longer fails - [P.R 1282](https://github.com/PlayTazUO/TazUO/pull/1282) ([DavideRei](https://github.com/DavideRei))
+* ***Feature:*** Optional Item drag padding (accessiblity feature) - - [P.R 1285](https://github.com/PlayTazUO/TazUO/pull/1285) ([yuval-po](https://github.com/yuval-po)) 
+* ***Fix:*** Index Out Of Range crash when a graphic is missing TileData
 * ***Fix:*** Players and NPCs that die with equipment on no longer play their death animation naked, with the clothes popping back only once the corpse appears - [P.R 1274](https://github.com/PlayTazUO/TazUO/pull/1274) ([DavideRei](https://github.com/DavideRei))
 * ***Fix:*** Text written in one book no longer ends up in the empty pages of another book edited later in the same session, where it was saved on the server - [P.R 1281](https://github.com/PlayTazUO/TazUO/pull/1281) ([DavideRei](https://github.com/DavideRei))
 
