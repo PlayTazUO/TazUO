@@ -23,6 +23,7 @@ namespace ClassicUO.Game.UI.Gumps
         private ResizePic mapGump;
 
         private uint _pinTimer;
+        private Point _pinStart;
 
         public MapGump(World world, uint serial, ushort gumpid, int width, int height) : base(world, serial, 0)
         {
@@ -261,30 +262,34 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 if (Mouse.LDragOffset != Point.Zero && Mouse.LDragOffset != _lastPoint)
                 {
-                    _currentPin.Location += Mouse.LDragOffset - _lastPoint;
-
-                    if (_currentPin.X < _hit.X)
-                    {
-                        _currentPin.X = _hit.X;
-                    }
-                    else if (_currentPin.X >= _hit.Width)
-                    {
-                        _currentPin.X = _hit.Width;
-                    }
-
-                    if (_currentPin.Y < _hit.Y)
-                    {
-                        _currentPin.Y = _hit.Y;
-                    }
-                    else if (_currentPin.Y >= _hit.Height)
-                    {
-                        _currentPin.Y = _hit.Height;
-                    }
-
-
-                    _lastPoint = Mouse.LDragOffset;
+                    MoveCurrentPin(Mouse.LDragOffset);
                 }
             }
+        }
+
+        private void MoveCurrentPin(Point dragOffset)
+        {
+            _currentPin.Location += dragOffset - _lastPoint;
+
+            if (_currentPin.X < _hit.X)
+            {
+                _currentPin.X = _hit.X;
+            }
+            else if (_currentPin.X >= _hit.Width)
+            {
+                _currentPin.X = _hit.Width;
+            }
+
+            if (_currentPin.Y < _hit.Y)
+            {
+                _currentPin.Y = _hit.Y;
+            }
+            else if (_currentPin.Y >= _hit.Height)
+            {
+                _currentPin.Y = _hit.Height;
+            }
+
+            _lastPoint = dragOffset;
         }
 
 
@@ -366,6 +371,13 @@ namespace ClassicUO.Game.UI.Gumps
         {
             if (_currentPin != null && _lastPoint != Point.Zero)
             {
+                // Update skips a drag offset back to zero: apply the final one, so a pin dropped where it was picked
+                // up is not sent at the last intermediate position.
+                MoveCurrentPin(Mouse.LDragOffset);
+            }
+
+            if (_currentPin != null && _currentPin.Location != _pinStart)
+            {
                 int index = _container.IndexOf(_currentPin);
 
                 if (index >= 0)
@@ -389,6 +401,7 @@ namespace ClassicUO.Game.UI.Gumps
             if (PlotState != 0 && UIManager.MouseOverControl is PinControl pin)
             {
                 _currentPin = pin;
+                _pinStart = pin.Location;
             }
         }
 
