@@ -1205,6 +1205,9 @@ namespace ClassicUO.Game.GameObjects
             return mod;
         }
 
+        /// <inheritdoc/>
+        public override float CalculateSelectionDepthZ() => CalculateDepthZ() + RenderDepth.Mobile;
+
         public override bool CheckMouseSelection()
         {
             Point position = RealScreenPosition;
