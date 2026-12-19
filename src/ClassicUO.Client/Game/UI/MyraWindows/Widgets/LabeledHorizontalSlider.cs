@@ -47,7 +47,7 @@ public class LabeledHorizontalSlider : Grid
         set => _slider.WheelStep = value;
     }
 
-    public event EventHandler<ValueChangedEventArgs<float>> ValueChangedByUser
+    public event MyraEventHandler<ValueChangedEventArgs<float>> ValueChangedByUser
     {
         add => _slider.ValueChangedByUser += value;
         remove => _slider.ValueChangedByUser -= value;

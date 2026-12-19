@@ -7,17 +7,16 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game.UI.MyraWindows.Options.Tabs;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
-using FontStashSharp;
 using Microsoft.Xna.Framework;
+
 using Myra.Events;
 using Myra.Graphics2D;
 using Myra.Graphics2D.Brushes;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
+
 using Container = Myra.Graphics2D.UI.Container;
 
 namespace ClassicUO.Game.UI.MyraWindows.Options.Editors.Rulebase;

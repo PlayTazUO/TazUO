@@ -521,9 +521,7 @@ namespace ClassicUO.Game.UI.Gumps
                             _gumpPic.IsVisible = true;
                             _textbox.IsEditable = false;
                             _textbox.AllowSelection = false;
-                            //UIManager.KeyboardFocusControl = null;
-
-                            //UIManager.SystemChat.SetFocus();
+                            UIManager.KeyboardFocusControl = this;
                             break;
 
                         case 2:
@@ -677,8 +675,16 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 if (string.IsNullOrWhiteSpace(text))
                 {
-                    text = TazLang.Get("no_name");
-                    _textbox.SetText(text);
+                    UIManager.KeyboardFocusControl = null;
+
+                    if (DeleteGroup())
+                    {
+                        UIManager.SystemChat.SetFocus();
+                        return;
+                    }
+
+                    _textbox.SetText(_group.Name);
+                    return;
                 }
 
                 int width = Client.Game.UO.FileManager.Fonts.GetWidthASCII(6, text);
@@ -709,39 +715,55 @@ namespace ClassicUO.Game.UI.Gumps
 
                 if (key == SDL.SDL_Keycode.SDLK_DELETE && _status == 1)
                 {
-                    if (_gump.World.SkillsGroupManager.Remove(_group) && RootParent is StandardSkillsGump gump)
+                    DeleteGroup();
+                }
+            }
+
+            private bool DeleteGroup()
+            {
+                if (!_gump.World.SkillsGroupManager.Remove(_group))
+                {
+                    return false;
+                }
+
+                SkillsGroupControl first = _gump._skillsControl[0];
+
+                while (_box.Children.Count != 0)
+                {
+                    var skillControl = (SkillItemControl) _box.Children[0];
+
+                    int itemCount = first._group.Count;
+
+                    for (int i = 0; i < itemCount; i++)
                     {
-                        SkillsGroupControl first = gump._skillsControl[0];
-
-                        while (_box.Children.Count != 0)
+                        if (first._group.GetSkill(i) == skillControl.Index)
                         {
-                            var skillControl = (SkillItemControl) _box.Children[0];
+                            first._skills.Insert(i, skillControl);
+                            first._box.Insert(i, skillControl);
 
-                            int itemCount = first._group.Count;
-
-                            for (int i = 0; i < itemCount; i++)
+                            if (!first._button.IsVisible)
                             {
-                                if (first._group.GetSkill(i) == skillControl.Index)
-                                {
-                                    first._skills.Insert(i, skillControl);
-                                    first._box.Insert(i, skillControl);
-
-                                    if (!first._button.IsVisible)
-                                    {
-                                        first._button.IsVisible = true;
-                                    }
-
-                                    break;
-                                }
+                                first._button.IsVisible = true;
                             }
+
+                            break;
                         }
-
-                        _skills.Clear();
-                        Dispose();
-
-                        first.UpdateSkillsPosition();
                     }
                 }
+
+                _skills.Clear();
+                _gump._skillsControl.Remove(this);
+
+                if (UIManager.KeyboardFocusControl == this)
+                {
+                    UIManager.KeyboardFocusControl = null;
+                    UIManager.SystemChat.SetFocus();
+                }
+
+                Dispose();
+
+                first.UpdateSkillsPosition();
+                return true;
             }
 
             public override void OnButtonClick(int buttonID)

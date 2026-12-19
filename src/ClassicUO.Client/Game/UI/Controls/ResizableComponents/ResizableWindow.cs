@@ -505,7 +505,7 @@ public class ResizableWindow : Window, IDisposable
     /// </summary>
     /// <param name="_">Unused event sender.</param>
     /// <param name="_1">Unused event arguments.</param>
-    private void OnMinMaxButtonClick(object? _, EventArgs _1)
+    private void OnMinMaxButtonClick(object? _, MyraEventArgs _1)
     {
         if (IsMinimized)
             Maximize();
@@ -552,7 +552,7 @@ public class ResizableWindow : Window, IDisposable
         // states use the same button, so the toggle cannot shift the icon by a pixel on click.
         _minMaxButton = new IconButton(
             MinMaxButtonText,
-            () => OnMinMaxButtonClick(this, EventArgs.Empty),
+            () => OnMinMaxButtonClick(this, MyraEventArgs.Empty),
             TazLang.Get("uicommons_minmaxwindow_tooltip"),
             glyphSize: MinMaxGlyphSize
         );

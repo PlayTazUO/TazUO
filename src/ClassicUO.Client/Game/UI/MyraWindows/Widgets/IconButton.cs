@@ -122,7 +122,6 @@ public class IconButton : BasicButton
         _label = new Label
         {
             Wrap = false,
-            SingleLine = true,
             TextAlign = TextHorizontalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,

@@ -1,3 +1,4 @@
+using Myra.Events;
 using System;
 using ClassicUO.Common;
 using Myra.Graphics2D;
@@ -73,5 +74,5 @@ public class LabeledIntegerInput : Widget
         ChildrenLayout = new StackPanelLayout(Orientation.Horizontal);
     }
 
-    protected void OnEnabledChanged(object sender, EventArgs e) => _inputBox.Enabled = Enabled;
+    protected void OnEnabledChanged(object sender, MyraEventArgs e) => _inputBox.Enabled = Enabled;
 }

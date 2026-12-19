@@ -24,7 +24,10 @@ namespace ClassicUO.Game.UI.Gumps
         private int _eyeCorspeOffset;
         private GumpPic _eyeGumpPic;
         private GumpPicContainer _gumpPicContainer;
-        private readonly bool showGridToggle = false;
+        private readonly bool showGridToggle;
+        private readonly ushort _soundGraphic;
+        private ushort _openSound;
+        private ushort _closedSound;
         private HitBox _hitBox;
         private bool _isMinimized;
         private NiceButton returnToGridView;
@@ -35,8 +38,17 @@ namespace ClassicUO.Game.UI.Gumps
 
         public ContainerGump(World world) : base(world, 0, 0) { }
 
-        public ContainerGump(World world, uint serial, ushort gumpid, bool playsound) : base(world, serial, 0)
+        public ContainerGump(
+            World world,
+            uint serial,
+            ushort gumpid,
+            bool playsound,
+            bool showGridToggle = false,
+            ushort soundGraphic = 0
+        ) : base(world, serial, 0)
         {
+            this.showGridToggle = showGridToggle;
+            _soundGraphic = soundGraphic == 0 ? gumpid : soundGraphic;
             Item item = world.Items.Get(serial);
 
             if (item == null)
@@ -100,15 +112,10 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             }
 
-            if (_data.OpenSound != 0 && playsound)
+            if (_openSound != 0 && playsound)
             {
-                Client.Game.Audio.PlaySound(_data.OpenSound);
+                Client.Game.Audio.PlaySound(_openSound);
             }
-        }
-
-        public ContainerGump(World world, uint serial, ushort gumpid, bool playsound, bool showGridToggle) : this(world, serial, gumpid, playsound)
-        {
-            this.showGridToggle = showGridToggle;
         }
 
         public ushort Graphic { get; }
@@ -165,6 +172,10 @@ namespace ClassicUO.Game.UI.Gumps
             float scale = GetScale();
 
             _data = World.ContainerManager.Get(Graphic);
+            ContainerData soundData =
+                _soundGraphic == Graphic ? _data : World.ContainerManager.Get(_soundGraphic);
+            _openSound = _data.OpenSound != 0 ? _data.OpenSound : soundData.OpenSound;
+            _closedSound = _data.ClosedSound != 0 ? _data.ClosedSound : soundData.ClosedSound;
             _backgroundLuminance = null;
             ushort g = _data.Graphic;
 
@@ -814,9 +825,9 @@ namespace ClassicUO.Game.UI.Gumps
         {
             base.CloseWithRightClick();
 
-            if (_data.ClosedSound != 0)
+            if (_closedSound != 0)
             {
-                Client.Game.Audio.PlaySound(_data.ClosedSound);
+                Client.Game.Audio.PlaySound(_closedSound);
             }
         }
 

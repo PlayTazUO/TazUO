@@ -443,7 +443,7 @@ namespace ClassicUO.Game.GameObjects
                 outlineColor: OutlineColor
             );
 
-            if (!IsEmpty)
+            if (HasDrawableEquipment)
             {
                 for (int i = 0; i < Constants.USED_LAYER_COUNT; i++)
                 {
@@ -1329,7 +1329,7 @@ namespace ClassicUO.Game.GameObjects
                 }
             }
 
-            if (!IsEmpty && isHuman)
+            if (HasDrawableEquipment && isHuman)
             {
                 for (int i = 0; i < Constants.USED_LAYER_COUNT; i++)
                 {
@@ -1400,7 +1400,7 @@ namespace ClassicUO.Game.GameObjects
 
         internal static bool IsCovered(Mobile mobile, Layer layer)
         {
-            if (mobile.IsEmpty)
+            if (!mobile.HasDrawableEquipment)
             {
                 return false;
             }
