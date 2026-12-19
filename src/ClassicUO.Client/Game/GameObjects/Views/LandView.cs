@@ -169,6 +169,9 @@ namespace ClassicUO.Game.GameObjects
             return true;
         }
 
+        /// <inheritdoc/>
+        public override float CalculateSelectionDepthZ() => CalculateDepthZ() + LAND_DEPTH_OFFSET;
+
         public override bool CheckMouseSelection()
         {
             if (IsStretched)

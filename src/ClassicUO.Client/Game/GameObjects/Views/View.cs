@@ -99,6 +99,13 @@ namespace ClassicUO.Game.GameObjects
             return (x + y) + (DEPTH_Z_OFFSET + z) * DEPTH_Z_SCALE;
         }
 
+        /// <summary>
+        /// The depth the object's pixel under the mouse is drawn at, used to pick between a land tile and an
+        /// object that both contain the mouse.
+        /// </summary>
+        /// <returns><see cref="CalculateDepthZ"/> plus the band the object is drawn in.</returns>
+        public virtual float CalculateSelectionDepthZ() => CalculateDepthZ() + DEPTH_RENDER_OFFSET;
+
         public Rectangle GetOnScreenRectangle()
         {
             Rectangle prect = Rectangle.Empty;
