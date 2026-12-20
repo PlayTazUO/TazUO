@@ -10,7 +10,7 @@ namespace ClassicUO.Configuration
     /// Machine-wide settings that live in the shared <c>Data</c> folder. Loaded once at startup via
     /// <see cref="ProfileManager.LoadGlobalSettings"/> and persisted when the client exits.
     /// </summary>
-    public sealed class GlobalSettingsSave : JsonSave<GlobalSettingsSave>, INotifyPropertyChanged
+    public sealed class GlobalSettingsSave : JsonSave<GlobalSettingsSave>, INotifyPropertyChanged, ISharedSettingsSave
     {
         protected override SettingsScope Scope => SettingsScope.Global;
 

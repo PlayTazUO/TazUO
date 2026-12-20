@@ -183,13 +183,27 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
             }
             else
             {
-                SaveCore(filePath);
+                bool saved = SaveCore(filePath);
                 CaptureFingerprint(filePath);
+
+                if (saved)
+                    PublishSharedLock(filePath);
             }
         }
 
         if (conflicted)
             RaiseConflict(filePath, diskModifiedUtc);
+    }
+
+    /// <summary>
+    ///     Announces this save to other clients through the shared lock file, for saves that opt in via
+    ///     <see cref="ISharedSettingsSave" />.
+    /// </summary>
+    /// <param name="filePath">The file that was just written.</param>
+    private void PublishSharedLock(string filePath)
+    {
+        if (this is ISharedSettingsSave)
+            SharedSettingsLock.Notify(filePath);
     }
 
     /// <summary>
@@ -329,8 +343,11 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
             }
             else
             {
-                SaveCore(filePath);
+                bool saved = SaveCore(filePath);
                 CaptureFingerprint(filePath);
+
+                if (saved)
+                    PublishSharedLock(filePath);
             }
         }
 
@@ -455,12 +472,13 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     the file lock.
     /// </summary>
     /// <param name="filePath">The file to write.</param>
-    private void SaveCore(string filePath)
+    /// <returns><c>true</c> when the file was written, <c>false</c> when the save was skipped or failed.</returns>
+    private bool SaveCore(string filePath)
     {
         if (_savesSuppressed)
         {
             Log.Trace($"Skipping save of '{filePath}': the file on disk is newer than this build can read.");
-            return;
+            return false;
         }
 
         try
@@ -470,12 +488,14 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
             // Stamped rather than serialized off a property, which could drift from the migration list.
             WriteJson(filePath, pipeline == null ? json : pipeline.Stamp(json));
+            return true;
         }
         catch (Exception e)
         {
             // Mirrors the existing resolver behaviour: never let a save failure crash the client,
             // e.g. when multiple instances point at the same file.
             Log.Error($"Failed to save JSON '{filePath}': {e}");
+            return false;
         }
     }
 
