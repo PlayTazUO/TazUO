@@ -5,6 +5,8 @@ All notable changes to TazUO will be recorded here.
 
 ## 12/20/26
 * ***Feature:*** `Gargoyles Only` is now in the grid highlight preconfigured properties list
+* ***Feature:*** The world map context menu has a new `Only show players on the same map as you` toggle (off by default) that hides party, guild and EnhancedMap players on other facets instead of showing them as edge-pinned gray dots
+* ***Feature:*** The world map's Names/Healthbars submenu has a new `Hide names outside the map view` toggle (off by default) that hides names for players and members pinned at the map edge
 
 ## 12/19/26
 * ***Fix:*** Map pins dragged while plotting a course are now sent to the server, so they keep their new position when the map is reopened - [P.R 1283](https://github.com/PlayTazUO/TazUO/pull/1283) ([DavideRei](https://github.com/DavideRei))
