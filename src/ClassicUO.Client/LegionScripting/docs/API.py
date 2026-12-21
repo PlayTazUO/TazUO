@@ -524,6 +524,13 @@ class ApiUiBaseGump(ApiUiBaseControl, IApiGump):
     LayerOrder = None
     Gump: ApiUiBaseGump = None
 
+    def GetGumpType(self) -> "str":
+        """
+        Gets the runtime type name of the underlying gump, e.g. "WorldMapGump".
+        Used in python API
+        """
+        pass
+
     def SetInScreen(self) -> None:
         """
         Ensures the gump is fully visible within the screen boundaries.
@@ -3338,6 +3345,19 @@ def GetGump(ID: "int" = 1337) -> "ApiUiBaseGump":
 def GetAllGumps() -> "list[Any]":
     """
     Gets all currently open server-side gumps.
+    """
+    pass
+
+def GetClientGumps(typeFilter: "str" = None) -> "list[ApiUiBaseGump]":
+    """
+    Gets all currently open client-side gumps.
+    
+    **Example:**
+    
+    ```py
+    for gump in API.GetClientGumps("WorldMap"):
+      API.SysMsg(f"{gump.X}, {gump.Y}")
+    ```
     """
     pass
 

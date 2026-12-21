@@ -27,6 +27,13 @@ public class ApiUiBaseGump(Gump gump) : ApiUiBaseControl(gump), IApiGump
     public string PacketGumpText => GetProp(() => Gump.PacketGumpText, string.Empty);
 
     /// <summary>
+    /// Gets the runtime type name of the underlying gump, e.g. "WorldMapGump".
+    /// Used in python API
+    /// </summary>
+    /// <returns>The gump's runtime type name</returns>
+    public string GetGumpType() => GetProp(() => Gump.GetType().Name, string.Empty);
+
+    /// <summary>
     /// Gets or Sets the ability to close the gump with a right click
     /// </summary>
     public bool CanCloseWithRightClick
