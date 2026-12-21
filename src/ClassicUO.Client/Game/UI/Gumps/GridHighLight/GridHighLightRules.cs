@@ -169,6 +169,7 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
                 "Poison Eater",
                 "Energy Eater",
                 "Kinetic Eater",
+                "Gargoyles Only",
             };
 
         public static HashSet<string> Resistances =>
