@@ -9,6 +9,7 @@ All notable changes to TazUO will be recorded here.
 * ***Feature:*** Wrapped gumps now have `GetGumpType()` to get the underlying gump's type name
 
 ## 12/20/26
+* ***Feature:*** Global, server, and account settings now reload in other running clients when one client saves them - [P.R 1307](https://github.com/PlayTazUO/TazUO/pull/1307) ([bittiez](https://github.com/bittiez))
 * ***Feature:*** `Gargoyles Only` is now in the grid highlight preconfigured properties list
 * ***Feature:*** The world map context menu has a new `Only show players on the same map as you` toggle (off by default) that hides party, guild and EnhancedMap players on other facets instead of showing them as edge-pinned gray dots
 * ***Feature:*** The world map's Names/Healthbars submenu has a new `Hide names outside the map view` toggle (off by default) that hides names for players and members pinned at the map edge

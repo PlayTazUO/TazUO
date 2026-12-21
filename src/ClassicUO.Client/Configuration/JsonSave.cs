@@ -15,6 +15,7 @@ using System.Threading;
 using ClassicUO.Game;
 using ClassicUO.IO;
 using ClassicUO.IO.Persistency.Migrations;
+using ClassicUO.Utility.Debounce;
 using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Configuration;
@@ -60,6 +61,9 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     /// <summary>How many rotating copies of the file are kept beside it.</summary>
     private const int MAX_BACKUPS = 5;
 
+    /// <summary>Quiet period before a shared settings change is auto-saved.</summary>
+    private const int SHARED_SETTINGS_AUTO_SAVE_DEBOUNCE_MS = 2000;
+
     /// <summary>The scope that determines which folder this file is saved in.</summary>
     protected abstract SettingsScope Scope { get; }
 
@@ -87,6 +91,12 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     /// <remarks>Opt-in system, off by default - an untouched profile keeps no file.</remarks>
     protected virtual bool PersistFreshDefaults => true;
 
+    /// <summary>
+    ///     Milliseconds of quiet after a property change before the save is written automatically. Zero
+    ///     disables it; shared settings opt in by default.
+    /// </summary>
+    protected virtual int AutoSaveDebounceMs => this is ISharedSettingsSave ? SHARED_SETTINGS_AUTO_SAVE_DEBOUNCE_MS : 0;
+
     /// <summary>The directory this file is saved in, resolved from <see cref="Scope" />.</summary>
     [JsonIgnore]
     public string SaveDirectory => JsonSaveLocationHelper.GetScopeDirectory(Scope);
@@ -112,6 +122,12 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     unreadable to this build no matter how much later the save comes.
     /// </summary>
     private bool _savesSuppressed;
+
+    /// <summary>Guards the auto-save timer and its due flag.</summary>
+    private readonly object _autoSaveGate = new();
+
+    private Debounce? _autoSave;
+    private bool _autoSaveDue;
 
     /// <summary>
     ///     The last-known identity of the file behind <see cref="_fingerprintPath"/>, captured after
@@ -147,6 +163,36 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     protected static T LoadFrom(string filePath) => LoadInternal(filePath, true);
 
     /// <summary>
+    ///     Loads an existing save for a live replacement without falling back to backups or defaults. Any
+    ///     read, migration or bind failure returns <c>false</c> and leaves the main file untouched, so the
+    ///     caller can keep its current instance and retry when the file becomes readable again.
+    /// </summary>
+    /// <param name="filePath">The main file to read.</param>
+    /// <param name="result">The loaded instance, or null when loading failed.</param>
+    /// <returns><c>true</c> when the main file loaded, <c>false</c> otherwise.</returns>
+    internal static bool TryLoadLive(string filePath, out T? result)
+    {
+        var instance = new T();
+
+        using (instance.AcquireLock(filePath))
+        {
+            LoadOutcome outcome = instance.TryLoad(filePath, true, out result);
+
+            if (outcome != LoadOutcome.Loaded || result == null)
+            {
+                result = null;
+                return false;
+            }
+
+            result.SourcePath = filePath;
+            result.CaptureFingerprint(filePath);
+        }
+
+        result.ClearAutoSave();
+        return true;
+    }
+
+    /// <summary>
     ///     Saves this instance atomically, rotating the previous version into the backups folder. Writes
     ///     to <see cref="SourcePath" /> where one was bound, and to <see cref="FilePath" /> otherwise.
     ///     <para>
@@ -171,6 +217,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     /// <param name="filePath">The file to write.</param>
     private void SaveChecked(string filePath)
     {
+        ClearAutoSave();
+
         bool conflicted = false;
         DateTime diskModifiedUtc = default;
 
@@ -190,6 +238,17 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
         if (conflicted)
             RaiseConflict(filePath, diskModifiedUtc);
+    }
+
+    /// <summary>
+    ///     Announces a finished write to other clients through the shared lock file, for saves that opt
+    ///     in via <see cref="ISharedSettingsSave" />.
+    /// </summary>
+    /// <param name="filePath">The file that was just written.</param>
+    private void PublishSharedLock(string filePath)
+    {
+        if (this is ISharedSettingsSave)
+            SharedSettingsLock.Notify(filePath);
     }
 
     /// <summary>
@@ -369,6 +428,9 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         if (pinSource)
             result.SourcePath = filePath;
 
+        // Binding sets every property through its setter, which would otherwise queue a save.
+        result.ClearAutoSave();
+
         return result;
     }
 
@@ -452,7 +514,7 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
     /// <summary>
     ///     Serializes and writes this instance, swallowing any failure. Assumes the caller already holds
-    ///     the file lock.
+    ///     the file lock. Announces the write once the file is on disk.
     /// </summary>
     /// <param name="filePath">The file to write.</param>
     private void SaveCore(string filePath)
@@ -470,6 +532,7 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
             // Stamped rather than serialized off a property, which could drift from the migration list.
             WriteJson(filePath, pipeline == null ? json : pipeline.Stamp(json));
+            PublishSharedLock(filePath);
         }
         catch (Exception e)
         {
@@ -710,7 +773,88 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     Raises the <see cref="PropertyChanged" /> event with the specified property name
     /// </summary>
     /// <param name="propertyName">The property that was updated. Passed by the compiler.</param>
-    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
+        QueueAutoSave();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+
+    /// <summary>
+    ///     Raises <see cref="PropertyChanged" /> and queues an auto-save for an in-place mutation that
+    ///     cannot go through a property setter, such as adding to a stored collection.
+    /// </summary>
+    /// <param name="propertyName">The property holding the mutated value. Passed by the compiler.</param>
+    internal void NotifyChanged([CallerMemberName] string? propertyName = null) => OnPropertyChanged(propertyName);
+
+    /// <summary>
+    ///     Writes this save when the debounce timer has marked it due. Call from the main game loop so the
+    ///     write stays on the thread that owns the settings.
+    /// </summary>
+    internal void UpdateAutoSave()
+    {
+        lock (_autoSaveGate)
+        {
+            if (!_autoSaveDue)
+                return;
+
+            _autoSaveDue = false;
+        }
+
+        Save();
+    }
+
+    /// <summary>Queues a debounced auto-save after a property changed.</summary>
+    private void QueueAutoSave()
+    {
+        int delay = AutoSaveDebounceMs;
+        if (delay <= 0)
+            return;
+
+        Debounce debounce;
+
+        lock (_autoSaveGate)
+            debounce = _autoSave ??= new Debounce(MarkAutoSaveDue, delay);
+
+        debounce.Invoke();
+    }
+
+    /// <summary>Timer callback: marks the save due for the next <see cref="UpdateAutoSave" />.</summary>
+    private void MarkAutoSaveDue()
+    {
+        lock (_autoSaveGate)
+            _autoSaveDue = true;
+    }
+
+    /// <summary>Cancels a pending auto-save, if any.</summary>
+    private void ClearAutoSave()
+    {
+        Debounce? debounce;
+
+        lock (_autoSaveGate)
+        {
+            _autoSaveDue = false;
+            debounce = _autoSave;
+        }
+
+        debounce?.Cancel();
+    }
+
+    /// <summary>
+    ///     Stops and releases the auto-save timer. Call when this instance is being replaced or dropped.
+    /// </summary>
+    internal void StopAutoSave()
+    {
+        Debounce? debounce;
+
+        lock (_autoSaveGate)
+        {
+            _autoSaveDue = false;
+            debounce = _autoSave;
+            _autoSave = null;
+        }
+
+        debounce?.Dispose();
+    }
 
     /// <summary>
     ///     Acquires a cross-process lock guarding this file. A save can be touched by multiple client

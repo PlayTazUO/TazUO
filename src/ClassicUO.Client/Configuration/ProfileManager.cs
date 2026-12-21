@@ -3,6 +3,7 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using ClassicUO.Game;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Gumps.GridHighLight;
 using ClassicUO.Utility;
@@ -22,6 +23,8 @@ namespace ClassicUO.Configuration
         /// Occurs when a property of the current <see cref="Profile"/> has changed.
         /// </summary>
         public static event PropertyChangedEventHandler CurrentProfilePropertyChanged;
+
+        private static readonly SharedSettingsWatcher _sharedSettingsWatcher = new();
 
         public static Profile CurrentProfile
         {
@@ -59,7 +62,9 @@ namespace ClassicUO.Configuration
 
         public static void LoadGlobalSettings()
         {
+            GlobalSettings?.StopAutoSave();
             GlobalSettings = GlobalSettingsSave.Load();
+            _sharedSettingsWatcher.Track(SettingsScope.Global, GlobalSettings.FilePath, ReloadGlobalSettings);
 
             // The crashreporter caches its opt-out setting, as the global config is nulled
             // during some operations - have to track separately.
@@ -70,13 +75,23 @@ namespace ClassicUO.Configuration
         /// Loads the settings for the currently selected server. The server folder is derived from
         /// <see cref="World.ServerName"/>, so call this after the server has been selected.
         /// </summary>
-        public static void LoadServerSettings() => ServerSettings = ServerSettingsSave.Load();
+        public static void LoadServerSettings()
+        {
+            ServerSettings?.StopAutoSave();
+            ServerSettings = ServerSettingsSave.Load();
+            _sharedSettingsWatcher.Track(SettingsScope.Server, ServerSettings.FilePath, ReloadServerSettings);
+        }
 
         /// <summary>
         /// Loads the settings for the currently logged-in account. The account folder is nested under the
         /// server folder, so call this once both the server and account are known.
         /// </summary>
-        public static void LoadAccountSettings() => AccountSettings = AccountSettingsSave.Load();
+        public static void LoadAccountSettings()
+        {
+            AccountSettings?.StopAutoSave();
+            AccountSettings = AccountSettingsSave.Load();
+            _sharedSettingsWatcher.Track(SettingsScope.Account, AccountSettings.FilePath, ReloadAccountSettings);
+        }
 
         public static void SaveGlobalSettings()
         {
@@ -85,19 +100,37 @@ namespace ClassicUO.Configuration
             // Must happen before the instance is dropped, or a crash during shutdown loses the opt-out.
             CrashReporter.RefreshReportingPreference();
 
+            GlobalSettings?.StopAutoSave();
             GlobalSettings = null;
+            _sharedSettingsWatcher.Untrack(SettingsScope.Global);
         }
 
         public static void SaveServerSettings()
         {
             ServerSettings?.Save();
+            ServerSettings?.StopAutoSave();
             ServerSettings = null;
+            _sharedSettingsWatcher.Untrack(SettingsScope.Server);
         }
 
         public static void SaveAccountSettings()
         {
             AccountSettings?.Save();
+            AccountSettings?.StopAutoSave();
             AccountSettings = null;
+            _sharedSettingsWatcher.Untrack(SettingsScope.Account);
+        }
+
+        /// <summary>
+        /// Writes due debounced saves and processes lock-file notifications from other clients.
+        /// Call from the main game loop.
+        /// </summary>
+        public static void UpdateSharedSettings()
+        {
+            GlobalSettings?.UpdateAutoSave();
+            ServerSettings?.UpdateAutoSave();
+            AccountSettings?.UpdateAutoSave();
+            _sharedSettingsWatcher.ProcessPending();
         }
 
         public static string RootPath
@@ -165,6 +198,62 @@ namespace ClassicUO.Configuration
         public static void SetProfileAsDefault(Profile profile) => profile.SaveAs(RootPath, "default.json");
 
         public static Profile NewFromDefault() => ConfigurationResolver.Load<Profile>(Path.Combine(RootPath, "default.json"), ProfileJsonContext.DefaultToUse.Profile) ?? new Profile();
+
+        private static bool ReloadGlobalSettings()
+        {
+            GlobalSettingsSave previous = GlobalSettings;
+
+            if (previous == null || !GlobalSettingsSave.TryLoadLive(previous.FilePath, out GlobalSettingsSave loaded) || loaded == null)
+                return false;
+
+            previous.StopAutoSave();
+            GlobalSettings = loaded;
+            CrashReporter.RefreshReportingPreference();
+            GameActions.Print(TazLang.Get("shared_settings_reloaded_global"), Constants.HUE_SUCCESS);
+
+            if (!string.Equals(previous.UILanguage, GlobalSettings.UILanguage, StringComparison.Ordinal))
+                TazLang.Load(GlobalSettings.UILanguage);
+
+            if (Client.Game is { } game)
+            {
+                if (previous.GlobalScale != GlobalSettings.GlobalScale)
+                    game.SetScale(GlobalSettings.GlobalScale);
+
+                if (previous.EnableSound != GlobalSettings.EnableSound || previous.SoundVolume != GlobalSettings.SoundVolume)
+                    game.Audio?.UpdateCurrentSoundsVolume();
+
+                if (previous.EnableMusic != GlobalSettings.EnableMusic || previous.MusicVolume != GlobalSettings.MusicVolume)
+                    game.Audio?.UpdateCurrentMusicVolume();
+            }
+
+            return true;
+        }
+
+        private static bool ReloadServerSettings()
+        {
+            ServerSettingsSave previous = ServerSettings;
+
+            if (previous == null || !ServerSettingsSave.TryLoadLive(previous.FilePath, out ServerSettingsSave loaded) || loaded == null)
+                return false;
+
+            previous.StopAutoSave();
+            ServerSettings = loaded;
+            GameActions.Print(TazLang.Get("shared_settings_reloaded_server"), Constants.HUE_SUCCESS);
+            return true;
+        }
+
+        private static bool ReloadAccountSettings()
+        {
+            AccountSettingsSave previous = AccountSettings;
+
+            if (previous == null || !AccountSettingsSave.TryLoadLive(previous.FilePath, out AccountSettingsSave loaded) || loaded == null)
+                return false;
+
+            previous.StopAutoSave();
+            AccountSettings = loaded;
+            GameActions.Print(TazLang.Get("shared_settings_reloaded_account"), Constants.HUE_SUCCESS);
+            return true;
+        }
 
         private static void ValidateFields(Profile profile)
         {

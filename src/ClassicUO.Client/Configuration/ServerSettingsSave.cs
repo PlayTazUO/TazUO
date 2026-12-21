@@ -7,7 +7,7 @@ namespace ClassicUO.Configuration
     /// Per-server settings that live in <c>Data/&lt;ServerName&gt;</c>. Loaded once the server is known
     /// (see <see cref="ProfileManager.LoadServerSettings"/>) and persisted when leaving the server.
     /// </summary>
-    public sealed class ServerSettingsSave : JsonSave<ServerSettingsSave>, INotifyPropertyChanged
+    public sealed class ServerSettingsSave : JsonSave<ServerSettingsSave>, INotifyPropertyChanged, ISharedSettingsSave
     {
         protected override SettingsScope Scope => SettingsScope.Server;
 
