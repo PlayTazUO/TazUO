@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/20/26
+* ***Feature:*** `Gargoyles Only` is now in the grid highlight preconfigured properties list
+
 ## 12/19/26
 * ***Fix:*** Map pins dragged while plotting a course are now sent to the server, so they keep their new position when the map is reopened - [P.R 1283](https://github.com/PlayTazUO/TazUO/pull/1283) ([DavideRei](https://github.com/DavideRei))
 
