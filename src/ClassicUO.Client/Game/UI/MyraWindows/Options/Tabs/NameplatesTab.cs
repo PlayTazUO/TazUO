@@ -582,7 +582,7 @@ public static class NameplatesTab
         {
             accessor.Set(value);
             NamePlatePresets.SetCustom(profile);
-        });
+        }, accessor.Scope);
     }
 
     private sealed class PresetSelector : ComboView

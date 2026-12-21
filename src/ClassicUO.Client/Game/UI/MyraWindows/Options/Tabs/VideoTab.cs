@@ -81,7 +81,7 @@ public static class VideoTab
                 {
                     Settings.GlobalSettings.FPS = (int)f;
                     Client.Game.SetRefreshRate((int)f);
-                }),
+                }, SettingsScope.Global),
                 search: new SearchMetadata(TazLang.Get("mog_videotab_gamewindow_fpscap"), Keywords: [TazLang.Get("mog_kw_fps"), TazLang.Get("mog_kw_refresh")])
             ),
             Option.Checkbox(
@@ -443,7 +443,8 @@ public static class VideoTab
                         newValue =>
                         {
                             scale = Math.Clamp(newValue / 100, 0.5f, Client.Game.MaxRenderScale);
-                        }
+                        },
+                        SettingsScope.Global
                     ),
                     search: new SearchMetadata(TazLang.Get("mog_videotab_zoom_globalscaling"), Keywords: [TazLang.Get("mog_kw_global"), TazLang.Get("mog_kw_scale")])
                 ),
@@ -648,7 +649,7 @@ public static class VideoTab
                     TazLang.Get("mog_general_cotdistance"),
                     Constants.MIN_CIRCLE_OF_TRANSPARENCY_RADIUS,
                     Constants.MAX_CIRCLE_OF_TRANSPARENCY_RADIUS,
-                    new Accessor<float>(() => ProfileManager.GlobalSettings.CircleOfTransparencyRadius, f => ProfileManager.GlobalSettings.CircleOfTransparencyRadius = (int)f),
+                    new Accessor<float>(() => ProfileManager.GlobalSettings.CircleOfTransparencyRadius, f => ProfileManager.GlobalSettings.CircleOfTransparencyRadius = (int)f, SettingsScope.Global),
                     search: new SearchMetadata(TazLang.Get("mog_general_cotdistance"), Keywords: [TazLang.Get("mog_kw_cot"), TazLang.Get("mog_kw_distance")])
                 ),
                 Option.ComboBox(

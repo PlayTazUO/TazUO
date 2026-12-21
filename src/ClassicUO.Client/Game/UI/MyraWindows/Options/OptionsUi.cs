@@ -76,5 +76,5 @@ internal static class OptionsUi
         new OptionFragment(
             () => new CheckBoxGroup(controlProp, children.Select(c => c.Render()).ToArray()),
             children
-        ).AsSearchGroup().WithLabel(controlProp.Label);
+        ).AsSearchGroup().WithLabel(controlProp.Label).WithScope(controlProp.BackingProperty.Scope);
 }

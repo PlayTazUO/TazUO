@@ -9,6 +9,7 @@ namespace ClassicUO.Game.UI.MyraWindows.Widgets;
 public class LabeledUIntInput : Widget
 {
     private readonly UIntInputBox _inputBox;
+    private readonly SettingsScope? _scope;
     private string _label;
     private MyraLabel.TextStyle _labelStyle;
 
@@ -39,17 +40,19 @@ public class LabeledUIntInput : Widget
     public uint? MinValue { get => _inputBox.MinValue; set => _inputBox.MinValue = value; }
     public uint? MaxValue { get => _inputBox.MaxValue; set => _inputBox.MaxValue = value; }
 
-    public LabeledUIntInput(string label, Accessor<uint> backingProperty) : this(label, backingProperty.Get(), backingProperty.Set) { }
+    public LabeledUIntInput(string label, Accessor<uint> backingProperty) : this(label, backingProperty.Get(), backingProperty.Set, scope: backingProperty.Scope) { }
 
     public LabeledUIntInput(
         string label,
         uint value,
         Action<uint> onChanged,
-        MyraLabel.TextStyle labelStyle = MyraLabel.TextStyle.P
+        MyraLabel.TextStyle labelStyle = MyraLabel.TextStyle.P,
+        SettingsScope? scope = null
     )
     {
         EnabledChanged += OnEnabledChanged;
         _inputBox = new UIntInputBox(onChanged) { Value = value };
+        _scope = scope;
         _label = label;
         _labelStyle = labelStyle;
         BuildJustifyContentNone();
@@ -60,13 +63,16 @@ public class LabeledUIntInput : Widget
         Children.Clear();
         if (!string.IsNullOrWhiteSpace(Label))
             Children.Add(
-                new MyraLabel(Label, _labelStyle)
-                {
-                    Margin = new Thickness(0, 0,
-                        MyraStyle.STANDARD_SPACING,
-                        0
-                    )
-                }
+                SettingScopeBadge.Append(
+                    new MyraLabel(Label, _labelStyle)
+                    {
+                        Margin = new Thickness(0, 0,
+                            MyraStyle.STANDARD_SPACING,
+                            0
+                        )
+                    },
+                    _scope
+                )
             );
 
 

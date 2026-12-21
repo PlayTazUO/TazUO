@@ -57,6 +57,7 @@ public enum SearchPresentation
 /// <param name="OnActivate">
 ///     Invoked when the user activates a navigate-style row, or clicks through from an inline one.
 /// </param>
+/// <param name="Scope">Shared settings scope shown beside the label in navigate-style rows</param>
 public sealed record SearchEntry(
     string Label,
     SearchPath Path,
@@ -64,7 +65,8 @@ public sealed record SearchEntry(
     IReadOnlyList<string>? Keywords = null,
     Func<Widget>? InlineFactory = null,
     SearchPresentation Presentation = SearchPresentation.Navigate,
-    Action? OnActivate = null
+    Action? OnActivate = null,
+    SettingsScope? Scope = null
 )
 {
     /// <summary>

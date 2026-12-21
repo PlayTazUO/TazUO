@@ -94,7 +94,7 @@ public static class OptionsFactory
         bool labelOnLeft = false,
         int decimalPlaces = 0
     ) =>
-        CreateSliderOption(label, min, max, backingProperty.Get(), backingProperty.Set, labelOnLeft, decimalPlaces);
+        CreateSliderOption(label, min, max, backingProperty.Get(), backingProperty.Set, labelOnLeft, decimalPlaces, backingProperty.Scope);
 
     /// <summary>
     /// Creates an <see cref="OptionItem"/> containing a labeled horizontal slider bound to an
@@ -107,7 +107,7 @@ public static class OptionsFactory
     /// <param name="labelOnLeft">When <see langword="true"/>, the label is placed to the left of the slider</param>
     /// <returns>An <see cref="OptionItem"/> wrapping the slider</returns>
     internal static OptionItem PropBoundSliderOption(string label, Accessor<int> backingProperty, int min, int max, bool labelOnLeft = false) =>
-        CreateSliderOption(label, min, max, backingProperty.Get(), value => backingProperty.Set((int)value), labelOnLeft);
+        CreateSliderOption(label, min, max, backingProperty.Get(), value => backingProperty.Set((int)value), labelOnLeft, scope: backingProperty.Scope);
 
     /// <summary>
     /// Creates an <see cref="OptionItem"/> containing a labeled horizontal slider bound to a
@@ -120,7 +120,7 @@ public static class OptionsFactory
     /// <param name="labelOnLeft">When <see langword="true"/>, the label is placed to the left of the slider</param>
     /// <returns>An <see cref="OptionItem"/> wrapping the slider</returns>
     internal static OptionItem PropBoundSliderOption(string label, Accessor<byte> backingProperty, byte min, byte max, bool labelOnLeft = false) =>
-        CreateSliderOption(label, min, max, backingProperty.Get(), value => backingProperty.Set((byte)value), labelOnLeft);
+        CreateSliderOption(label, min, max, backingProperty.Get(), value => backingProperty.Set((byte)value), labelOnLeft, scope: backingProperty.Scope);
 
     /// <summary>
     /// Creates an <see cref="OptionItem"/> containing a labeled horizontal slider with explicit
@@ -133,6 +133,7 @@ public static class OptionsFactory
     /// <param name="onChange">Callback invoked with the new value whenever the slider moves</param>
     /// <param name="labelOnLeft">When <see langword="true"/>, the label is placed to the left of the slider</param>
     /// <param name="decimalPlaces">The number of decimal places to display</param>
+    /// <param name="scope">Optional shared settings scope shown as a badge beside the label</param>
     /// <returns>An <see cref="OptionItem"/> wrapping the slider</returns>
     internal static OptionItem CreateSliderOption(
         string label,
@@ -141,9 +142,10 @@ public static class OptionsFactory
         float value,
         Action<float> onChange,
         bool labelOnLeft = false,
-        int decimalPlaces = 0
+        int decimalPlaces = 0,
+        SettingsScope? scope = null
     ) =>
-        new(label, () => LabeledHorizontalSlider.SliderWithLabel(label, out _, onChange, min, max, value, labelOnLeft, decimalPlaces));
+        new(label, () => LabeledHorizontalSlider.SliderWithLabel(label, out _, onChange, min, max, value, labelOnLeft, decimalPlaces, scope));
 
     /// <summary>
     /// Creates an <see cref="OptionItem"/> containing a labeled combo box with string option labels
@@ -156,7 +158,7 @@ public static class OptionsFactory
     /// <param name="tooltip">Optional tooltip text on the combo box</param>
     /// <returns>An <see cref="OptionItem"/> wrapping the combo box</returns>
     internal static OptionItem CreateComboBox(string label, int value, string[] options, Action<int> onChange,
-        string? tooltip = null)
+        string? tooltip = null, SettingsScope? scope = null)
     {
         var comboView = new ComboView
         {
@@ -182,7 +184,7 @@ public static class OptionsFactory
                 onChange(comboView.ListView.SelectedIndex.Value);
         };
 
-        return new OptionItem(label, () => new MyraLabel(label, MyraLabel.TextStyle.P).PlaceBefore(comboView));
+        return new OptionItem(label, () => SettingScopeBadge.Append(new MyraLabel(label, MyraLabel.TextStyle.P), scope).PlaceBefore(comboView));
     }
 
     /// <summary>
@@ -213,7 +215,7 @@ public static class OptionsFactory
     /// <param name="backingProperty">Accessor for the underlying hue value</param>
     /// <returns>An <see cref="OptionItem"/> wrapping the hue picker</returns>
     internal static OptionItem PropBoundHuePicker(string? label, Accessor<ushort> backingProperty) =>
-        CreateHuePicker(label, backingProperty.Get(), backingProperty.Set, HueSwatch.DEFAULT_SIZE);
+        CreateHuePicker(label, backingProperty.Get(), backingProperty.Set, HueSwatch.DEFAULT_SIZE, backingProperty.Scope);
 
     /// <summary>
     /// Creates an <see cref="OptionItem"/> wrapping a <see cref="HueSwatch"/>
@@ -226,8 +228,9 @@ public static class OptionsFactory
     /// <param name="hue">The initially displayed hue</param>
     /// <param name="onChange">Callback invoked with the newly chosen hue</param>
     /// <param name="maxSize">Maximum pixel size of the swatch texture</param>
+    /// <param name="scope">Optional shared settings scope shown as a badge beside the label</param>
     /// <returns>An <see cref="OptionItem"/> wrapping the hue picker</returns>
-    internal static OptionItem CreateHuePicker(string? label, ushort hue, Action<ushort> onChange, int maxSize = 36) =>
+    internal static OptionItem CreateHuePicker(string? label, ushort hue, Action<ushort> onChange, int maxSize = 36, SettingsScope? scope = null) =>
         new(label ?? string.Empty, () =>
         {
             var swatch = new HueSwatch(hue, maxSize);
@@ -236,7 +239,7 @@ public static class OptionsFactory
             if (string.IsNullOrWhiteSpace(label))
                 return swatch;
 
-            return swatch.PlaceBefore(new MyraLabel(label, MyraLabel.TextStyle.P));
+            return swatch.PlaceBefore(SettingScopeBadge.Append(new MyraLabel(label, MyraLabel.TextStyle.P), scope));
         });
 
     /// <summary>
@@ -248,7 +251,7 @@ public static class OptionsFactory
     /// <param name="tooltip">Optional tooltip text</param>
     /// <returns>An <see cref="OptionItem"/> wrapping the text input</returns>
     internal static OptionItem PropBoundInputField(string? label, Accessor<string> backingProp, string? tooltip = null) =>
-        CreateInputField(label, backingProp.Get(), backingProp.Set, tooltip);
+        CreateInputField(label, backingProp.Get(), backingProp.Set, tooltip, backingProp.Scope);
 
     /// <summary>
     /// Creates an <see cref="OptionItem"/> containing a labeled text input with an explicit
@@ -258,10 +261,11 @@ public static class OptionsFactory
     /// <param name="text">The initial text value</param>
     /// <param name="onChange">Callback invoked with the new text whenever it changes</param>
     /// <param name="tooltip">Optional tooltip text</param>
+    /// <param name="scope">Optional shared settings scope shown as a badge beside the label</param>
     /// <returns>An <see cref="OptionItem"/> wrapping the text input</returns>
-    internal static OptionItem CreateInputField(string? label, string text, Action<string> onChange, string? tooltip = null) => new(label ?? string.Empty, () =>
+    internal static OptionItem CreateInputField(string? label, string text, Action<string> onChange, string? tooltip = null, SettingsScope? scope = null) => new(label ?? string.Empty, () =>
     {
-        WrapPanel wid = MyraInputBox.LabeledHorizontalStackPanel(label, out MyraInputBox inputBox, text: text, tooltip: tooltip);
+        WrapPanel wid = MyraInputBox.LabeledHorizontalStackPanel(label, out MyraInputBox inputBox, text: text, tooltip: tooltip, scope: scope);
         inputBox.TextChangedByUser += (_, _) => onChange(inputBox.Text);
         return wid;
     });
@@ -296,7 +300,7 @@ public static class OptionsFactory
 
         return new OptionItem(
             label,
-            () => new LabeledIntegerInput(label, backingProp.Get(), setter) { MinValue = min, MaxValue = max, Tooltip = tooltip, InputBoxMinWidth = 60 }
+            () => new LabeledIntegerInput(label, backingProp.Get(), setter, scope: backingProp.Scope) { MinValue = min, MaxValue = max, Tooltip = tooltip, InputBoxMinWidth = 60 }
         );
     }
 
@@ -330,7 +334,7 @@ public static class OptionsFactory
 
         return new OptionItem(
             label ?? string.Empty,
-            () => new LabeledUIntInput(label, backingProp.Get(), setter) { MaxValue = max, MinValue = min, Tooltip = tooltip, InputBoxMinWidth = 60 }
+            () => new LabeledUIntInput(label, backingProp.Get(), setter, scope: backingProp.Scope) { MaxValue = max, MinValue = min, Tooltip = tooltip, InputBoxMinWidth = 60 }
         );
     }
 

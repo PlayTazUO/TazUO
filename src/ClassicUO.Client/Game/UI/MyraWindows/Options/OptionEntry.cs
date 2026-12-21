@@ -31,9 +31,24 @@ internal sealed record OptionEntry(Func<Widget> RenderFactory, SearchMetadata? S
     public SearchPresentation Presentation { get; set; } = SearchPresentation.Inline;
 
     /// <summary>
+    /// Shared settings scope for the entry, carried through to search results so navigate-style
+    /// rows can show the same badge as the rendered editor.
+    /// </summary>
+    public SettingsScope? Scope { get; set; }
+
+    /// <summary>
     /// Renders the option widget by invoking the factory. Each call returns a new widget instance.
     /// </summary>
     public Widget Render() => RenderFactory();
+
+    /// <summary>Attaches <paramref name="scope"/> to this entry and returns itself for chaining</summary>
+    /// <param name="scope">The shared settings scope, or <see langword="null"/> for per-character settings</param>
+    /// <returns>This entry</returns>
+    public OptionEntry WithScope(SettingsScope? scope)
+    {
+        Scope = scope;
+        return this;
+    }
 
     /// <inheritdoc/>
     public IEnumerable<SearchEntry> Index(OptionIndexContext context)
@@ -51,7 +66,8 @@ internal sealed record OptionEntry(Func<Widget> RenderFactory, SearchMetadata? S
             MatchText: merged.SearchText,
             Keywords: merged.MatchTerms,
             InlineFactory: RenderFactory,
-            Presentation: Presentation
+            Presentation: Presentation,
+            Scope: Scope
         );
     }
 

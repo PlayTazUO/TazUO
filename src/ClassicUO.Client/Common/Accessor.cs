@@ -5,6 +5,7 @@ using System;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using ClassicUO.Configuration;
 
 namespace ClassicUO.Common;
 
@@ -13,10 +14,17 @@ public class Accessor<T>
     private readonly Action<T> _setter;
     private readonly Func<T> _getter;
 
-    public Accessor(Func<T> getter, Action<T> setter)
+    /// <summary>
+    /// The shared settings scope the bound property lives in, when the getter could be inspected.
+    /// <see langword="null"/> for per-character properties and custom bindings.
+    /// </summary>
+    public SettingsScope? Scope { get; }
+
+    public Accessor(Func<T> getter, Action<T> setter, SettingsScope? scope = null)
     {
         _getter = getter;
         _setter = setter;
+        Scope = scope;
     }
 
     /// <summary>
@@ -49,6 +57,7 @@ public class Accessor<T>
 
         Expression instanceExpression = memberExpression.Expression;
         ParameterExpression parameter = Expression.Parameter(typeof(T));
+        Scope = DetectScope(memberExpression);
 
         switch (memberExpression.Member)
         {
@@ -70,4 +79,35 @@ public class Accessor<T>
     public void Set(T value) => _setter(value);
 
     public T Get() => _getter();
+
+    /// <summary>
+    /// Walks a member expression's instance chain looking for one of the shared settings roots
+    /// (<see cref="ProfileManager.GlobalSettings"/>, <see cref="ProfileManager.ServerSettings"/>,
+    /// <see cref="ProfileManager.AccountSettings"/>, or <see cref="Settings.GlobalSettings"/>).
+    /// </summary>
+    private static SettingsScope? DetectScope(MemberExpression memberExpression)
+    {
+        for (Expression current = memberExpression; current != null;)
+        {
+            if (current is not MemberExpression member)
+                break;
+
+            if (member.Member.Name == "GlobalSettings"
+                && (member.Member.DeclaringType == typeof(ProfileManager) || member.Member.DeclaringType == typeof(Settings)))
+                return SettingsScope.Global;
+
+            if (member.Member.DeclaringType == typeof(ProfileManager))
+            {
+                if (member.Member.Name == "ServerSettings")
+                    return SettingsScope.Server;
+
+                if (member.Member.Name == "AccountSettings")
+                    return SettingsScope.Account;
+            }
+
+            current = member.Expression;
+        }
+
+        return null;
+    }
 }
