@@ -58,7 +58,7 @@ public class SharedSettingsLockTests : IDisposable
     public void A_Watcher_Ignores_Its_Own_Processes_Token()
     {
         Directory.CreateDirectory(_directory);
-        var watcher = new SharedSettingsWatcher();
+        using var watcher = new SharedSettingsWatcher();
         int reloads = 0;
         watcher.Track(SettingsScope.Global, FilePath, () => reloads++);
 
@@ -66,7 +66,8 @@ public class SharedSettingsLockTests : IDisposable
         save.Value = "mine";
         save.Save();
 
-        watcher.Poll();
+        Thread.Sleep(100);
+        watcher.ProcessPending();
 
         reloads.Should().Be(0);
     }
@@ -75,34 +76,33 @@ public class SharedSettingsLockTests : IDisposable
     public void A_Watcher_Reloads_Once_Per_Foreign_Token()
     {
         Directory.CreateDirectory(_directory);
-        var watcher = new SharedSettingsWatcher();
+        using var watcher = new SharedSettingsWatcher();
         int reloads = 0;
         watcher.Track(SettingsScope.Global, FilePath, () => reloads++);
 
         WriteForeignToken("foreign-client:first");
-        watcher.Poll();
-        reloads.Should().Be(1);
+        PumpUntil(watcher, () => reloads == 1).Should().BeTrue();
 
-        // Polling again without a new token does nothing.
-        watcher.Poll();
+        // Processing again without a new token does nothing.
+        watcher.ProcessPending();
         reloads.Should().Be(1);
 
         WriteForeignToken("foreign-client:second");
-        watcher.Poll();
-        reloads.Should().Be(2);
+        PumpUntil(watcher, () => reloads == 2).Should().BeTrue();
     }
 
     [Fact]
     public void An_Untracked_Scope_Stops_Reloading()
     {
         Directory.CreateDirectory(_directory);
-        var watcher = new SharedSettingsWatcher();
+        using var watcher = new SharedSettingsWatcher();
         int reloads = 0;
         watcher.Track(SettingsScope.Server, FilePath, () => reloads++);
         watcher.Untrack(SettingsScope.Server);
 
         WriteForeignToken("foreign-client:first");
-        watcher.Poll();
+        Thread.Sleep(100);
+        watcher.ProcessPending();
 
         reloads.Should().Be(0);
     }
@@ -113,15 +113,26 @@ public class SharedSettingsLockTests : IDisposable
         Directory.CreateDirectory(_directory);
         WriteForeignToken("foreign-client:first");
 
-        var watcher = new SharedSettingsWatcher();
+        using var watcher = new SharedSettingsWatcher();
         int reloads = 0;
         watcher.Track(SettingsScope.Account, FilePath, () => reloads++);
 
         File.Delete(SharedSettingsLock.GetLockPath(FilePath));
-        watcher.Poll();
+        Thread.Sleep(100);
+        watcher.ProcessPending();
 
         reloads.Should().Be(0);
     }
+
+    private static bool PumpUntil(SharedSettingsWatcher watcher, Func<bool> condition, int timeoutMs = 2000) =>
+        SpinWait.SpinUntil(
+            () =>
+            {
+                watcher.ProcessPending();
+                return condition();
+            },
+            timeoutMs
+        );
 
     [Fact]
     public void A_Property_Change_Is_Auto_Saved_After_The_Debounce_Delay()

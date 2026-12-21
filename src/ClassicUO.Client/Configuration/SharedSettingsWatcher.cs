@@ -2,17 +2,20 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Threading;
 using ClassicUO.Game.Managers;
 using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Configuration;
 
 /// <summary>
-///     Polls the lock files of the loaded scoped settings and invokes the registered reload callback when
-///     another client has published a new token. Not thread-safe by design: track, untrack and poll from
-///     the same (main) thread.
+///     Watches the lock files of the loaded scoped settings with OS file notifications and invokes the
+///     registered reload callback when another client publishes a new token. File events only flag a
+///     scope as pending; <see cref="ProcessPending" /> reads the token and reloads on the calling (main)
+///     thread, so track, untrack and process from the same thread.
 /// </summary>
-internal sealed class SharedSettingsWatcher
+internal sealed class SharedSettingsWatcher : IDisposable
 {
     private readonly Dictionary<SettingsScope, Slot> _slots = new();
 
@@ -22,27 +25,40 @@ internal sealed class SharedSettingsWatcher
     /// </summary>
     /// <param name="scope">The scope being watched, e.g. global, server or account.</param>
     /// <param name="settingsFilePath">The scoped settings file whose lock file to watch.</param>
-    /// <param name="onExternalChange">Invoked on the polling thread when another client publishes an update.</param>
+    /// <param name="onExternalChange">Invoked on the processing thread when another client publishes an update.</param>
     public void Track(SettingsScope scope, string settingsFilePath, Action onExternalChange)
     {
+        if (_slots.Remove(scope, out Slot? previous))
+            previous.Dispose();
+
         string? token = SharedSettingsLock.Read(settingsFilePath);
-        _slots[scope] = new Slot(settingsFilePath, token, onExternalChange);
+        var slot = new Slot(settingsFilePath, token, onExternalChange);
+        _slots[scope] = slot;
+        slot.Start();
     }
 
     /// <summary>Stops watching <paramref name="scope" />, if it was being watched.</summary>
     /// <param name="scope">The scope to stop watching.</param>
-    public void Untrack(SettingsScope scope) => _slots.Remove(scope);
+    public void Untrack(SettingsScope scope)
+    {
+        if (_slots.Remove(scope, out Slot? slot))
+            slot.Dispose();
+    }
 
     /// <summary>
-    ///     Checks each watched lock file once, invoking the reload callbacks for tokens published by another
-    ///     client. A missing or unreadable lock file and this process's own tokens are ignored.
+    ///     Processes scopes flagged by file notifications, invoking the reload callbacks for tokens
+    ///     published by another client. Missing or unreadable lock files and this process's own tokens
+    ///     are ignored.
     /// </summary>
-    public void Poll()
+    public void ProcessPending()
     {
         List<(Slot Slot, string Token)>? changed = null;
 
         foreach (Slot slot in _slots.Values)
         {
+            if (!slot.ConsumePending())
+                continue;
+
             string? token = SharedSettingsLock.Read(slot.SettingsFilePath);
 
             if (string.IsNullOrEmpty(token) || string.Equals(token, slot.LastToken, StringComparison.Ordinal))
@@ -72,8 +88,20 @@ internal sealed class SharedSettingsWatcher
         }
     }
 
-    private sealed class Slot
+    /// <summary>Stops watching all scopes and releases their file watchers.</summary>
+    public void Dispose()
     {
+        foreach (Slot slot in _slots.Values)
+            slot.Dispose();
+
+        _slots.Clear();
+    }
+
+    private sealed class Slot : IDisposable
+    {
+        private FileSystemWatcher? _watcher;
+        private int _pending;
+
         public Slot(string settingsFilePath, string? lastToken, Action onExternalChange)
         {
             SettingsFilePath = settingsFilePath;
@@ -84,5 +112,70 @@ internal sealed class SharedSettingsWatcher
         public string SettingsFilePath { get; }
         public string? LastToken { get; set; }
         public Action OnExternalChange { get; }
+
+        public void Start()
+        {
+            string lockPath = SharedSettingsLock.GetLockPath(SettingsFilePath);
+            string? directory = Path.GetDirectoryName(lockPath);
+
+            if (string.IsNullOrEmpty(directory))
+                return;
+
+            try
+            {
+                Directory.CreateDirectory(directory);
+
+                _watcher = new FileSystemWatcher(directory, SharedSettingsLock.LockFileName)
+                {
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime,
+                    IncludeSubdirectories = false
+                };
+
+                _watcher.Changed += OnChanged;
+                _watcher.Created += OnChanged;
+                _watcher.Deleted += OnChanged;
+                _watcher.Renamed += OnRenamed;
+                _watcher.Error += OnError;
+                _watcher.EnableRaisingEvents = true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                Log.Warn($"Failed to watch shared settings lock for '{SettingsFilePath}': {e.Message}");
+                DisposeWatcher();
+            }
+        }
+
+        public bool ConsumePending() => Interlocked.Exchange(ref _pending, 0) != 0;
+
+        private void MarkPending() => Interlocked.Exchange(ref _pending, 1);
+
+        private void OnChanged(object sender, FileSystemEventArgs e) => MarkPending();
+
+        private void OnRenamed(object sender, RenamedEventArgs e) => MarkPending();
+
+        private void OnError(object sender, ErrorEventArgs e)
+        {
+            Log.Warn($"Shared settings watcher error for '{SettingsFilePath}': {e.GetException().Message}");
+            MarkPending();
+        }
+
+        public void Dispose() => DisposeWatcher();
+
+        private void DisposeWatcher()
+        {
+            FileSystemWatcher? watcher = _watcher;
+            _watcher = null;
+
+            if (watcher == null)
+                return;
+
+            watcher.EnableRaisingEvents = false;
+            watcher.Changed -= OnChanged;
+            watcher.Created -= OnChanged;
+            watcher.Deleted -= OnChanged;
+            watcher.Renamed -= OnRenamed;
+            watcher.Error -= OnError;
+            watcher.Dispose();
+        }
     }
 }

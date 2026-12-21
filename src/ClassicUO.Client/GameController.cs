@@ -570,7 +570,7 @@ namespace ClassicUO
             Time.Ticks = (uint)gameTime.TotalGameTime.TotalMilliseconds;
             Time.Delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
 
-            ProfileManager.PollSharedSettings();
+            ProfileManager.UpdateSharedSettings();
 
             // Service callers that were waiting while the previous tick rendered, before doing
             // any of this tick's heavier work.

@@ -24,10 +24,7 @@ namespace ClassicUO.Configuration
         /// </summary>
         public static event PropertyChangedEventHandler CurrentProfilePropertyChanged;
 
-        private const uint SHARED_SETTINGS_POLL_INTERVAL_MS = 1000;
-
         private static readonly SharedSettingsWatcher _sharedSettingsWatcher = new();
-        private static uint _lastSharedSettingsPoll;
 
         public static Profile CurrentProfile
         {
@@ -125,23 +122,15 @@ namespace ClassicUO.Configuration
         }
 
         /// <summary>
-        /// Writes due debounced saves and reloads scoped settings whose shared lock file shows an
-        /// update from another client. Call from the main game loop; lock files are checked at most
-        /// once per second.
+        /// Writes due debounced saves and processes lock-file notifications from other clients.
+        /// Call from the main game loop.
         /// </summary>
-        public static void PollSharedSettings()
+        public static void UpdateSharedSettings()
         {
             GlobalSettings?.UpdateAutoSave();
             ServerSettings?.UpdateAutoSave();
             AccountSettings?.UpdateAutoSave();
-
-            uint now = Time.Ticks;
-
-            if (unchecked((int)(now - _lastSharedSettingsPoll)) < SHARED_SETTINGS_POLL_INTERVAL_MS)
-                return;
-
-            _lastSharedSettingsPoll = now;
-            _sharedSettingsWatcher.Poll();
+            _sharedSettingsWatcher.ProcessPending();
         }
 
         public static string RootPath
