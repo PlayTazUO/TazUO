@@ -35,6 +35,9 @@ public static class ObjectHelpers
             Client.Game.UO.GameCursor.ItemHold.Enabled
             && Client.Game.UO.GameCursor.ItemHold.Serial == serial;
 
+        if (!itemHeld && SerialHelper.IsItem(serial))
+            PendingItemMoveTracker.Instance.Confirm(serial);
+
         if (itemHeld)
         {
             if (SerialHelper.IsValid(Client.Game.UO.GameCursor.ItemHold.Container))

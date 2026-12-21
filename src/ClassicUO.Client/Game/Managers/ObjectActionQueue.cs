@@ -77,6 +77,12 @@ public class ObjectActionQueue : ConcurrentPriorityQueue<ObjectActionQueueItem, 
 
     internal void OnMoveStarted(MoveRequest moveRequest)
     {
+        if (moveRequest.Source.HasValue)
+        {
+            _pendingMove = moveRequest.Source.Value;
+            return;
+        }
+
         Item item = World.Instance.Items.Get(moveRequest.Serial);
         _pendingMove = item != null ? ItemMoveSource.Capture(item) : null;
     }

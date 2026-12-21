@@ -23,7 +23,19 @@ public readonly struct MoveRequest
     /// <param name="y"></param>
     /// <param name="z"></param>
     /// <param name="layer"></param>
-    public MoveRequest(uint serial, uint destination, ushort amount = 0, int x = 0xFFFF, int y = 0xFFFF, int z = 0, Layer layer = Layer.Invalid, MoveType moveType = MoveType.Move)
+    /// <param name="moveType"></param>
+    /// <param name="source">Optional item snapshot captured before the item left its container.</param>
+    public MoveRequest(
+        uint serial,
+        uint destination,
+        ushort amount = 0,
+        int x = 0xFFFF,
+        int y = 0xFFFF,
+        int z = 0,
+        Layer layer = Layer.Invalid,
+        MoveType moveType = MoveType.Move,
+        ItemMoveSource? source = null
+    )
     {
         _moveType = moveType;
         Serial = serial;
@@ -34,15 +46,15 @@ public readonly struct MoveRequest
         Z = z;
         Layer = layer;
 
-        if (Amount == 0)
-        {
-            Item item = World.Instance.Items.Get(Serial);
-            if (item != null)
-                Amount = item.Amount;
-        }
+        Item item = World.Instance != null ? World.Instance.Items.Get(Serial) : null;
+
+        if (Amount == 0 && item != null)
+            Amount = item.Amount;
 
         if (Amount == 0)
             Amount = 1;
+
+        Source = source ?? (item != null ? ItemMoveSource.Capture(item) : null);
     }
 
     public uint Serial { get; }
@@ -57,8 +69,17 @@ public readonly struct MoveRequest
     public int Z { get; }
     public Layer Layer { get; }
 
+    /// <summary>Snapshot of the item before the queued move was created, used if the server rejects it.</summary>
+    public ItemMoveSource? Source { get; }
+
     public void Execute()
     {
+        PendingItemMoveTracker.Instance.RecordStage(
+            Serial,
+            Source,
+            _moveType == MoveType.Move ? PendingMoveStage.Drop : PendingMoveStage.Equip
+        );
+
         ObjectActionQueue.Instance.OnMoveStarted(this);
 
         AsyncNetClient.Socket.Send_PickUpRequest(Serial, Amount);

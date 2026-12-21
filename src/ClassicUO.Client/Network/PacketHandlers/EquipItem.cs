@@ -16,6 +16,17 @@ internal static class EquipItem
 
         uint serial = p.ReadUInt32BE();
 
+        PendingItemMoveTracker.Instance.Confirm(serial);
+        ObjectActionQueue.Instance.ClearPendingMove(serial);
+
+        ItemHold itemHold = Client.Game.UO.GameCursor.ItemHold;
+
+        if (itemHold.Serial == serial && itemHold.Dropped)
+        {
+            itemHold.Enabled = false;
+            itemHold.Dropped = false;
+        }
+
         Item item = world.GetOrCreateItem(serial);
 
         if (item.Graphic != 0 && item.Layer != Layer.Backpack)

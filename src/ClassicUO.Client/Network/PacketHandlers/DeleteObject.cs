@@ -52,8 +52,15 @@ internal static class DeleteObject
                     }
                 }
 
-                if (cont == world.Player && it.Layer == Layer.Invalid)
-                    Client.Game.UO.GameCursor.ItemHold.Enabled = false;
+                if (
+                    cont == world.Player
+                    && it.Layer == Layer.Invalid
+                    && Client.Game.UO.GameCursor.ItemHold.Serial == serial
+                )
+                {
+                    Client.Game.UO.GameCursor.ItemHold.Clear();
+                    PendingItemMoveTracker.Instance.Confirm(serial);
+                }
 
                 if (it.Layer != Layer.Invalid)
                 {

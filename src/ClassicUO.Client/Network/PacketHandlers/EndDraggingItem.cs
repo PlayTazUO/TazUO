@@ -1,4 +1,5 @@
 using ClassicUO.Game;
+using ClassicUO.Game.Managers;
 using ClassicUO.IO;
 
 namespace ClassicUO.Network.PacketHandlers;
@@ -10,7 +11,17 @@ internal static class EndDraggingItem
         if (!world.InGame)
             return;
 
-        Client.Game.UO.GameCursor.ItemHold.Enabled = false;
-        Client.Game.UO.GameCursor.ItemHold.Dropped = false;
+        uint serial = p.ReadUInt32BE();
+
+        PendingItemMoveTracker.Instance.Confirm(serial);
+        ObjectActionQueue.Instance.ClearPendingMove(serial);
+
+        ItemHold itemHold = Client.Game.UO.GameCursor.ItemHold;
+
+        if (itemHold.Serial == serial && (itemHold.Enabled || itemHold.Dropped))
+        {
+            itemHold.Enabled = false;
+            itemHold.Dropped = false;
+        }
     }
 }

@@ -1099,6 +1099,7 @@ namespace ClassicUO.Game
             UIManager.GetGump<BaseHealthBarGump>(Player?.Serial)?.Dispose();
 
             ObjectToRemove = 0;
+            PendingItemMoveTracker.Instance.Clear();
             LastObject = 0;
             Items.Clear();
             Mobiles.Clear();

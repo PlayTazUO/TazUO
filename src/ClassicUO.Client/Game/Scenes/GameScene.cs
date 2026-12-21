@@ -214,6 +214,7 @@ namespace ClassicUO.Game.Scenes
             ScreenOverlayManager.Instance.Start();
 
             Client.Game.UO.GameCursor.ItemHold.Clear();
+            PendingItemMoveTracker.Instance.Clear();
 
             NameOverHeadManager.Load();
 
@@ -438,6 +439,7 @@ namespace ClassicUO.Game.Scenes
 
             Client.Game.SetWindowTitle(string.Empty);
             Client.Game.UO.GameCursor.ItemHold.Clear();
+            PendingItemMoveTracker.Instance.Clear();
 
             try
             {
