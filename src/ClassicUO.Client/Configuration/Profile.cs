@@ -481,6 +481,8 @@ namespace ClassicUO.Configuration
         public int WorldMapSextantBaseX { get; set => SetProperty(ref field, value); } = 1323;
         public int WorldMapSextantBaseY { get; set => SetProperty(ref field, value); } = 1624;
         public bool WorldMapShowMobiles { get; set => SetProperty(ref field, value); } = true;
+        public bool WorldMapOnlySameMapPlayers { get; set => SetProperty(ref field, value); } = false;
+        public bool WorldMapHideOffscreenNames { get; set => SetProperty(ref field, value); } = false;
         public bool WorldMapShowPlayerName { get; set => SetProperty(ref field, value); } = true;
         public bool WorldMapShowPlayerBar { get; set => SetProperty(ref field, value); } = true;
         public bool WorldMapShowGroupName { get; set => SetProperty(ref field, value); } = true;
