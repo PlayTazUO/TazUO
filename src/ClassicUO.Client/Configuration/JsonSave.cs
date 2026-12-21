@@ -163,6 +163,36 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     protected static T LoadFrom(string filePath) => LoadInternal(filePath, true);
 
     /// <summary>
+    ///     Loads an existing save for a live replacement without falling back to backups or defaults. Any
+    ///     read, migration or bind failure returns <c>false</c> and leaves the main file untouched, so the
+    ///     caller can keep its current instance and retry when the file becomes readable again.
+    /// </summary>
+    /// <param name="filePath">The main file to read.</param>
+    /// <param name="result">The loaded instance, or null when loading failed.</param>
+    /// <returns><c>true</c> when the main file loaded, <c>false</c> otherwise.</returns>
+    internal static bool TryLoadLive(string filePath, out T? result)
+    {
+        var instance = new T();
+
+        using (instance.AcquireLock(filePath))
+        {
+            LoadOutcome outcome = instance.TryLoad(filePath, true, out result);
+
+            if (outcome != LoadOutcome.Loaded || result == null)
+            {
+                result = null;
+                return false;
+            }
+
+            result.SourcePath = filePath;
+            result.CaptureFingerprint(filePath);
+        }
+
+        result.ClearAutoSave();
+        return true;
+    }
+
+    /// <summary>
     ///     Saves this instance atomically, rotating the previous version into the backups folder. Writes
     ///     to <see cref="SourcePath" /> where one was bound, and to <see cref="FilePath" /> otherwise.
     ///     <para>
@@ -201,11 +231,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
             }
             else
             {
-                bool saved = SaveCore(filePath);
+                SaveCore(filePath);
                 CaptureFingerprint(filePath);
-
-                if (saved)
-                    PublishSharedLock(filePath);
             }
         }
 
@@ -214,8 +241,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     }
 
     /// <summary>
-    ///     Announces this save to other clients through the shared lock file, for saves that opt in via
-    ///     <see cref="ISharedSettingsSave" />.
+    ///     Announces a finished write to other clients through the shared lock file, for saves that opt
+    ///     in via <see cref="ISharedSettingsSave" />.
     /// </summary>
     /// <param name="filePath">The file that was just written.</param>
     private void PublishSharedLock(string filePath)
@@ -361,11 +388,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
             }
             else
             {
-                bool saved = SaveCore(filePath);
+                SaveCore(filePath);
                 CaptureFingerprint(filePath);
-
-                if (saved)
-                    PublishSharedLock(filePath);
             }
         }
 
@@ -490,16 +514,15 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
     /// <summary>
     ///     Serializes and writes this instance, swallowing any failure. Assumes the caller already holds
-    ///     the file lock.
+    ///     the file lock. Announces the write once the file is on disk.
     /// </summary>
     /// <param name="filePath">The file to write.</param>
-    /// <returns><c>true</c> when the file was written, <c>false</c> when the save was skipped or failed.</returns>
-    private bool SaveCore(string filePath)
+    private void SaveCore(string filePath)
     {
         if (_savesSuppressed)
         {
             Log.Trace($"Skipping save of '{filePath}': the file on disk is newer than this build can read.");
-            return false;
+            return;
         }
 
         try
@@ -509,14 +532,13 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
             // Stamped rather than serialized off a property, which could drift from the migration list.
             WriteJson(filePath, pipeline == null ? json : pipeline.Stamp(json));
-            return true;
+            PublishSharedLock(filePath);
         }
         catch (Exception e)
         {
             // Mirrors the existing resolver behaviour: never let a save failure crash the client,
             // e.g. when multiple instances point at the same file.
             Log.Error($"Failed to save JSON '{filePath}': {e}");
-            return false;
         }
     }
 

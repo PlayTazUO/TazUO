@@ -55,12 +55,57 @@ public class SharedSettingsLockTests : IDisposable
     }
 
     [Fact]
+    public void Loading_A_Missing_Shared_File_Publishes_A_Lock_Token()
+    {
+        Directory.CreateDirectory(_directory);
+        string filePath = Path.Combine(_directory, SharedFreshDefaultsSave.TestFileName);
+
+        SharedFreshDefaultsSave.LoadFromPath(filePath);
+
+        File.Exists(filePath).Should().BeTrue();
+        string token = SharedSettingsLock.Read(filePath);
+        token.Should().NotBeNullOrEmpty();
+        SharedSettingsLock.IsOwnToken(token).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Loading_An_Existing_Shared_File_Publishes_No_Lock_Token()
+    {
+        Directory.CreateDirectory(_directory);
+        string filePath = Path.Combine(_directory, SharedFreshDefaultsSave.TestFileName);
+        File.WriteAllText(filePath, """{"Value":"loaded"}""");
+
+        SharedFreshDefaultsSave loaded = SharedFreshDefaultsSave.LoadFromPath(filePath);
+
+        loaded.Value.Should().Be("loaded");
+        File.Exists(SharedSettingsLock.GetLockPath(filePath)).Should().BeFalse();
+        loaded.StopAutoSave();
+    }
+
+    [Fact]
+    public void A_Failed_Shared_Write_Publishes_No_Lock_Token()
+    {
+        Directory.CreateDirectory(_directory);
+        string blocker = Path.Combine(_directory, "blocked");
+        File.WriteAllText(blocker, string.Empty);
+        string filePath = Path.Combine(blocker, SharedNotifySave.TestFileName);
+
+        SharedNotifySave save = SharedNotifySave.LoadFromPath(filePath);
+        save.Value = "cannot write";
+        save.Save();
+
+        File.Exists(filePath).Should().BeFalse();
+        File.Exists(SharedSettingsLock.GetLockPath(filePath)).Should().BeFalse();
+        save.StopAutoSave();
+    }
+
+    [Fact]
     public void A_Watcher_Ignores_Its_Own_Processes_Token()
     {
         Directory.CreateDirectory(_directory);
         using var watcher = new SharedSettingsWatcher();
         int reloads = 0;
-        watcher.Track(SettingsScope.Global, FilePath, () => reloads++);
+        watcher.Track(SettingsScope.Global, FilePath, () => { reloads++; return true; });
 
         SharedNotifySave save = SharedNotifySave.LoadFromPath(FilePath);
         save.Value = "mine";
@@ -78,7 +123,7 @@ public class SharedSettingsLockTests : IDisposable
         Directory.CreateDirectory(_directory);
         using var watcher = new SharedSettingsWatcher();
         int reloads = 0;
-        watcher.Track(SettingsScope.Global, FilePath, () => reloads++);
+        watcher.Track(SettingsScope.Global, FilePath, () => { reloads++; return true; });
 
         WriteForeignToken("foreign-client:first");
         PumpUntil(watcher, () => reloads == 1).Should().BeTrue();
@@ -97,7 +142,7 @@ public class SharedSettingsLockTests : IDisposable
         Directory.CreateDirectory(_directory);
         using var watcher = new SharedSettingsWatcher();
         int reloads = 0;
-        watcher.Track(SettingsScope.Server, FilePath, () => reloads++);
+        watcher.Track(SettingsScope.Server, FilePath, () => { reloads++; return true; });
         watcher.Untrack(SettingsScope.Server);
 
         WriteForeignToken("foreign-client:first");
@@ -115,13 +160,57 @@ public class SharedSettingsLockTests : IDisposable
 
         using var watcher = new SharedSettingsWatcher();
         int reloads = 0;
-        watcher.Track(SettingsScope.Account, FilePath, () => reloads++);
+        watcher.Track(SettingsScope.Account, FilePath, () => { reloads++; return true; });
 
         File.Delete(SharedSettingsLock.GetLockPath(FilePath));
         Thread.Sleep(100);
         watcher.ProcessPending();
 
         reloads.Should().Be(0);
+    }
+
+    [Fact]
+    public void A_Failed_Reload_Is_Retried_Until_It_Succeeds()
+    {
+        Directory.CreateDirectory(_directory);
+        using var watcher = new SharedSettingsWatcher();
+        int attempts = 0;
+        watcher.Track(
+            SettingsScope.Global,
+            FilePath,
+            () =>
+            {
+                attempts++;
+                return attempts >= 2;
+            }
+        );
+
+        WriteForeignToken("foreign-client:first");
+        PumpUntil(watcher, () => attempts == 2).Should().BeTrue();
+
+        watcher.ProcessPending();
+        attempts.Should().Be(2);
+    }
+
+    [Fact]
+    public void A_Live_Load_Failure_Leaves_The_Main_File_And_Backups_Alone()
+    {
+        Directory.CreateDirectory(_directory);
+        string filePath = Path.Combine(_directory, SharedFreshDefaultsSave.TestFileName);
+        const string broken = "{ not json";
+        File.WriteAllText(filePath, broken);
+
+        string backupDirectory = Path.Combine(_directory, Constants.BACKUP_FOLDER);
+        Directory.CreateDirectory(backupDirectory);
+        string backup = Path.Combine(backupDirectory, $"{SharedFreshDefaultsSave.TestFileName}.1");
+        File.WriteAllText(backup, """{"Value":"old"}""");
+
+        SharedFreshDefaultsSave.TryLoadLiveFromPath(filePath, out SharedFreshDefaultsSave loaded).Should().BeFalse();
+
+        loaded.Should().BeNull();
+        File.ReadAllText(filePath).Should().Be(broken);
+        File.ReadAllText(backup).Should().Be("""{"Value":"old"}""");
+        File.Exists(SharedSettingsLock.GetLockPath(filePath)).Should().BeFalse();
     }
 
     private static bool PumpUntil(SharedSettingsWatcher watcher, Func<bool> condition, int timeoutMs = 2000) =>
@@ -258,8 +347,28 @@ internal sealed class UnsharedNotifySave : JsonSave<UnsharedNotifySave>, INotify
     public static UnsharedNotifySave LoadFromPath(string filePath) => LoadFrom(filePath);
 }
 
+internal sealed class SharedFreshDefaultsSave : JsonSave<SharedFreshDefaultsSave>, INotifyPropertyChanged, ISharedSettingsSave
+{
+    public const string TestFileName = "shared_fresh_save.json";
+
+    public string Value { get => field; set => SetProperty(ref field, value); }
+
+    protected override SettingsScope Scope => SettingsScope.Global;
+
+    protected override string FileName => TestFileName;
+
+    protected override JsonTypeInfo<SharedFreshDefaultsSave> TypeInfo => SharedFreshDefaultsSaveJsonContext.Default.SharedFreshDefaultsSave;
+
+    public static SharedFreshDefaultsSave LoadFromPath(string filePath) => LoadFrom(filePath);
+
+    public static bool TryLoadLiveFromPath(string filePath, out SharedFreshDefaultsSave result) => TryLoadLive(filePath, out result);
+}
+
 [JsonSerializable(typeof(SharedNotifySave))]
 internal sealed partial class SharedNotifySaveJsonContext : JsonSerializerContext { }
 
 [JsonSerializable(typeof(UnsharedNotifySave))]
 internal sealed partial class UnsharedNotifySaveJsonContext : JsonSerializerContext { }
+
+[JsonSerializable(typeof(SharedFreshDefaultsSave))]
+internal sealed partial class SharedFreshDefaultsSaveJsonContext : JsonSerializerContext { }

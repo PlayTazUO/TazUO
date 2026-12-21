@@ -25,8 +25,11 @@ internal sealed class SharedSettingsWatcher : IDisposable
     /// </summary>
     /// <param name="scope">The scope being watched, e.g. global, server or account.</param>
     /// <param name="settingsFilePath">The scoped settings file whose lock file to watch.</param>
-    /// <param name="onExternalChange">Invoked on the processing thread when another client publishes an update.</param>
-    public void Track(SettingsScope scope, string settingsFilePath, Action onExternalChange)
+    /// <param name="onExternalChange">
+    ///     Invoked on the processing thread when another client publishes an update. Returns true when
+    ///     the update was applied; false keeps the token pending for a later retry.
+    /// </param>
+    public void Track(SettingsScope scope, string settingsFilePath, Func<bool> onExternalChange)
     {
         if (_slots.Remove(scope, out Slot? previous))
             previous.Dispose();
@@ -64,10 +67,11 @@ internal sealed class SharedSettingsWatcher : IDisposable
             if (string.IsNullOrEmpty(token) || string.Equals(token, slot.LastToken, StringComparison.Ordinal))
                 continue;
 
-            slot.LastToken = token;
-
             if (SharedSettingsLock.IsOwnToken(token))
+            {
+                slot.LastToken = token;
                 continue;
+            }
 
             (changed ??= new List<(Slot, string)>()).Add((slot, token));
         }
@@ -75,16 +79,24 @@ internal sealed class SharedSettingsWatcher : IDisposable
         if (changed == null)
             return;
 
-        foreach ((Slot slot, _) in changed)
+        foreach ((Slot slot, string token) in changed)
         {
+            bool applied;
+
             try
             {
-                slot.OnExternalChange();
+                applied = slot.OnExternalChange();
             }
             catch (Exception e)
             {
                 Log.Error($"Failed to reload shared settings for '{slot.SettingsFilePath}': {e}");
+                applied = false;
             }
+
+            if (applied)
+                slot.LastToken = token;
+            else
+                slot.MarkPending();
         }
     }
 
@@ -102,7 +114,7 @@ internal sealed class SharedSettingsWatcher : IDisposable
         private FileSystemWatcher? _watcher;
         private int _pending;
 
-        public Slot(string settingsFilePath, string? lastToken, Action onExternalChange)
+        public Slot(string settingsFilePath, string? lastToken, Func<bool> onExternalChange)
         {
             SettingsFilePath = settingsFilePath;
             LastToken = lastToken;
@@ -111,7 +123,7 @@ internal sealed class SharedSettingsWatcher : IDisposable
 
         public string SettingsFilePath { get; }
         public string? LastToken { get; set; }
-        public Action OnExternalChange { get; }
+        public Func<bool> OnExternalChange { get; }
 
         public void Start()
         {
@@ -147,7 +159,7 @@ internal sealed class SharedSettingsWatcher : IDisposable
 
         public bool ConsumePending() => Interlocked.Exchange(ref _pending, 0) != 0;
 
-        private void MarkPending() => Interlocked.Exchange(ref _pending, 1);
+        public void MarkPending() => Interlocked.Exchange(ref _pending, 1);
 
         private void OnChanged(object sender, FileSystemEventArgs e) => MarkPending();
 

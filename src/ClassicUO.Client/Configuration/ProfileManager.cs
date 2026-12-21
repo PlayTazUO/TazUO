@@ -199,17 +199,17 @@ namespace ClassicUO.Configuration
 
         public static Profile NewFromDefault() => ConfigurationResolver.Load<Profile>(Path.Combine(RootPath, "default.json"), ProfileJsonContext.DefaultToUse.Profile) ?? new Profile();
 
-        private static void ReloadGlobalSettings()
+        private static bool ReloadGlobalSettings()
         {
             GlobalSettingsSave previous = GlobalSettings;
 
-            previous?.StopAutoSave();
-            GlobalSettings = GlobalSettingsSave.Load();
+            if (previous == null || !GlobalSettingsSave.TryLoadLive(previous.FilePath, out GlobalSettingsSave loaded) || loaded == null)
+                return false;
+
+            previous.StopAutoSave();
+            GlobalSettings = loaded;
             CrashReporter.RefreshReportingPreference();
             GameActions.Print(TazLang.Get("shared_settings_reloaded_global"), Constants.HUE_SUCCESS);
-
-            if (previous == null)
-                return;
 
             if (!string.Equals(previous.UILanguage, GlobalSettings.UILanguage, StringComparison.Ordinal))
                 TazLang.Load(GlobalSettings.UILanguage);
@@ -225,20 +225,34 @@ namespace ClassicUO.Configuration
                 if (previous.EnableMusic != GlobalSettings.EnableMusic || previous.MusicVolume != GlobalSettings.MusicVolume)
                     game.Audio?.UpdateCurrentMusicVolume();
             }
+
+            return true;
         }
 
-        private static void ReloadServerSettings()
+        private static bool ReloadServerSettings()
         {
-            ServerSettings?.StopAutoSave();
-            ServerSettings = ServerSettingsSave.Load();
+            ServerSettingsSave previous = ServerSettings;
+
+            if (previous == null || !ServerSettingsSave.TryLoadLive(previous.FilePath, out ServerSettingsSave loaded) || loaded == null)
+                return false;
+
+            previous.StopAutoSave();
+            ServerSettings = loaded;
             GameActions.Print(TazLang.Get("shared_settings_reloaded_server"), Constants.HUE_SUCCESS);
+            return true;
         }
 
-        private static void ReloadAccountSettings()
+        private static bool ReloadAccountSettings()
         {
-            AccountSettings?.StopAutoSave();
-            AccountSettings = AccountSettingsSave.Load();
+            AccountSettingsSave previous = AccountSettings;
+
+            if (previous == null || !AccountSettingsSave.TryLoadLive(previous.FilePath, out AccountSettingsSave loaded) || loaded == null)
+                return false;
+
+            previous.StopAutoSave();
+            AccountSettings = loaded;
             GameActions.Print(TazLang.Get("shared_settings_reloaded_account"), Constants.HUE_SUCCESS);
+            return true;
         }
 
         private static void ValidateFields(Profile profile)
