@@ -60,6 +60,9 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     /// <summary>How many rotating copies of the file are kept beside it.</summary>
     private const int MAX_BACKUPS = 5;
 
+    /// <summary>Quiet period before a shared settings change is auto-saved.</summary>
+    private const int SHARED_SETTINGS_AUTO_SAVE_DEBOUNCE_MS = 2000;
+
     /// <summary>The scope that determines which folder this file is saved in.</summary>
     protected abstract SettingsScope Scope { get; }
 
@@ -87,6 +90,12 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     /// <remarks>Opt-in system, off by default - an untouched profile keeps no file.</remarks>
     protected virtual bool PersistFreshDefaults => true;
 
+    /// <summary>
+    ///     Milliseconds of quiet after a property change before the save is written automatically. Zero
+    ///     disables it; shared settings opt in by default.
+    /// </summary>
+    protected virtual int AutoSaveDebounceMs => this is ISharedSettingsSave ? SHARED_SETTINGS_AUTO_SAVE_DEBOUNCE_MS : 0;
+
     /// <summary>The directory this file is saved in, resolved from <see cref="Scope" />.</summary>
     [JsonIgnore]
     public string SaveDirectory => JsonSaveLocationHelper.GetScopeDirectory(Scope);
@@ -112,6 +121,15 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     unreadable to this build no matter how much later the save comes.
     /// </summary>
     private bool _savesSuppressed;
+
+    /// <summary>
+    ///     Guards the pending auto-save state, which a property change can touch from another thread
+    ///     while the game loop polls for a due save.
+    /// </summary>
+    private readonly object _autoSaveGate = new();
+
+    private bool _autoSavePending;
+    private uint _autoSaveDeadline;
 
     /// <summary>
     ///     The last-known identity of the file behind <see cref="_fingerprintPath"/>, captured after
@@ -171,6 +189,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     /// <param name="filePath">The file to write.</param>
     private void SaveChecked(string filePath)
     {
+        ClearAutoSave();
+
         bool conflicted = false;
         DateTime diskModifiedUtc = default;
 
@@ -385,6 +405,9 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
         if (pinSource)
             result.SourcePath = filePath;
+
+        // Binding sets every property through its setter, which would otherwise queue a save.
+        result.ClearAutoSave();
 
         return result;
     }
@@ -730,7 +753,59 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     Raises the <see cref="PropertyChanged" /> event with the specified property name
     /// </summary>
     /// <param name="propertyName">The property that was updated. Passed by the compiler.</param>
-    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
+        QueueAutoSave();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+
+    /// <summary>
+    ///     Raises <see cref="PropertyChanged" /> and queues an auto-save for an in-place mutation that
+    ///     cannot go through a property setter, such as adding to a stored collection.
+    /// </summary>
+    /// <param name="propertyName">The property holding the mutated value. Passed by the compiler.</param>
+    internal void NotifyChanged([CallerMemberName] string? propertyName = null) => OnPropertyChanged(propertyName);
+
+    /// <summary>
+    ///     Writes this save once no property has changed for <see cref="AutoSaveDebounceMs" />.
+    ///     Call from the main game loop.
+    /// </summary>
+    /// <param name="nowMs">The current loop time in milliseconds.</param>
+    internal void UpdateAutoSave(uint nowMs)
+    {
+        if (AutoSaveDebounceMs <= 0)
+            return;
+
+        lock (_autoSaveGate)
+        {
+            if (!_autoSavePending || unchecked((int)(nowMs - _autoSaveDeadline)) < 0)
+                return;
+
+            _autoSavePending = false;
+        }
+
+        Save();
+    }
+
+    /// <summary>Queues a debounced auto-save after a property changed.</summary>
+    private void QueueAutoSave()
+    {
+        if (AutoSaveDebounceMs <= 0)
+            return;
+
+        lock (_autoSaveGate)
+        {
+            _autoSavePending = true;
+            _autoSaveDeadline = Time.Ticks + (uint)AutoSaveDebounceMs;
+        }
+    }
+
+    /// <summary>Forgets any pending auto-save.</summary>
+    private void ClearAutoSave()
+    {
+        lock (_autoSaveGate)
+            _autoSavePending = false;
+    }
 
     /// <summary>
     ///     Acquires a cross-process lock guarding this file. A save can be touched by multiple client

@@ -118,12 +118,17 @@ namespace ClassicUO.Configuration
         }
 
         /// <summary>
-        /// Reloads scoped settings whose shared lock file shows an update from another client.
-        /// Call from the main game loop; checked at most once per second.
+        /// Processes debounced auto-saves and reloads scoped settings whose shared lock file shows an
+        /// update from another client. Call from the main game loop; lock files are checked at most
+        /// once per second.
         /// </summary>
         public static void PollSharedSettings()
         {
             uint now = Time.Ticks;
+
+            GlobalSettings?.UpdateAutoSave(now);
+            ServerSettings?.UpdateAutoSave(now);
+            AccountSettings?.UpdateAutoSave(now);
 
             if (unchecked((int)(now - _lastSharedSettingsPoll)) < SHARED_SETTINGS_POLL_INTERVAL_MS)
                 return;

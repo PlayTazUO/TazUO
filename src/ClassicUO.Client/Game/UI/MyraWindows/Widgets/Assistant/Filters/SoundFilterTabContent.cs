@@ -205,7 +205,7 @@ public static class SoundFilterTabContent
                 int added = 0;
                 foreach (int id in importedFilters)
                 {
-                    if (SoundFilterManager.Instance.FilteredSounds.Add(Math.Clamp(id, 0, 65535)))
+                    if (SoundFilterManager.Instance.AddFilter(Math.Clamp(id, 0, 65535)))
                         added++;
                 }
                 BuildFilterList();

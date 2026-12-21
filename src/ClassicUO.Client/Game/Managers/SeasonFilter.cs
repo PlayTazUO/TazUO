@@ -82,6 +82,7 @@ namespace ClassicUO.Game.Managers
                 return;
 
             accountSettings.SeasonFilters[from] = to;
+            accountSettings.NotifyChanged(nameof(AccountSettingsSave.SeasonFilters));
 
             if (World.Instance != null && World.Instance.RealSeason == from) World.Instance.ChangeSeason(to);
         }
@@ -92,7 +93,8 @@ namespace ClassicUO.Game.Managers
             if (accountSettings == null)
                 return;
 
-            accountSettings.SeasonFilters.Remove(from);
+            if (accountSettings.SeasonFilters.Remove(from))
+                accountSettings.NotifyChanged(nameof(AccountSettingsSave.SeasonFilters));
         }
 
         public void Clear()
@@ -101,7 +103,11 @@ namespace ClassicUO.Game.Managers
             if (accountSettings == null)
                 return;
 
-            accountSettings.SeasonFilters.Clear();
+            if (accountSettings.SeasonFilters.Count > 0)
+            {
+                accountSettings.SeasonFilters.Clear();
+                accountSettings.NotifyChanged(nameof(AccountSettingsSave.SeasonFilters));
+            }
         }
     }
 

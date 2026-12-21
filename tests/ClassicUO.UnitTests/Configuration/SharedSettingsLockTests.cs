@@ -122,6 +122,80 @@ public class SharedSettingsLockTests : IDisposable
         reloads.Should().Be(0);
     }
 
+    [Fact]
+    public void A_Property_Change_Is_Auto_Saved_After_The_Debounce_Delay()
+    {
+        Directory.CreateDirectory(_directory);
+        uint previous = Time.Ticks;
+        try
+        {
+            Time.Ticks = 1000;
+            SharedNotifySave save = SharedNotifySave.LoadFromPath(FilePath);
+
+            save.Value = "changed";
+            save.UpdateAutoSave(2999);
+            File.Exists(FilePath).Should().BeFalse();
+
+            save.UpdateAutoSave(3000);
+            File.Exists(FilePath).Should().BeTrue();
+            File.ReadAllText(FilePath).Should().Contain("changed");
+            SharedSettingsLock.Read(FilePath).Should().NotBeNullOrEmpty();
+        }
+        finally
+        {
+            Time.Ticks = previous;
+        }
+    }
+
+    [Fact]
+    public void Another_Property_Change_Restarts_The_Debounce()
+    {
+        Directory.CreateDirectory(_directory);
+        uint previous = Time.Ticks;
+        try
+        {
+            Time.Ticks = 1000;
+            SharedNotifySave save = SharedNotifySave.LoadFromPath(FilePath);
+
+            save.Value = "first";
+            Time.Ticks = 2500;
+            save.Value = "second";
+
+            save.UpdateAutoSave(4499);
+            File.Exists(FilePath).Should().BeFalse();
+
+            save.UpdateAutoSave(4500);
+            File.ReadAllText(FilePath).Should().Contain("second");
+        }
+        finally
+        {
+            Time.Ticks = previous;
+        }
+    }
+
+    [Fact]
+    public void An_Explicit_Save_Clears_The_Pending_Auto_Save()
+    {
+        Directory.CreateDirectory(_directory);
+        uint previous = Time.Ticks;
+        try
+        {
+            Time.Ticks = 1000;
+            SharedNotifySave save = SharedNotifySave.LoadFromPath(FilePath);
+
+            save.Value = "explicit";
+            save.Save();
+            save.UpdateAutoSave(5000);
+
+            string backup = Path.Combine(save.BackupDirectory, $"{SharedNotifySave.TestFileName}.1");
+            File.Exists(backup).Should().BeFalse();
+        }
+        finally
+        {
+            Time.Ticks = previous;
+        }
+    }
+
     private string FilePath => Path.Combine(_directory, SharedNotifySave.TestFileName);
 
     private void WriteForeignToken(string token)
@@ -148,7 +222,7 @@ internal sealed class SharedNotifySave : JsonSave<SharedNotifySave>, INotifyProp
 {
     public const string TestFileName = "shared_notify_save.json";
 
-    public string Value { get; set; }
+    public string Value { get; set => SetProperty(ref field, value); }
 
     protected override SettingsScope Scope => SettingsScope.Global;
 
@@ -165,7 +239,7 @@ internal sealed class UnsharedNotifySave : JsonSave<UnsharedNotifySave>, INotify
 {
     public const string TestFileName = "unshared_notify_save.json";
 
-    public string Value { get; set; }
+    public string Value { get; set => SetProperty(ref field, value); }
 
     protected override SettingsScope Scope => SettingsScope.Global;
 

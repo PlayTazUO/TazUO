@@ -22,12 +22,12 @@ namespace ClassicUO.Configuration
         /// When true, auto-open uses doors regardless of their open/closed state, so doors the
         /// player walks past are toggled (opened or closed) instead of only opened.
         /// </summary>
-        public bool AutoCloseDoors { get; set; }
+        public bool AutoCloseDoors { get; set => SetProperty(ref field, value); }
 
         /// <summary>
         /// When true, use the modern color picker gump for selecting hues.
         /// </summary>
-        public bool UseModernColorPicker { get; set; }
+        public bool UseModernColorPicker { get; set => SetProperty(ref field, value); }
 
         /// <summary>
         /// When true, show a translucent ghost of the held item on the ground tile it would land on

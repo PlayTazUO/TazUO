@@ -205,7 +205,7 @@ public static class MusicFilterTabContent
                 int added = 0;
                 foreach (int id in importedFilters)
                 {
-                    if (SoundFilterManager.Instance.FilteredMusic.Add(Math.Clamp(id, 0, 149)))
+                    if (SoundFilterManager.Instance.AddFilter(Math.Clamp(id, 0, 149), isMusic: true))
                         added++;
                 }
                 BuildFilterList();

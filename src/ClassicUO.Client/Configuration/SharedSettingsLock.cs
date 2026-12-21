@@ -8,8 +8,9 @@ using ClassicUO.Utility.Logging;
 namespace ClassicUO.Configuration;
 
 /// <summary>
-///     Marks a <see cref="JsonSave{T}" /> whose saves are announced to other running clients through a
-///     shared lock file, so they reload the updated settings.
+///     Marks a <see cref="JsonSave{T}" /> whose changes are auto-saved after a short debounce and
+///     announced to other running clients through a shared lock file, so they reload the updated
+///     settings.
 /// </summary>
 public interface ISharedSettingsSave { }
 

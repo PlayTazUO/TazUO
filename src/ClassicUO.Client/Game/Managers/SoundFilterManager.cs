@@ -29,8 +29,11 @@ namespace ClassicUO.Game.Managers
 
             GlobalSettingsSave globalSettings = ProfileManager.GlobalSettings;
 
-            MigrateLegacySet(Constants.SqlSettings.SOUND_FILTER_IDS, globalSettings.FilteredSounds);
-            MigrateLegacySet(Constants.SqlSettings.MUSIC_FILTER_IDS, globalSettings.FilteredMusic);
+            if (MigrateLegacySet(Constants.SqlSettings.SOUND_FILTER_IDS, globalSettings.FilteredSounds))
+                globalSettings.NotifyChanged(nameof(GlobalSettingsSave.FilteredSounds));
+
+            if (MigrateLegacySet(Constants.SqlSettings.MUSIC_FILTER_IDS, globalSettings.FilteredMusic))
+                globalSettings.NotifyChanged(nameof(GlobalSettingsSave.FilteredMusic));
         }
 
         private static bool MigrateLegacySet(string sqlKey, HashSet<int> target)
@@ -69,15 +72,19 @@ namespace ClassicUO.Game.Managers
 
         public HashSet<int> FilteredMusic => ProfileManager.GlobalSettings?.FilteredMusic ?? _emptyFilters;
 
-        public void AddFilter(int soundId, bool isMusic = false)
+        public bool AddFilter(int soundId, bool isMusic = false)
         {
             GlobalSettingsSave globalSettings = ProfileManager.GlobalSettings;
             if (globalSettings == null)
-                return;
+                return false;
 
             HashSet<int> filters = isMusic ? globalSettings.FilteredMusic : globalSettings.FilteredSounds;
 
-            filters.Add(soundId);
+            if (!filters.Add(soundId))
+                return false;
+
+            globalSettings.NotifyChanged(FilterPropertyName(isMusic));
+            return true;
         }
 
         public void RemoveFilter(int soundId, bool isMusic = false)
@@ -88,7 +95,8 @@ namespace ClassicUO.Game.Managers
 
             HashSet<int> filters = isMusic ? globalSettings.FilteredMusic : globalSettings.FilteredSounds;
 
-            filters.Remove(soundId);
+            if (filters.Remove(soundId))
+                globalSettings.NotifyChanged(FilterPropertyName(isMusic));
         }
 
         public bool IsSoundFiltered(int soundId, bool isMusic = false)
@@ -111,19 +119,32 @@ namespace ClassicUO.Game.Managers
             HashSet<int> filters = isMusic ? globalSettings.FilteredMusic : globalSettings.FilteredSounds;
 
             if (filters.Count > 0)
+            {
                 filters.Clear();
+                globalSettings.NotifyChanged(FilterPropertyName(isMusic));
+            }
         }
 
         public void Reset(bool isMusic = false)
         {
             GlobalSettingsSave globalSettings = ProfileManager.GlobalSettings;
+
             if (globalSettings == null)
             {
                 return;
             }
 
-            (isMusic ? globalSettings.FilteredMusic : globalSettings.FilteredSounds).Clear();
+            HashSet<int> filters = isMusic ? globalSettings.FilteredMusic : globalSettings.FilteredSounds;
+
+            if (filters.Count > 0)
+            {
+                filters.Clear();
+                globalSettings.NotifyChanged(FilterPropertyName(isMusic));
+            }
         }
+
+        private static string FilterPropertyName(bool isMusic) =>
+            isMusic ? nameof(GlobalSettingsSave.FilteredMusic) : nameof(GlobalSettingsSave.FilteredSounds);
     }
 
     [JsonSerializable(typeof(HashSet<int>))]
