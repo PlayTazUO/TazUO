@@ -105,7 +105,7 @@ public static class OptionTabCommons
         if (string.IsNullOrWhiteSpace(label))
             return combo;
 
-        return new MyraLabel(label, MyraLabel.TextStyle.P).PlaceBefore(combo);
+        return SettingScopeBadge.Append(new MyraLabel(label, MyraLabel.TextStyle.P), backingProp.Scope).PlaceBefore(combo);
     }
 
     /// <summary>Creates a thin horizontal separator widget styled for use between option sections</summary>
