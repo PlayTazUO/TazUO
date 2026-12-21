@@ -64,6 +64,7 @@ namespace ClassicUO.Configuration
 
         public static void LoadGlobalSettings()
         {
+            GlobalSettings?.StopAutoSave();
             GlobalSettings = GlobalSettingsSave.Load();
             _sharedSettingsWatcher.Track(SettingsScope.Global, GlobalSettings.FilePath, ReloadGlobalSettings);
 
@@ -78,6 +79,7 @@ namespace ClassicUO.Configuration
         /// </summary>
         public static void LoadServerSettings()
         {
+            ServerSettings?.StopAutoSave();
             ServerSettings = ServerSettingsSave.Load();
             _sharedSettingsWatcher.Track(SettingsScope.Server, ServerSettings.FilePath, ReloadServerSettings);
         }
@@ -88,6 +90,7 @@ namespace ClassicUO.Configuration
         /// </summary>
         public static void LoadAccountSettings()
         {
+            AccountSettings?.StopAutoSave();
             AccountSettings = AccountSettingsSave.Load();
             _sharedSettingsWatcher.Track(SettingsScope.Account, AccountSettings.FilePath, ReloadAccountSettings);
         }
@@ -99,6 +102,7 @@ namespace ClassicUO.Configuration
             // Must happen before the instance is dropped, or a crash during shutdown loses the opt-out.
             CrashReporter.RefreshReportingPreference();
 
+            GlobalSettings?.StopAutoSave();
             GlobalSettings = null;
             _sharedSettingsWatcher.Untrack(SettingsScope.Global);
         }
@@ -106,6 +110,7 @@ namespace ClassicUO.Configuration
         public static void SaveServerSettings()
         {
             ServerSettings?.Save();
+            ServerSettings?.StopAutoSave();
             ServerSettings = null;
             _sharedSettingsWatcher.Untrack(SettingsScope.Server);
         }
@@ -113,22 +118,23 @@ namespace ClassicUO.Configuration
         public static void SaveAccountSettings()
         {
             AccountSettings?.Save();
+            AccountSettings?.StopAutoSave();
             AccountSettings = null;
             _sharedSettingsWatcher.Untrack(SettingsScope.Account);
         }
 
         /// <summary>
-        /// Processes debounced auto-saves and reloads scoped settings whose shared lock file shows an
+        /// Writes due debounced saves and reloads scoped settings whose shared lock file shows an
         /// update from another client. Call from the main game loop; lock files are checked at most
         /// once per second.
         /// </summary>
         public static void PollSharedSettings()
         {
-            uint now = Time.Ticks;
+            GlobalSettings?.UpdateAutoSave();
+            ServerSettings?.UpdateAutoSave();
+            AccountSettings?.UpdateAutoSave();
 
-            GlobalSettings?.UpdateAutoSave(now);
-            ServerSettings?.UpdateAutoSave(now);
-            AccountSettings?.UpdateAutoSave(now);
+            uint now = Time.Ticks;
 
             if (unchecked((int)(now - _lastSharedSettingsPoll)) < SHARED_SETTINGS_POLL_INTERVAL_MS)
                 return;
@@ -206,6 +212,8 @@ namespace ClassicUO.Configuration
         private static void ReloadGlobalSettings()
         {
             GlobalSettingsSave previous = GlobalSettings;
+
+            previous?.StopAutoSave();
             GlobalSettings = GlobalSettingsSave.Load();
             CrashReporter.RefreshReportingPreference();
 
@@ -228,9 +236,17 @@ namespace ClassicUO.Configuration
             }
         }
 
-        private static void ReloadServerSettings() => ServerSettings = ServerSettingsSave.Load();
+        private static void ReloadServerSettings()
+        {
+            ServerSettings?.StopAutoSave();
+            ServerSettings = ServerSettingsSave.Load();
+        }
 
-        private static void ReloadAccountSettings() => AccountSettings = AccountSettingsSave.Load();
+        private static void ReloadAccountSettings()
+        {
+            AccountSettings?.StopAutoSave();
+            AccountSettings = AccountSettingsSave.Load();
+        }
 
         private static void ValidateFields(Profile profile)
         {

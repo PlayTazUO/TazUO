@@ -15,6 +15,7 @@ using System.Threading;
 using ClassicUO.Game;
 using ClassicUO.IO;
 using ClassicUO.IO.Persistency.Migrations;
+using ClassicUO.Utility.Debounce;
 using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Configuration;
@@ -122,14 +123,11 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     /// </summary>
     private bool _savesSuppressed;
 
-    /// <summary>
-    ///     Guards the pending auto-save state, which a property change can touch from another thread
-    ///     while the game loop polls for a due save.
-    /// </summary>
+    /// <summary>Guards the auto-save timer and its due flag.</summary>
     private readonly object _autoSaveGate = new();
 
-    private bool _autoSavePending;
-    private uint _autoSaveDeadline;
+    private Debounce? _autoSave;
+    private bool _autoSaveDue;
 
     /// <summary>
     ///     The last-known identity of the file behind <see cref="_fingerprintPath"/>, captured after
@@ -767,21 +765,17 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     internal void NotifyChanged([CallerMemberName] string? propertyName = null) => OnPropertyChanged(propertyName);
 
     /// <summary>
-    ///     Writes this save once no property has changed for <see cref="AutoSaveDebounceMs" />.
-    ///     Call from the main game loop.
+    ///     Writes this save when the debounce timer has marked it due. Call from the main game loop so the
+    ///     write stays on the thread that owns the settings.
     /// </summary>
-    /// <param name="nowMs">The current loop time in milliseconds.</param>
-    internal void UpdateAutoSave(uint nowMs)
+    internal void UpdateAutoSave()
     {
-        if (AutoSaveDebounceMs <= 0)
-            return;
-
         lock (_autoSaveGate)
         {
-            if (!_autoSavePending || unchecked((int)(nowMs - _autoSaveDeadline)) < 0)
+            if (!_autoSaveDue)
                 return;
 
-            _autoSavePending = false;
+            _autoSaveDue = false;
         }
 
         Save();
@@ -790,21 +784,54 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     /// <summary>Queues a debounced auto-save after a property changed.</summary>
     private void QueueAutoSave()
     {
-        if (AutoSaveDebounceMs <= 0)
+        int delay = AutoSaveDebounceMs;
+        if (delay <= 0)
             return;
+
+        Debounce debounce;
+
+        lock (_autoSaveGate)
+            debounce = _autoSave ??= new Debounce(MarkAutoSaveDue, delay);
+
+        debounce.Invoke();
+    }
+
+    /// <summary>Timer callback: marks the save due for the next <see cref="UpdateAutoSave" />.</summary>
+    private void MarkAutoSaveDue()
+    {
+        lock (_autoSaveGate)
+            _autoSaveDue = true;
+    }
+
+    /// <summary>Cancels a pending auto-save, if any.</summary>
+    private void ClearAutoSave()
+    {
+        Debounce? debounce;
 
         lock (_autoSaveGate)
         {
-            _autoSavePending = true;
-            _autoSaveDeadline = Time.Ticks + (uint)AutoSaveDebounceMs;
+            _autoSaveDue = false;
+            debounce = _autoSave;
         }
+
+        debounce?.Cancel();
     }
 
-    /// <summary>Forgets any pending auto-save.</summary>
-    private void ClearAutoSave()
+    /// <summary>
+    ///     Stops and releases the auto-save timer. Call when this instance is being replaced or dropped.
+    /// </summary>
+    internal void StopAutoSave()
     {
+        Debounce? debounce;
+
         lock (_autoSaveGate)
-            _autoSavePending = false;
+        {
+            _autoSaveDue = false;
+            debounce = _autoSave;
+            _autoSave = null;
+        }
+
+        debounce?.Dispose();
     }
 
     /// <summary>
