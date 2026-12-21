@@ -3833,6 +3833,25 @@ namespace ClassicUO.LegionScripting
         public IList<IGui> GetAllGumps() =>
             OnMain(() => UIManager.Gumps.Where(g => g.ServerSerial > 0).ToList());
 
+        /// <summary>
+        /// Gets all currently open client-side gumps.
+        /// Example:
+        /// ```py
+        /// for gump in API.GetClientGumps("WorldMap"):
+        ///   API.SysMsg(f"{gump.X}, {gump.Y}")
+        /// ```
+        /// </summary>
+        /// <param name="typeFilter">Optional case-insensitive partial match against the gump's type name</param>
+        /// <returns>A list of wrapped client gumps matching the filter</returns>
+        public IList<ApiUiBaseGump> GetClientGumps(string typeFilter = null) =>
+            OnMain(() => UIManager.Gumps
+                .OfType<Gump>()
+                .Where(g => g.ServerSerial == 0
+                    && (string.IsNullOrEmpty(typeFilter)
+                        || g.GetType().Name.Contains(typeFilter, StringComparison.OrdinalIgnoreCase)))
+                .Select(g => new ApiUiBaseGump(g))
+                .ToList());
+
 
         /// <summary>
         /// Wait for a server-side gump.

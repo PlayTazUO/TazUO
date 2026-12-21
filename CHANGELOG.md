@@ -3,6 +3,10 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/21/26
+* ***Feature:*** The Legion API now has `API.GetClientGumps(typeFilter)` to list open client-side gumps as wrapped gump objects, with an optional case-insensitive partial match on the gump type name
+* ***Feature:*** Wrapped gumps now have `GetGumpType()` to get the underlying gump's type name
+
 ## 12/20/26
 * ***Feature:*** `Gargoyles Only` is now in the grid highlight preconfigured properties list
 * ***Feature:*** The world map context menu has a new `Only show players on the same map as you` toggle (off by default) that hides party, guild and EnhancedMap players on other facets instead of showing them as edge-pinned gray dots
