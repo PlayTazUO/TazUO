@@ -3,6 +3,7 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using ClassicUO.Game;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Gumps.GridHighLight;
 using ClassicUO.Utility;
@@ -216,6 +217,7 @@ namespace ClassicUO.Configuration
             previous?.StopAutoSave();
             GlobalSettings = GlobalSettingsSave.Load();
             CrashReporter.RefreshReportingPreference();
+            GameActions.Print(TazLang.Get("shared_settings_reloaded_global"), Constants.HUE_SUCCESS);
 
             if (previous == null)
                 return;
@@ -240,12 +242,14 @@ namespace ClassicUO.Configuration
         {
             ServerSettings?.StopAutoSave();
             ServerSettings = ServerSettingsSave.Load();
+            GameActions.Print(TazLang.Get("shared_settings_reloaded_server"), Constants.HUE_SUCCESS);
         }
 
         private static void ReloadAccountSettings()
         {
             AccountSettings?.StopAutoSave();
             AccountSettings = AccountSettingsSave.Load();
+            GameActions.Print(TazLang.Get("shared_settings_reloaded_account"), Constants.HUE_SUCCESS);
         }
 
         private static void ValidateFields(Profile profile)
