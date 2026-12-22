@@ -8,6 +8,7 @@ using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
+using ClassicUO.Game.UI.MyraWindows;
 using ClassicUO.IO;
 using ClassicUO.Network.PacketHandlers.Helpers;
 using ClassicUO.Utility;
@@ -462,8 +463,22 @@ internal static class ExtendedCommand
                         if (world.CustomHouseManager != null || UIManager.GetGump<HouseCustomizationGump>() != null)
                             break;
 
-                        HouseCustomizationGump gump = new HouseCustomizationGump(world, serial, 50, 50);
-                        UIManager.Add(gump);
+                        if (ProfileManager.ServerSettings?.UseModernHouseCustomization == true)
+                        {
+                            UIManager.Add(
+                                new HouseCustomizationWindow(
+                                    world,
+                                    new HouseCustomizationManager(world, serial),
+                                    50,
+                                    50,
+                                    0
+                                )
+                            );
+                        }
+                        else
+                        {
+                            UIManager.Add(new HouseCustomizationGump(world, serial, 50, 50));
+                        }
 
                         break;
 

@@ -449,11 +449,6 @@ namespace ClassicUO.Network
 
             PacketLogger.Default?.Log(message, true);
 
-            if (!skipEncryption)
-            {
-                EncryptionHelper.Instance?.Encrypt(!_isCompressionEnabled, message, message, message.Length);
-            }
-
             // The caller's span is transient (often a reused StackDataWriter buffer), so copy the
             // packet into an owned pooled buffer before it is queued. There is deliberately no fixed
             // 4 KiB chunk here: that cap dated to the old synchronous send path and may have existed
@@ -461,6 +456,15 @@ namespace ClassicUO.Network
             // written per _socket.SendAsync inside SendLoopAsync and re-add the split here.
             byte[] buffer = ArrayPool<byte>.Shared.Rent(message.Length);
             message.CopyTo(buffer);
+
+            // Encrypt the copy, never the caller's memory: TargetManager.TargetLast resends the same array,
+            // and encrypting it in place made every replay after the first carry garbage.
+            if (!skipEncryption)
+            {
+                Span<byte> packet = buffer.AsSpan(0, message.Length);
+                EncryptionHelper.Instance?.Encrypt(!_isCompressionEnabled, packet, packet, packet.Length);
+            }
+
             _sendQueue.Enqueue(new OutgoingPacket(buffer, message.Length));
 
             // Wake the send loop if it is idle. The signal is capped at 1, so only the first packet

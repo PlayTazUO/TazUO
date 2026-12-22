@@ -614,32 +614,49 @@ namespace ClassicUO.Game
 
         private static ushort GetBlockCrc(World world, uint block)
         {
-            int mapId = world.Map.Index;
+            int mapId = world?.Map?.Index ?? -1;
 
+            if (_UL == null || _UL._filesMap == null || mapId < 0 || mapId >= _UL._filesMap.Length)
+            {
+                return 0;
+            }
+
+            // A map can be missing its staidx/statics files (for example a custom or
+            // incomplete data set), in which case it simply has no statics for this block.
             ULFileMul staidxReader = _UL._filesIdxStatics[mapId];
-            long staidxBase = block * 12;
-            uint lookup = staidxReader.ReadAt<uint>(staidxBase);
-            int byteCount = Math.Max(0, staidxReader.ReadAt<int>(staidxBase + 4));
+            uint lookup = 0xFFFFFFFF;
+            int byteCount = 0;
+
+            if (staidxReader != null)
+            {
+                long staidxBase = block * 12;
+                lookup = staidxReader.ReadAt<uint>(staidxBase);
+                byteCount = Math.Max(0, staidxReader.ReadAt<int>(staidxBase + 4));
+            }
 
             byte[] blockData = new byte[LAND_BLOCK_LENGTH + byteCount];
 
             //we prevent the system from reading beyond the end of file, causing an exception, if the data isn't there, we don't read it and leave the array blank, simple...
             ULFileMul mapReader = _UL._filesMap[mapId];
-            long mapBase = block * 196 + 4;
 
-            //a block can end exactly at EOF, so all the Length - offset bytes are readable, the last one included
-            int mapBytes = (int)Math.Min(LAND_BLOCK_LENGTH, Math.Max(0, mapReader.Length - mapBase));
-
-            if (mapBytes > 0)
+            if (mapReader != null)
             {
-                mapReader.ReadAt(mapBase, blockData.AsSpan(0, mapBytes));
+                long mapBase = block * 196 + 4;
+
+                //a block can end exactly at EOF, so all the Length - offset bytes are readable, the last one included
+                int mapBytes = (int)Math.Min(LAND_BLOCK_LENGTH, Math.Max(0, mapReader.Length - mapBase));
+
+                if (mapBytes > 0)
+                {
+                    mapReader.ReadAt(mapBase, blockData.AsSpan(0, mapBytes));
+                }
             }
 
             if (lookup != 0xFFFFFFFF && byteCount > 0)
             {
                 ULFileMul staticsReader = _UL._filesStatics[mapId];
 
-                if (lookup < staticsReader.Length)
+                if (staticsReader != null && lookup < staticsReader.Length)
                 {
                     int staticsBytes = (int)Math.Min(byteCount, staticsReader.Length - lookup);
 

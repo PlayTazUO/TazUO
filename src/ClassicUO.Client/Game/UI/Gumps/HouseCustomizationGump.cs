@@ -2113,6 +2113,9 @@ namespace ClassicUO.Game.UI.Gumps
             _switchingView = true;
             Dispose();
 
+            if (ProfileManager.ServerSettings is { } settings)
+                settings.UseModernHouseCustomization = true;
+
             UIManager.Add(new HouseCustomizationWindow(World, manager, x, y, page));
         }
 
