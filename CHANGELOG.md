@@ -4,8 +4,8 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/22/26
-* ***Feature:*** House customization now remembers per server whether you last used the classic gump or the modern window and reopens that one next time
-* ***Feature:*** Bulletin boards now have an alternative Myra window with a scrollable message list, read/reply/compose windows, and a button to switch between the classic gump and the modern window - the choice is remembered per server
+* ***Feature:*** House customization now remembers per server whether you last used the classic gump or the modern window and reopens that one next time - [P.R 1319](https://github.com/PlayTazUO/TazUO/pull/1319) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** Bulletin boards now have an alternative Myra window with a scrollable message list, read/reply/compose windows, and a button to switch between the classic gump and the modern window - the choice is remembered per server - [P.R 1319](https://github.com/PlayTazUO/TazUO/pull/1319) ([bittiez](https://github.com/bittiez))
 * ***Feature:*** The modern paperdoll's top-right menu now uses the standard context menu, so it follows your context menu scale setting and stays on screen - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Auto resync on long pings no longer keeps attempting resyncs and printing "Possible connection hang, resync attempted" while the connection lost popup is showing - it now only runs while the socket is still connected - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** UltimaLive hash queries no longer crash with a `NullReferenceException` when the map being hashed is missing its map, staidx, or statics files - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
