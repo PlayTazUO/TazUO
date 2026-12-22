@@ -309,6 +309,19 @@ class ApiPlayer(ApiMobile):
     InWarMode: bool = None
     __class__: str = None
 
+class ApiRect(PyApiObject):
+    ""
+    X: int = None
+    Y: int = None
+    Width: int = None
+    Height: int = None
+
+    def ToString(self) -> "str":
+        """
+        Readable text form, so printing one while tuning a layout shows all four fields.
+        """
+        pass
+
 class ApiSoundEntry:
     ""
     ID: int = None
@@ -328,7 +341,6 @@ class ApiStatic(ApiGameObject):
 class ApiUiAlphaBlendControl(ApiUiBaseControl):
     ""
     Hue: int = None
-    Alpha: float = None
     BaseColorR: int = None
     BaseColorG: int = None
     BaseColorB: int = None
@@ -345,6 +357,15 @@ class ApiUiBaseControl:
     CanMove: bool = None
     IsVisible: bool = None
     IsDisposed: bool = None
+    X: int = None
+    Y: int = None
+    Width: int = None
+    Height: int = None
+    Bounds = None
+    Alpha: float = None
+    Tooltip: str = None
+    EntityTooltip: int = None
+    AcceptMouseInput: bool = None
 
     def Add(self, childControl: "Any") -> None:
         """
@@ -411,6 +432,14 @@ class ApiUiBaseControl:
     def SetRect(self, x: "int", y: "int", width: "int", height: "int") -> "ApiUiBaseControl":
         """
         Sets the control's position and size in one operation.
+        Used in python API
+        """
+        pass
+
+    def GetBounds(self) -> "Any":
+        """
+        Returns the control's position and size (X, Y, Width, Height) as one `ApiRect`.
+        Reads all four in a single main-thread call, the read counterpart of `SetRect`.
         Used in python API
         """
         pass
@@ -494,6 +523,13 @@ class ApiUiBaseGump(ApiUiBaseControl, IApiGump):
     CanCloseWithRightClick: bool = None
     LayerOrder = None
     Gump: ApiUiBaseGump = None
+
+    def GetGumpType(self) -> "str":
+        """
+        Gets the runtime type name of the underlying gump, e.g. "WorldMapGump".
+        Used in python API
+        """
+        pass
 
     def SetInScreen(self) -> None:
         """
@@ -587,6 +623,16 @@ class ApiUiControlDropDown(ApiUiBaseControl):
         while True:
           API.ProcessCallbacks()
         ```
+        """
+        pass
+
+class ApiUiExternalUrlImage(ApiUiBaseControl):
+    ""
+
+    def LoadImageFromUrl(self, url: "str") -> None:
+        """
+        Replaces the displayed image with the image downloaded from `url`, or decoded from the
+        inline data URI in `url`.
         """
         pass
 
@@ -723,6 +769,22 @@ class ApiUiGump:
         ```py
         # In your zip: icons/sword.png
         img = API.Gumps.LegionTextureControl("icons/sword.png")
+        img.SetPos(10, 10)
+        g.Add(img)
+        ```
+        """
+        pass
+
+    def CreateGumpExternalImage(self, url: "str", width: "int" = 100, height: "int" = 100) -> "Any":
+        """
+        Create an image control that downloads and displays an image from a URL.
+        The download happens in the background; the control draws nothing until the image is ready and keeps
+        its configured size in the meantime. Images are cached per URL.
+        
+        **Example:**
+        
+        ```py
+        img = API.Gumps.CreateGumpExternalImage("https://example.com/picture.png", 200, 200)
         img.SetPos(10, 10)
         g.Add(img)
         ```
@@ -944,6 +1006,23 @@ class ApiUiGump:
         """
         pass
 
+    def AddControlOnDoubleClick(self, control: "Any", onDoubleClick: "Any", leftOnly: "bool" = True) -> "Any":
+        """
+        Add an onDoubleClick callback to a control.
+        
+        **Example:**
+        
+        ```py
+        def myfunc:
+          API.SysMsg("Something double clicked!")
+        bg = API.Gumps.CreateGumpColorBox(0.7, "#D4202020")
+        API.Gumps.AddControlOnDoubleClick(bg, myfunc)
+        while True:
+          API.ProcessCallbacks()
+        ```
+        """
+        pass
+
     def AddControlOnDisposed(self, control: "ApiUiBaseControl", onDispose: "Any") -> "ApiUiBaseControl":
         """
         Add onDispose(Closed) callback to a control.
@@ -1082,6 +1161,32 @@ class ApiUiNineSliceGump(ApiUiBaseControl, IApiGump):
         """
         pass
 
+    def GetMinWidth(self) -> "int":
+        """
+        Gets the minimum width the gump can be resized to.
+        """
+        pass
+
+    def SetMinWidth(self, minWidth: "int") -> None:
+        """
+        Sets the minimum width the gump can be resized to. The gump is not resized immediately; the
+        new floor applies to subsequent resize drags.
+        """
+        pass
+
+    def GetMinHeight(self) -> "int":
+        """
+        Gets the minimum height the gump can be resized to.
+        """
+        pass
+
+    def SetMinHeight(self, minHeight: "int") -> None:
+        """
+        Sets the minimum height the gump can be resized to. The gump is not resized immediately; the
+        new floor applies to subsequent resize drags.
+        """
+        pass
+
     def GetBorderSize(self) -> "int":
         """
         Gets the border size of the nine-slice
@@ -1146,7 +1251,6 @@ class ApiUiRadioButton(ApiUiCheckbox):
 
 class ApiUiRenderedMapArea(ApiUiBaseControl):
     ""
-    Alpha: float = None
 
 class ApiUiResizableStaticPic(ApiUiBaseControl):
     ""
@@ -1208,6 +1312,7 @@ class ApiUiSlider(ApiUiBaseControl):
 
 class ApiUiTextBox(ApiUiBaseControl):
     ""
+    MeasuredSize = None
     Text: str = None
     Hue: int = None
     Font: str = None
@@ -1665,6 +1770,7 @@ JournalEntries = None
 SoundEntries = None
 ScriptName: str = None
 ScriptPath: str = None
+RelativeScriptPath: str = None
 Backpack: int = None
 Player: ApiPlayer = None
 Bank: int = None
@@ -1894,7 +2000,7 @@ def BandageSelf() -> "bool":
     """
     pass
 
-def ClearLeftHand() -> "ApiItem":
+def ClearLeftHand(kr: "bool" = False) -> "ApiItem":
     """
     If you have an item in your left hand, move it to your backpack
     Sets API.Found to the item's serial.
@@ -1909,7 +2015,7 @@ def ClearLeftHand() -> "ApiItem":
     """
     pass
 
-def ClearRightHand() -> "ApiItem":
+def ClearRightHand(kr: "bool" = False) -> "ApiItem":
     """
     If you have an item in your right hand, move it to your backpack
     Sets API.Found to the item's serial.
@@ -2026,7 +2132,7 @@ def GrayMenuResponseCurrent(index: "int") -> "bool":
     """
     pass
 
-def EquipItem(serial: "int") -> None:
+def EquipItem(serial: "int", kr: "bool" = False) -> None:
     """
     Attempt to equip an item. Layer is automatically detected.
     
@@ -3242,6 +3348,19 @@ def GetAllGumps() -> "list[Any]":
     """
     pass
 
+def GetClientGumps(typeFilter: "str" = None) -> "list[ApiUiBaseGump]":
+    """
+    Gets all currently open client-side gumps.
+    
+    **Example:**
+    
+    ```py
+    for gump in API.GetClientGumps("WorldMap"):
+      API.SysMsg(f"{gump.X}, {gump.Y}")
+    ```
+    """
+    pass
+
 def WaitForGump(ID: "int" = 1337, delay: "float" = 5) -> "bool":
     """
     Wait for a server-side gump.
@@ -4168,6 +4287,37 @@ def GetViewportBounds() -> "Any":
     ```py
     vp = API.GetViewportBounds()
     API.SysMsg(f"Viewport at {vp.X},{vp.Y} size {vp.Width}x{vp.Height}")
+    ```
+    """
+    pass
+
+def GetWindowTitle() -> "str":
+    """
+    Get the current text shown in the game window's title bar, without the
+    TazUO name/version suffix. This includes any player name or title bar
+    stats if those features are enabled.
+    Returns an empty string when the window is showing its default title.
+    
+    **Example:**
+    
+    ```py
+    API.SysMsg(API.GetWindowTitle())
+    ```
+    """
+    pass
+
+def SetWindowTitle(title: "str") -> None:
+    """
+    Set the game window's title bar text.
+    The TazUO name/version suffix is appended automatically. Passing null or an
+    empty string restores the default title.
+    Note: if title bar stats are enabled, they will overwrite this text on the
+    next stat update.
+    
+    **Example:**
+    
+    ```py
+    API.SetWindowTitle("Farming")
     ```
     """
     pass

@@ -43,6 +43,7 @@ public static class LastEquipmentManager
             return;
 
         accountSettings.LastEquipmentData[id] = sb.ToString();
+        accountSettings.NotifyChanged(nameof(AccountSettingsSave.LastEquipmentData));
     }
 
     public static LemCharData? Load(string serverName, string charName, string accountName)

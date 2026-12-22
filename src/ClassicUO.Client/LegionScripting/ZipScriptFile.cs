@@ -12,7 +12,10 @@ namespace ClassicUO.LegionScripting;
 
 public class ZipScriptFile : ScriptFile
 {
+    /// <summary>Path of the archive on disk.</summary>
     public string ZipPath;
+
+    /// <summary>Entry path inside the archive, with '/' separators as the zip format stores them.</summary>
     public string EntryPath;
 
     public ZipScriptFile(World world, string zipPath, string entryPath, string group, string subGroup)
@@ -31,7 +34,7 @@ public class ZipScriptFile : ScriptFile
         if (!File.Exists(ZipPath)) return false;
         try
         {
-            using var archive = ZipFile.OpenRead(ZipPath);
+            using ZipArchive archive = ZipFile.OpenRead(ZipPath);
             return archive.GetEntry(EntryPath) != null;
         }
         catch { return false; }
@@ -43,7 +46,7 @@ public class ZipScriptFile : ScriptFile
 
         try
         {
-            using var archive = ZipFile.OpenRead(ZipPath);
+            using ZipArchive archive = ZipFile.OpenRead(ZipPath);
             ZipArchiveEntry entry = archive.GetEntry(EntryPath);
             if (entry == null) return [];
 
@@ -66,21 +69,32 @@ public class ZipScriptFile : ScriptFile
         }
     }
 
-    public override void OverrideFileContents(string contents)
+    /// <inheritdoc />
+    public override bool OverrideFileContents(string contents)
     {
         try
         {
-            using var archive = ZipFile.Open(ZipPath, ZipArchiveMode.Update);
-            archive.GetEntry(EntryPath)?.Delete();
-            ZipArchiveEntry newEntry = archive.CreateEntry(EntryPath);
-            using var writer = new StreamWriter(newEntry.Open(), Encoding.UTF8);
-            writer.Write(contents);
+            using (ZipArchive archive = ZipFile.Open(ZipPath, ZipArchiveMode.Update))
+            {
+                archive.GetEntry(EntryPath)?.Delete();
+                ZipArchiveEntry newEntry = archive.CreateEntry(EntryPath);
+                using var writer = new StreamWriter(newEntry.Open(), Encoding.UTF8);
+                writer.Write(contents);
+            }
+
+            // Re-read so the object does not keep serving the contents it had before the write.
+            // Must come after the archive is closed, or it reads the pre-write entry back.
+            FileContents = ReadFromFile();
 
             GameActions.Print(World, $"Saved {FileName}.");
+
+            return true;
         }
         catch (Exception ex)
         {
             GameActions.Print(World, ex.ToString());
+
+            return false;
         }
     }
 

@@ -1,4 +1,4 @@
-using System;
+using Myra.Events;
 using System.Collections.Generic;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Managers;
@@ -142,7 +142,7 @@ public class ChatWindow : MyraControl
         style.Border = new SolidBrush(MyraStyle.GridBorderColor);
         style.BorderThickness = new Thickness(1);
 
-        _channelList.ApplyListBoxStyle(style);
+        _channelList.ApplyListViewStyle(style);
     }
 
     private void RefreshChannelList()
@@ -184,7 +184,7 @@ public class ChatWindow : MyraControl
         }
     }
 
-    private void OnChannelSelected(object sender, EventArgs e)
+    private void OnChannelSelected(object sender, MyraEventArgs e)
     {
         if (_rebuildingList)
             return;

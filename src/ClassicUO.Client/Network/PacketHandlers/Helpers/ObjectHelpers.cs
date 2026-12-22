@@ -311,7 +311,7 @@ public static class ObjectHelpers
 
         if (fixedColor != 0)
         {
-            if (fixedColor >= 0x0BB8)
+            if (fixedColor > Client.Game.UO.FileManager.Hues.HuesCount)
             {
                 fixedColor = 1;
             }

@@ -419,6 +419,32 @@ namespace ClassicUO.Configuration
 
         public bool RelativeDragAndDropItems { get; set => SetProperty(ref field, value); }
 
+        /// <summary>
+        /// Maximum allowed item padding - beyond a certain point, it's both not useful and non-linearly computationally intensive
+        /// </summary>
+        public const int MaxItemClickPadding = 24;
+
+        /// <summary>
+        ///     Screen pixels added around a container or trade-window item icon's clickable area. 0 is
+        ///     the pixel-perfect hit test.
+        /// </summary>
+        public int ItemClickPaddingContainers
+        {
+            get;
+            set => SetProperty(ref field, Math.Clamp(value, 0, MaxItemClickPadding));
+        }
+
+        /// <summary>
+        ///     Screen pixels added around a ground item's clickable area. 0 is the pixel-perfect hit
+        ///     test. Corpses are deliberately excluded - they are hit-tested through their animation
+        ///     frames, which this does not cover.
+        /// </summary>
+        public int ItemClickPaddingGround
+        {
+            get;
+            set => SetProperty(ref field, Math.Clamp(value, 0, MaxItemClickPadding));
+        }
+
         public bool HighlightContainerWhenSelected { get; set => SetProperty(ref field, value); }
 
         public bool UseNewTargetSystem { get; set => SetProperty(ref field, value); } = true;
@@ -455,6 +481,8 @@ namespace ClassicUO.Configuration
         public int WorldMapSextantBaseX { get; set => SetProperty(ref field, value); } = 1323;
         public int WorldMapSextantBaseY { get; set => SetProperty(ref field, value); } = 1624;
         public bool WorldMapShowMobiles { get; set => SetProperty(ref field, value); } = true;
+        public bool WorldMapOnlySameMapPlayers { get; set => SetProperty(ref field, value); } = false;
+        public bool WorldMapHideOffscreenNames { get; set => SetProperty(ref field, value); } = false;
         public bool WorldMapShowPlayerName { get; set => SetProperty(ref field, value); } = true;
         public bool WorldMapShowPlayerBar { get; set => SetProperty(ref field, value); } = true;
         public bool WorldMapShowGroupName { get; set => SetProperty(ref field, value); } = true;
@@ -485,6 +513,8 @@ namespace ClassicUO.Configuration
         public bool NamePlateHideAtFullHealthInWarmode { get; set => SetProperty(ref field, value); }
         public byte NamePlateBorderOpacity { get; set => SetProperty(ref field, value); } = 50;
         public bool NamePlateAvoidOverlap { get; set => SetProperty(ref field, value); }
+        // Off keeps a hovered plate fixed under the mouse, easier to click to target than one that walks away.
+        public bool NamePlateHoverFollowsMobile { get; set => SetProperty(ref field, value); }
         public bool NamePlateUseFixedWidth { get; set => SetProperty(ref field, value); }
         public int NamePlateFixedWidth { get; set => SetProperty(ref field, Math.Clamp(value, 60, 300)); } = 120;
         public bool NamePlateUseFixedHealthBarWidth { get; set => SetProperty(ref field, value); }
@@ -1575,6 +1605,11 @@ namespace ClassicUO.Configuration
                     var polls = new PollsWindow();
                     polls.Load(xml);
                     UIManager.Add(polls);
+                    break;
+                case "ClassicUO.Game.UI.MyraWindows.EnhancedMapChatWindow":
+                    var emChat = new EnhancedMapChatWindow();
+                    emChat.Load(xml);
+                    UIManager.Add(emChat);
                     break;
             }
         }

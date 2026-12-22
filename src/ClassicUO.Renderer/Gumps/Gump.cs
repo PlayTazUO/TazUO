@@ -100,7 +100,21 @@ namespace ClassicUO.Renderer.Gumps
             return baked;
         }
 
-        public bool PixelCheck(uint idx, int x, int y, double scale = 1f) => _picker.Get(idx, x, y, scale: scale);
+        /// <summary>
+        ///     Whether the gump art has an opaque pixel at the given point, or within
+        ///     <paramref name="extraRange" /> of it.
+        /// </summary>
+        /// <param name="idx">Gump graphic ID</param>
+        /// <param name="x">Query X in sprite pixels</param>
+        /// <param name="y">Query Y in sprite pixels</param>
+        /// <param name="scale">Divides the query point before testing, for scaled draws</param>
+        /// <param name="extraRange">
+        ///     Also accept a visible pixel up to this many pixels away from the point. 0 tests the one
+        ///     pixel and is cheap; anything higher scans the art, so keep it off hot paths.
+        /// </param>
+        /// <returns>Whether an accepted pixel is opaque</returns>
+        public bool PixelCheck(uint idx, int x, int y, double scale = 1f, int extraRange = 0) =>
+            _picker.Get(idx, x, y, scale, extraRange);
 
         /// <summary>Reads a gump's source pixels, preferring a PNG override over the MUL entry.</summary>
         /// <param name="idx">Gump graphic ID.</param>

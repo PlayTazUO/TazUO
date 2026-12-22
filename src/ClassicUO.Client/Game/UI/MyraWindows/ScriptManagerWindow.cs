@@ -2,26 +2,25 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
-using ClassicUO.Assets;
 using ClassicUO.Common;
 using ClassicUO.Common.Enums;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Managers.Hotkeys;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Game.UI.Controls.ResizableComponents;
 using ClassicUO.Game.UI.Gumps;
-using ClassicUO.Game.UI.MyraWindows.Options.Tabs;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
 using ClassicUO.LegionScripting;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Debounce;
 using ClassicUO.Utility.Logging;
-using FontStashSharp.RichText;
 using Microsoft.Xna.Framework;
+
+using Myra.Events;
 using Myra.Graphics2D;
 using Myra.Graphics2D.Brushes;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 
 namespace ClassicUO.Game.UI.MyraWindows;
 
@@ -57,7 +56,7 @@ public class ScriptManagerWindow : MyraControl
             {
                 if (size.Value.X <= 0)
                     size = new Point(100, size.Value.Y);
-                
+
                 if (size.Value.Y <= 0)
                     size = new Point(size.Value.X, 100);
                 ProfileManager.CurrentProfile?.ScriptManagerWindowSize = size.Value;
@@ -68,6 +67,10 @@ public class ScriptManagerWindow : MyraControl
 
     public ScriptManagerWindow() : base(TazLang.Get("scriptmanager_title", "Script Manager"))
     {
+        // The window's own content scroller would carry the menu bar along with the list; only the
+        // script list area scrolls, so it gets its own ScrollViewer in the Fill row instead.
+        _rootWindow.Props.Resize.ScrollerMode = ScrollViewerMode.None;
+
         Instance = this;
         CanBeSaved = true;
         Build();
@@ -143,7 +146,7 @@ public class ScriptManagerWindow : MyraControl
         _rootWindow.LocationChanged += OnWindowLocationChanged;
     }
 
-    private void OnWindowLocationChanged(object sender, EventArgs e) => ProfileManager.CurrentProfile?.ScriptManagerWindowPosition = new Point(_rootWindow.Left, _rootWindow.Top);
+    private void OnWindowLocationChanged(object sender, MyraEventArgs e) => ProfileManager.CurrentProfile?.ScriptManagerWindowPosition = new Point(_rootWindow.Left, _rootWindow.Top);
 
     private void Build()
     {
@@ -154,7 +157,8 @@ public class ScriptManagerWindow : MyraControl
 
         _mainGrid.AddWidget(BuildMenuBar(), 0, 0);
 
-        _mainGrid.AddWidget(_scriptListPanel, 1, 0);
+        // Only the list scrolls; the menu bar above stays put.
+        _mainGrid.AddWidget(new ScrollViewer { Content = _scriptListPanel }, 1, 0);
 
         SetRootContent(_mainGrid);
     }

@@ -1,7 +1,7 @@
 #nullable enable
 
 using System;
-using System.Collections.ObjectModel;
+using System.Collections.Generic;
 using ClassicUO.Game.UI.MyraWindows.Theme;
 using Myra.Events;
 using Myra.Graphics2D;
@@ -101,7 +101,7 @@ public class Expander : VerticalStackPanel
     public Panel Header => _headerPanel;
 
     /// <summary>The expander's children. Add nested expanders here to build a tree.</summary>
-    public ObservableCollection<Widget> Items => _content.Widgets;
+    public IList<Widget> Items => _content.Widgets;
 
     /// <summary>How far the content is inset from the header</summary>
     public int IndentWidth

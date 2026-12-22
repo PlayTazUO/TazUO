@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
-
 using System;
 using System.Collections.Generic;
 using ClassicUO.Configuration;
@@ -19,6 +18,13 @@ namespace ClassicUO.Game.GameObjects
 {
     public partial class Item
     {
+        // Corpses draw a few pixels above their tile anchor.
+        private const int CORPSE_DRAW_LIFT = 3;
+        // Corpse sprites are split at their anchor and drawn forward so they cover the land of the rows in front:
+        // the part above the anchor by CORPSE_DEPTH_BAND, the part below by CORPSE_LOWER_SLICE_ROWS more rows.
+        private const float CORPSE_DEPTH_BAND = RenderDepth.Mobile;
+        private const int CORPSE_LOWER_SLICE_ROWS = 2;
+
         private static EquipConvData? _equipConvData;
 
         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
@@ -53,7 +59,7 @@ namespace ClassicUO.Game.GameObjects
             if (IsCorpse)
             {
                 hueVec = ShaderHueTranslator.GetHueVector(0, false, alpha);
-                return DrawCorpse(batcher, posX, posY - 3, hueVec, depth);
+                return DrawCorpse(batcher, posX, posY - CORPSE_DRAW_LIFT, hueVec, depth);
             }
 
             bool isSelected = ReferenceEquals(SelectedObject.Object, this);
@@ -271,30 +277,12 @@ namespace ClassicUO.Game.GameObjects
             }
             else if (ishuman)
             {
-                Item itemEquip = owner.FindItemByLayer(layer);
-
-                if (itemEquip == null)
+                if (!TryGetCorpseEquipment(owner, layer, out Item itemEquip, out graphic, out _equipConvData))
                 {
                     return;
                 }
 
-                graphic = itemEquip.ItemData.AnimID;
                 ispartialhue = itemEquip.ItemData.IsPartialHue;
-
-                if (
-                    Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(
-                        graphic,
-                        out Dictionary<ushort, EquipConvData> map
-                    )
-                )
-                {
-                    if (map.TryGetValue(graphic, out EquipConvData data))
-                    {
-                        _equipConvData = data;
-                        graphic = data.Graphic;
-                    }
-                }
-
                 color = itemEquip.Hue;
             }
             else
@@ -322,12 +310,7 @@ namespace ClassicUO.Game.GameObjects
                 return;
             }
 
-            int fc = frames.Length;
-
-            if (fc > 0 && animIndex >= fc)
-            {
-                animIndex = (byte)(fc - 1);
-            }
+            animIndex = ClampCorpseFrame(animIndex, frames.Length);
 
             if (animIndex < frames.Length)
             {
@@ -413,7 +396,7 @@ namespace ClassicUO.Game.GameObjects
                 rect.Height = Math.Min(value, rect.Height);
                 int remains = spriteInfo.UV.Height - rect.Height;
 
-                int tiles = (byte)owner.Direction % 2 == 0 ? 2 : 2;
+                int tiles = CORPSE_LOWER_SLICE_ROWS;
 
                 for (int i = 0; i < count; ++i)
                 {
@@ -429,8 +412,7 @@ namespace ClassicUO.Game.GameObjects
                         Vector2.Zero,
                         1f,
                         flipped ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
-                        depth + 1f + (i * tiles)
-                    //depth + (i * tiles) + (owner.PriorityZ * 0.001f)
+                        depth + CORPSE_DEPTH_BAND + (i * tiles)
                     );
 
                     pos.Y += rect.Height;
@@ -453,208 +435,284 @@ namespace ClassicUO.Game.GameObjects
                     return false;
                 }
 
-                ushort graphic = DisplayedGraphic;
+                return IsCursorOnItemArt(GetDrawnGraphic());
+            }
 
-                if (OnGround && ItemData.IsAnimated)
+            if (!SerialHelper.IsValid(Serial))
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(SelectedObject.Object, this))
+            {
+                return true;
+            }
+
+            Renderer.Animations.Animations animations = Client.Game.UO.Animations;
+
+            Point position = GetCorpseAnchor();
+
+            byte direction = (byte)((byte)Layer & 0x7F & 7);
+            animations.GetAnimDirection(ref direction, ref IsFlipped);
+            ushort bodyGraphic = GetGraphicForAnimation();
+            animations.ConvertBodyIfNeeded(ref bodyGraphic, isCorpse: true);
+            AnimationGroupsType animGroup = animations.GetAnimType(bodyGraphic);
+            AnimationFlags animFlags = animations.GetAnimFlags(bodyGraphic);
+            // Every layer plays the body's death action, as in DrawCorpse.
+            byte group = GetCorpseDeathAction(bodyGraphic, animFlags, animGroup);
+            bool ishuman = IsHumanCorpse;
+
+            for (int i = -1; i < Constants.USED_LAYER_COUNT; i++)
+            {
+                Layer layer = i == -1 ? Layer.Invalid : LayerOrder.UsedLayers[direction, i];
+                bool isBody = layer == Layer.Invalid;
+                ushort graphic;
+
+                if (isBody)
                 {
-                    if (
-                        ProfileManager.CurrentProfile.FieldsType == 2
-                        && (
-                            StaticFilters.IsFireField(Graphic)
-                            || StaticFilters.IsParalyzeField(Graphic)
-                            || StaticFilters.IsEnergyField(Graphic)
-                            || StaticFilters.IsPoisonField(Graphic)
-                            || StaticFilters.IsWallOfStone(Graphic)
-                        )
-                    )
-                    {
-                        graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                    }
-                    else
-                    {
-                        ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(
-                            graphic + 0x4000
-                        );
-
-                        graphic += (ushort)index.AnimOffset;
-                    }
+                    graphic = bodyGraphic;
+                }
+                else if (!ishuman || !TryGetCorpseEquipment(this, layer, out _, out graphic, out _))
+                {
+                    continue;
                 }
 
-                if (Client.Game.UO.Arts.GetArt(graphic).Texture != null)
-                {
-                    ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
+                // Same flags as DrawLayer, so the frames tested are the ones drawn and cached.
+                Span<SpriteInfo> frames = animations.GetAnimationFrames(
+                    graphic,
+                    group,
+                    direction,
+                    out _,
+                    out bool isUOP,
+                    isEquip: !isBody,
+                    isCorpse: isBody
+                );
 
-                    Point position = RealScreenPosition;
-                    position.X += (int)Offset.X;
-                    position.Y += (int)(Offset.Y + Offset.Z);
-                    position.X -= index.Width;
-                    position.Y -= index.Height;
+                if (frames.Length == 0)
+                {
+                    continue;
+                }
+
+                byte animIndex = ClampCorpseFrame(AnimIndex, frames.Length);
+                ref SpriteInfo spriteInfo = ref frames[animIndex];
+
+                if (spriteInfo.Texture != null)
+                {
+                    int x =
+                        position.X
+                        - (
+                            IsFlipped
+                                ? spriteInfo.UV.Width - spriteInfo.Center.X
+                                : spriteInfo.Center.X
+                        );
+                    int y = position.Y - (spriteInfo.UV.Height + spriteInfo.Center.Y);
 
                     if (
-                        Client.Game.UO.Arts.PixelCheck(
+                        animations.PixelCheck(
                             graphic,
-                            SelectedObject.TranslatedMousePositionByViewport.X - position.X,
-                            SelectedObject.TranslatedMousePositionByViewport.Y - position.Y
+                            group,
+                            direction,
+                            isUOP,
+                            animIndex,
+                            IsFlipped
+                                ? x
+                                  + spriteInfo.UV.Width
+                                  - SelectedObject.TranslatedMousePositionByViewport.X
+                                : SelectedObject.TranslatedMousePositionByViewport.X - x,
+                            SelectedObject.TranslatedMousePositionByViewport.Y - y
                         )
                     )
                     {
                         return true;
                     }
-                    else if (!IsMulti && !IsCoin && Amount > 1 && ItemData.IsStackable)
-                    {
-                        if (
-                            Client.Game.UO.Arts.PixelCheck(
-                                graphic,
-                                SelectedObject.TranslatedMousePositionByViewport.X - position.X + 5,
-                                SelectedObject.TranslatedMousePositionByViewport.Y - position.Y + 5
-                            )
-                        )
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-            else
-            {
-                if (!SerialHelper.IsValid(Serial))
-                {
-                    return false;
-                }
-
-                if (ReferenceEquals(SelectedObject.Object, this))
-                {
-                    return true;
-                }
-
-                Renderer.Animations.Animations animations = Client.Game.UO.Animations;
-
-                Point position = RealScreenPosition;
-                position.X += 22;
-                position.Y += 22;
-
-                byte direction = (byte)((byte)Layer & 0x7F & 7);
-                animations.GetAnimDirection(ref direction, ref IsFlipped);
-                byte animIndex = AnimIndex;
-                bool ishuman =
-                    MathHelper.InRange(Amount, 0x0190, 0x0193)
-                    || MathHelper.InRange(Amount, 0x00B7, 0x00BA)
-                    || MathHelper.InRange(Amount, 0x025D, 0x0260)
-                    || MathHelper.InRange(Amount, 0x029A, 0x029B)
-                    || MathHelper.InRange(Amount, 0x02B6, 0x02B7)
-                    || Amount == 0x03DB
-                    || Amount == 0x03DF
-                    || Amount == 0x03E2
-                    || Amount == 0x02E8
-                    || Amount == 0x02E9;
-
-                for (int i = -1; i < Constants.USED_LAYER_COUNT; i++)
-                {
-                    // yes im lazy
-                    Layer layer = i == -1 ? Layer.Invalid : LayerOrder.UsedLayers[direction, i];
-
-                    ushort graphic;
-
-                    if (layer == Layer.Invalid)
-                    {
-                        graphic = GetGraphicForAnimation();
-                    }
-                    else if (ishuman)
-                    {
-                        Item itemEquip = FindItemByLayer(layer);
-
-                        if (itemEquip == null)
-                        {
-                            continue;
-                        }
-
-                        graphic = itemEquip.ItemData.AnimID;
-
-                        if (
-                            Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(
-                                graphic,
-                                out Dictionary<ushort, EquipConvData> map
-                            )
-                        )
-                        {
-                            if (map.TryGetValue(graphic, out EquipConvData data))
-                            {
-                                _equipConvData = data;
-                                graphic = data.Graphic;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        continue;
-                    }
-
-                    animations.ConvertBodyIfNeeded(ref graphic, isCorpse: IsCorpse);
-                    AnimationGroupsType animGroup = animations.GetAnimType(graphic);
-                    AnimationFlags animFlags = animations.GetAnimFlags(graphic);
-                    byte group = GetCorpseDeathAction(graphic, animFlags, animGroup);
-                    Span<SpriteInfo> frames = animations.GetAnimationFrames(
-                        graphic,
-                        group,
-                        direction,
-                        out _,
-                        out bool isUOP,
-                        false,
-                        IsCorpse
-                    );
-
-                    //IsEmpty should already check length == 0, however we were somehow getting zero length frames still, adding a .Length == 0 fixed it.
-                    if (frames.IsEmpty || frames.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    if (animIndex < 0)
-                    {
-                        animIndex = 0;
-                    }
-
-                    if (animIndex >= 0)
-                    {
-                        animIndex = (byte)(animIndex % frames.Length);
-                    }
-
-                    ref SpriteInfo spriteInfo = ref frames[animIndex];
-
-                    if (spriteInfo.Texture != null)
-                    {
-                        int x =
-                            position.X
-                            - (
-                                IsFlipped
-                                    ? spriteInfo.UV.Width - spriteInfo.Center.X
-                                    : spriteInfo.Center.X
-                            );
-                        int y = position.Y - (spriteInfo.UV.Height + spriteInfo.Center.Y);
-
-                        if (
-                            animations.PixelCheck(
-                                graphic,
-                                group,
-                                direction,
-                                isUOP,
-                                animIndex,
-                                IsFlipped
-                                    ? x
-                                        + spriteInfo.UV.Width
-                                        - SelectedObject.TranslatedMousePositionByViewport.X
-                                    : SelectedObject.TranslatedMousePositionByViewport.X - x,
-                                SelectedObject.TranslatedMousePositionByViewport.Y - y
-                            )
-                        )
-                        {
-                            return true;
-                        }
-                    }
                 }
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// The graphic this item actually draws, which differs from <see cref="DisplayedGraphic" /> only
+        /// for an animated field lying on the ground.
+        /// </summary>
+        /// <returns>The art graphic to render and to hit-test against</returns>
+        /// <remarks>
+        ///     Every hit test has to use the same graphic the renderer drew - testing a different one
+        ///     makes the item select and deselect on alternating frames.
+        /// </remarks>
+        public ushort GetDrawnGraphic()
+        {
+            ushort graphic = DisplayedGraphic;
+
+            if (!OnGround || !ItemData.IsAnimated)
+            {
+                return graphic;
+            }
+
+            if (
+                ProfileManager.CurrentProfile.FieldsType == 2
+                && (
+                    StaticFilters.IsFireField(Graphic)
+                    || StaticFilters.IsParalyzeField(Graphic)
+                    || StaticFilters.IsEnergyField(Graphic)
+                    || StaticFilters.IsPoisonField(Graphic)
+                    || StaticFilters.IsWallOfStone(Graphic)
+                )
+            )
+            {
+                return Constants.FIELD_REPLACE_GRAPHIC;
+            }
+
+            ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
+
+            return (ushort)(graphic + index.AnimOffset);
+        }
+
+        /// <summary>
+        /// Whether the cursor falls on this item's art - on a visible pixel, or within the margin
+        /// <see cref="SelectedObject.GroundItemClickPadding" /> allows.
+        /// </summary>
+        /// <param name="graphic">Art graphic, with any animated-field substitution already applied</param>
+        /// <returns>Whether the cursor is over the item</returns>
+        private bool IsCursorOnItemArt(ushort graphic)
+        {
+            ref readonly SpriteInfo spriteInfo = ref Client.Game.UO.Arts.GetArt(graphic);
+
+            if (spriteInfo.Texture == null)
+                return false;
+
+            ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
+
+            Point position = RealScreenPosition;
+            position.X += (int)Offset.X;
+            position.Y += (int)(Offset.Y + Offset.Z);
+            position.X -= index.Width;
+            position.Y -= index.Height;
+
+            int localX = SelectedObject.TranslatedMousePositionByViewport.X - position.X;
+            int localY = SelectedObject.TranslatedMousePositionByViewport.Y - position.Y;
+
+            if (Client.Game.UO.Arts.PixelCheck(graphic, localX, localY))
+                return true;
+
+            bool stacked = !IsMulti && !IsCoin && Amount > 1 && ItemData.IsStackable;
+            if (stacked && Client.Game.UO.Arts.PixelCheck(graphic, localX + 5, localY + 5))
+                return true;
+
+            int padding = SelectedObject.GroundItemClickPadding;
+            if (padding == 0)
+                return false;
+
+            Rectangle bounds = Client.Game.UO.Arts.GetRealArtBounds(graphic);
+
+            // Empty means this art was never scanned for its visible area, so fall back to the whole
+            // sprite.
+            if (bounds.Width == 0 || bounds.Height == 0)
+                bounds = new Rectangle(0, 0, spriteInfo.UV.Width, spriteInfo.UV.Height);
+
+            // These bounds enclose every visible pixel of the art, so anything outside them is ruled
+            // out with four compares instead of searching the art for a pixel near the cursor.
+            if (SelectedObject.IsPointInPaddedBounds(bounds, localX, localY, padding)
+                && Client.Game.UO.Arts.PixelCheck(graphic, localX, localY, extraRange: padding))
+            {
+                SelectedObject.MatchedByPadding = true;
+
+                return true;
+            }
+
+            if (!stacked
+                || !SelectedObject.IsPointInPaddedBounds(bounds, localX + 5, localY + 5, padding)
+                || !Client.Game.UO.Arts.PixelCheck(graphic, localX + 5, localY + 5, extraRange: padding))
+                return false;
+
+            SelectedObject.MatchedByPadding = true;
+            return true;
+        }
+
+        /// <summary>
+        /// For a corpse, the depth of the slice under the mouse, so the land of the rows it lies across does not
+        /// take its clicks.
+        /// </summary>
+        /// <returns>The draw depth of the hovered pixel.</returns>
+        public override float CalculateSelectionDepthZ()
+        {
+            if (!IsCorpse)
+            {
+                return base.CalculateSelectionDepthZ();
+            }
+
+            bool belowAnchor = SelectedObject.TranslatedMousePositionByViewport.Y >= GetCorpseAnchor().Y;
+
+            return CalculateDepthZ() + CORPSE_DEPTH_BAND + (belowAnchor ? CORPSE_LOWER_SLICE_ROWS : 0);
+        }
+
+        /// <summary>
+        /// The screen point corpse sprites are anchored at, as <see cref="DrawCorpse"/> places them.
+        /// </summary>
+        private Point GetCorpseAnchor()
+        {
+            Point anchor = RealScreenPosition;
+            anchor.X += (int)Offset.X + 22;
+            anchor.Y += (int)(Offset.Y + Offset.Z) - CORPSE_DRAW_LIFT + 22;
+
+            return anchor;
+        }
+
+        /// <summary>
+        /// Resolves the animation a corpse draws for one equipment layer, after the Equipconv.def conversion for the
+        /// corpse body. Shared by drawing and mouse selection so both test the same animation.
+        /// </summary>
+        /// <param name="corpse">The corpse holding the equipment.</param>
+        /// <param name="layer">The equipment layer to resolve.</param>
+        /// <param name="itemEquip">The item on <paramref name="layer"/>, or <c>null</c>.</param>
+        /// <param name="graphic">The animation to draw for the item.</param>
+        /// <param name="conversion">The Equipconv.def entry applied, or <c>null</c> when none matched.</param>
+        /// <returns><c>false</c> when nothing is equipped on <paramref name="layer"/>.</returns>
+        private static bool TryGetCorpseEquipment(
+            Item corpse,
+            Layer layer,
+            out Item itemEquip,
+            out ushort graphic,
+            out EquipConvData? conversion
+        )
+        {
+            conversion = null;
+            graphic = 0;
+            itemEquip = corpse.FindItemByLayer(layer);
+
+            if (itemEquip == null)
+            {
+                return false;
+            }
+
+            graphic = itemEquip.ItemData.AnimID;
+
+            // Equipconv.def is keyed by the wearer's body, then by the equipment animation.
+            if (
+                Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(
+                    corpse.GetGraphicForAnimation(),
+                    out Dictionary<ushort, EquipConvData> map
+                )
+                && map.TryGetValue(graphic, out EquipConvData data)
+            )
+            {
+                conversion = data;
+                graphic = data.Graphic;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Picks the frame a corpse layer shows: corpses hold a past-the-end index to stay on their last frame, so
+        /// each layer clamps it to its own frame count.
+        /// </summary>
+        /// <param name="animIndex">The corpse's animation index.</param>
+        /// <param name="frameCount">Frames in the layer's animation; must be greater than zero.</param>
+        /// <returns>The frame index to draw or test.</returns>
+        private static byte ClampCorpseFrame(byte animIndex, int frameCount)
+        {
+            return animIndex >= frameCount ? (byte)(frameCount - 1) : animIndex;
         }
     }
 }

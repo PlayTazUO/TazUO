@@ -1,26 +1,38 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
+using Microsoft.Xna.Framework;
 using Myra.Graphics2D;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 
 namespace ClassicUO.Game.UI.MyraWindows;
 
 /// <summary>
 /// A reusable, lightweight options window for quick settings that don't warrant a dedicated window.
-/// Build it up fluently with <see cref="AddLabel"/>, <see cref="AddCheckbox"/> and <see cref="AddInput"/>,
-/// each of which appends the appropriate control (wired to a callback) to a vertical stack.
+/// Build it up fluently with <see cref="AddLabel"/>, <see cref="AddCheckbox"/>, <see cref="AddInput"/>,
+/// <see cref="AddDropdown"/>, <see cref="AddButton"/> and <see cref="AddWidget"/>, each of which appends
+/// the appropriate control (wired to a callback) to a vertical stack.
 /// The window is shown automatically once constructed.
 /// </summary>
 public class QuickOptionsWindow : MyraControl
 {
     private readonly VerticalStackPanel _stack;
+    private readonly List<MyraLabel> _inputLabels = new();
+    private readonly List<(MyraLabel Label, Func<string> TextProvider, Func<Color>? ColorProvider)> _statusLines = new();
+    private int _labelWidth;
 
     /// <summary>The window title, also used to match existing instances in <see cref="GetExisting"/>.</summary>
     public string Title { get; }
+
+    /// <summary>
+    /// Optional caller-owned state tied to this window instance. Use it to hold form drafts or other
+    /// per-window data so values survive control updates while the user is making changes; read it
+    /// back through <see cref="GetState{T}"/> or from the instance returned by <see cref="GetExisting"/>.
+    /// </summary>
+    public object? State { get; set; }
 
     /// <param name="title">The window title shown in the title bar.</param>
     public QuickOptionsWindow(string title) : base(title)
@@ -35,24 +47,52 @@ public class QuickOptionsWindow : MyraControl
     }
 
     /// <summary>
-    /// Returns an existing, non-disposed <see cref="QuickOptionsWindow"/> with the given <paramref name="title"/>,
+    /// Returns an existing, still-open <see cref="QuickOptionsWindow"/> with the given <paramref name="title"/>,
     /// or null if none is open. Useful to focus an existing window instead of opening a duplicate.
     /// </summary>
     public static QuickOptionsWindow? GetExisting(string title)
     {
         foreach (IGui g in UIManager.Gumps)
         {
-            if (g is QuickOptionsWindow ow && !ow.IsDisposed && ow.Title == title)
+            if (g is QuickOptionsWindow ow && !ow.IsDisposed && !ow.IsClosing && ow.Title == title)
                 return ow;
         }
 
         return null;
     }
 
+    /// <summary>Returns <see cref="State"/> as <typeparamref name="T"/>, or null when it holds another type.</summary>
+    public T? GetState<T>()
+        where T : class => State as T;
+
     /// <summary>Appends a plain text label.</summary>
     public QuickOptionsWindow AddLabel(string text, MyraLabel.TextStyle style = MyraLabel.TextStyle.P)
     {
         _stack.Widgets.Add(new MyraLabel(text, style));
+        Refresh();
+        return this;
+    }
+
+    /// <summary>
+    /// Appends a label re-read from the providers every tick, for state that changes while the
+    /// window is open, such as a connection status.
+    /// </summary>
+    /// <param name="textProvider">Produces the current text.</param>
+    /// <param name="colorProvider">Produces the current colour; the theme's default when null.</param>
+    /// <param name="style">Label style.</param>
+    public QuickOptionsWindow AddStatusLabel(
+        Func<string> textProvider,
+        Func<Color>? colorProvider = null,
+        MyraLabel.TextStyle style = MyraLabel.TextStyle.P
+    )
+    {
+        var label = new MyraLabel(textProvider(), style);
+
+        if (colorProvider != null)
+            label.TextColor = colorProvider();
+
+        _statusLines.Add((label, textProvider, colorProvider));
+        _stack.Widgets.Add(label);
         Refresh();
         return this;
     }
@@ -66,6 +106,7 @@ public class QuickOptionsWindow : MyraControl
     }
 
     /// <summary>Appends a labeled text input that invokes <paramref name="onChange"/> as the user types.</summary>
+    /// <param name="configure">Optional hook that receives the created input before its events are wired.</param>
     public QuickOptionsWindow AddInput(
         string label,
         string value,
@@ -73,10 +114,27 @@ public class QuickOptionsWindow : MyraControl
         int width = 200,
         string? tooltip = null,
         Func<char, bool>? inputFilter = null,
-        bool isPassword = false
+        bool isPassword = false,
+        Action<MyraInputBox>? configure = null
     )
     {
-        WrapPanel row = MyraInputBox.LabeledHorizontalStackPanel(label, out MyraInputBox input, width, value, tooltip: tooltip);
+        var labelWidget = new MyraLabel(label, MyraLabel.TextStyle.P) { Tooltip = tooltip };
+        var input = new MyraInputBox { Text = value, Width = width, Tooltip = tooltip };
+
+        // Give every labeled row the same label column width, otherwise rows with a wider input
+        // (and WrapPanel's uniform sizing) push their input further right than the others.
+        int labelWidth = labelWidget.Measure(new Point(100000, 100000)).X;
+
+        if (labelWidth > _labelWidth)
+        {
+            _labelWidth = labelWidth;
+
+            foreach (MyraLabel existing in _inputLabels)
+                existing.Width = _labelWidth;
+        }
+
+        labelWidget.Width = _labelWidth;
+        _inputLabels.Add(labelWidget);
 
         if (inputFilter != null)
             input.InputFilter = inputFilter;
@@ -84,9 +142,23 @@ public class QuickOptionsWindow : MyraControl
         if (isPassword)
             input.PasswordField = true;
 
+        configure?.Invoke(input);
+
         input.TextChangedByUser += (_, _) => onChange(input.Text ?? string.Empty);
 
+        var row = new HorizontalStackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        row.Widgets.Add(labelWidget);
+        row.Widgets.Add(input);
+
         _stack.Widgets.Add(row);
+        Refresh();
+        return this;
+    }
+
+    /// <summary>Appends an arbitrary widget, for layouts the built-in helpers don't cover.</summary>
+    public QuickOptionsWindow AddWidget(Widget widget)
+    {
+        _stack.Widgets.Add(widget);
         Refresh();
         return this;
     }
@@ -109,13 +181,13 @@ public class QuickOptionsWindow : MyraControl
         row.Widgets.Add(new MyraLabel(label, MyraLabel.TextStyle.P));
 
 #pragma warning disable CS0612, CS0618
-        var combo = new ComboBox { VerticalAlignment = VerticalAlignment.Center };
+        var combo = new ComboView { VerticalAlignment = VerticalAlignment.Center };
 
         if (tooltip != null)
             combo.Tooltip = tooltip;
 
         foreach (string item in items)
-            combo.Items.Add(new ListItem(item));
+            combo.Widgets.Add(new Myra.Graphics2D.UI.Label { Text = item });
 
         if (selectedIndex >= 0 && selectedIndex < items.Length)
             combo.SelectedIndex = selectedIndex;
@@ -131,6 +203,27 @@ public class QuickOptionsWindow : MyraControl
         _stack.Widgets.Add(row);
         Refresh();
         return this;
+    }
+
+    public override void Update()
+    {
+        base.Update();
+
+        if (IsDisposed)
+            return;
+
+        foreach ((MyraLabel label, Func<string> textProvider, Func<Color>? colorProvider) in _statusLines)
+        {
+            string text = textProvider();
+
+            if (label.Text != text)
+                label.Text = text;
+
+            Color? color = colorProvider?.Invoke();
+
+            if (color.HasValue && label.TextColor != color.Value)
+                label.TextColor = color.Value;
+        }
     }
 
     private void Refresh()

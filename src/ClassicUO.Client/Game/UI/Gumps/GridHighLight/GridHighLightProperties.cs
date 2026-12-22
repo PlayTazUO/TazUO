@@ -6,10 +6,9 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.MyraWindows;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
-using ClassicUO.Utility;
+using ClassicUO.Game.UI.MyraWindows.Widgets.Search;
 using Microsoft.Xna.Framework;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 
 namespace ClassicUO.Game.UI.Gumps.GridHighLight
 {
@@ -57,6 +56,8 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
         private void Rebuild()
         {
             _content.Widgets.Clear();
+
+            _content.Widgets.Add(new MyraLabel(TazLang.Get("gridhighlight_regex_hint"), MyraLabel.TextStyle.P) { Width = 400 });
 
             BuildMatchingOptions();
             _content.Widgets.Add(Divider());
@@ -157,7 +158,8 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
         private void BuildProperties()
         {
             string[] values = GridHighlightRules.FlattenAndDistinctParameters(
-                GridHighlightRules.Properties, GridHighlightRules.SuperSlayerProperties, GridHighlightRules.SlayerProperties);
+                GridHighlightRules.Properties, GridHighlightRules.SuperSlayerProperties, GridHighlightRules.SlayerProperties,
+                GridHighlightRules.SkillProperties);
 
             // A grid keeps the header labels aligned above their columns (a plain stack sizes each
             // label to its own text width, so the titles drift out of line with the fields).
@@ -400,18 +402,23 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
 
         private static Widget SuggestionCombo(string[] values, Action<string> onSelect)
         {
-#pragma warning disable CS0612, CS0618
-            var combo = new ComboBox { VerticalAlignment = VerticalAlignment.Center };
-
-            foreach (string value in values)
-                combo.Items.Add(new ListItem(value));
-
-            combo.SelectedIndexChanged += (_, _) =>
+            // A searchable dropdown: the property lists run to hundreds of names, so scrolling a
+            // plain combo to find one is impractical.
+            var combo = new ContainsLevenshteinComboBox(
+                values,
+                v =>
+                {
+                    if (v != null)
+                        onSelect(v);
+                }
+            )
             {
-                if (combo.SelectedIndex.HasValue)
-                    onSelect(values[combo.SelectedIndex.Value]);
+                VerticalAlignment = VerticalAlignment.Center,
+                Width = 150,
+                PlaceholderText = TazLang.Get("gridhighlight_select", "Select...")
             };
-#pragma warning restore CS0612, CS0618
+
+            MyraStyle.ApplySearchComboBoxPopupBorder(combo);
             return combo;
         }
 

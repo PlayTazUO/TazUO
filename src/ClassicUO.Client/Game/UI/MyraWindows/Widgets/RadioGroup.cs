@@ -169,7 +169,7 @@ public sealed class RadioGroup<T> : VerticalStackPanel
     /// </remarks>
     private static void ApplyRowWideHover(RadioButton radio)
     {
-        ImageTextButtonStyle? style = Stylesheet.Current?.RadioButtonStyle;
+        CheckButtonStyle? style = Stylesheet.Current?.RadioButtonStyle;
 
         if (style?.ImageStyle?.OverImage is not { } over)
             return;

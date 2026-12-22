@@ -2,7 +2,6 @@
 using System;
 using ClassicUO.Utility;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 
 namespace ClassicUO.Game.UI.MyraWindows.Widgets;
 
@@ -62,7 +61,8 @@ public class MyraInputBox : TextBox
         int width = 150,
         string? text = null,
         string? hintText = null,
-        string? tooltip = null
+        string? tooltip = null,
+        SettingsScope? scope = null
     )
     {
         WrapPanel row = new()
@@ -73,7 +73,7 @@ public class MyraInputBox : TextBox
         };
 
         if (!string.IsNullOrWhiteSpace(labelText))
-            row.Widgets.Add(new MyraLabel(labelText, MyraLabel.TextStyle.P) { Tooltip = tooltip });
+            row.Widgets.Add(SettingScopeBadge.Append(new MyraLabel(labelText, MyraLabel.TextStyle.P) { Tooltip = tooltip }, scope));
 
         input = new MyraInputBox { Text = text ?? "", HintText = hintText ?? "", Width = width, Tooltip = tooltip };
         row.Widgets.Add(input);

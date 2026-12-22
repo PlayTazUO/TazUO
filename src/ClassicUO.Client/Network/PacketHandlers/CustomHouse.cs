@@ -99,7 +99,7 @@ internal static class CustomHouse
         {
             world.CustomHouseManager.GenerateFloorPlace();
 
-            UIManager.GetGump<HouseCustomizationGump>(house.Serial)?.Update();
+            world.CustomHouseManager.View?.RefreshView();
         }
 
         UIManager.GetGump<MiniMapGump>()?.RequestUpdateContents();

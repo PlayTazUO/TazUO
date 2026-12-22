@@ -329,7 +329,6 @@ public sealed class SearchResultTree : ScrollViewer
             )
             {
                 Wrap = false,
-                SingleLine = true,
                 VerticalAlignment = VerticalAlignment.Center,
                 Font = MyraStyle.GetUiFont(CRUMB_FONT_OFFSET)
             };

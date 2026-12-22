@@ -25,7 +25,8 @@ public class PaperdollTab
                         {
                             if (ProfileManager.ServerSettings != null)
                                 ProfileManager.ServerSettings.UseKrEquipSwap = value;
-                        }
+                        },
+                        SettingsScope.Server
                     ),
                     TazLang.Get("mog_tazuo_swapequippedonpaperdolldropkrtooltip"),
                     new SearchMetadata(

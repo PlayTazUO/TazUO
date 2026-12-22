@@ -6,7 +6,6 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
 using Myra.Graphics2D;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 
 namespace ClassicUO.Game.UI.MyraWindows.Options.Tabs;
 

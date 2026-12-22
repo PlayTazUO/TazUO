@@ -300,4 +300,7 @@ public enum MacroSubType
     Whispering,
     CombatTraining,
     Boarding,
+
+    PretargetLastTarget, //Pretarget group
+    PretargetSelectedTarget,
 }

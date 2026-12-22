@@ -3,6 +3,7 @@ using ClassicUO.Common;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Managers.Hotkeys;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Game.UI.MyraWindows.Options.Tabs.VisualEffects;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
@@ -80,7 +81,7 @@ public static class VideoTab
                 {
                     Settings.GlobalSettings.FPS = (int)f;
                     Client.Game.SetRefreshRate((int)f);
-                }),
+                }, SettingsScope.Global),
                 search: new SearchMetadata(TazLang.Get("mog_videotab_gamewindow_fpscap"), Keywords: [TazLang.Get("mog_kw_fps"), TazLang.Get("mog_kw_refresh")])
             ),
             Option.Checkbox(
@@ -223,8 +224,63 @@ public static class VideoTab
     private static IOptionSource GetZoomAndScalingSubTubContent() =>
         OptionsUi.Vertical(
             GetZoomSection(),
-            GetScalingSection()
+            GetScalingSection(),
+            GetItemClickPaddingSection()
         ).WithSearch(new SearchMetadata(TazLang.Get("mog_videotab_zoom_label"), Tags: [TazLang.Get("mog_kw_zoom"), TazLang.Get("mog_kw_scale")]));
+
+    /// <summary>
+    ///     Sliders widening the clickable area around item art, in screen pixels. 0 is the
+    ///     pixel-perfect hit test.
+    /// </summary>
+    private static OptionFragment GetItemClickPaddingSection()
+    {
+        Profile profile = ProfileManager.CurrentProfile;
+
+        return OptionsUi.VisualContainer(
+            new VisualContainerProps { LabelText = TazLang.Get("mog_videotab_clickpadding_label") },
+            Option.Slider(
+                TazLang.Get("mog_videotab_clickpadding_containers"),
+                0,
+                Profile.MaxItemClickPadding,
+                new Accessor<float>(
+                    () => profile.ItemClickPaddingContainers,
+                    f =>
+                    {
+                        profile.ItemClickPaddingContainers = (int)f;
+                        ItemGump.RefreshClickPadding();
+                    }
+                ),
+                search: new SearchMetadata(
+                    TazLang.Get("mog_videotab_clickpadding_containers"),
+                    Keywords:
+                    [
+                        TazLang.Get("mog_kw_click"),
+                        TazLang.Get("mog_kw_padding"),
+                        TazLang.Get("mog_kw_container"),
+                        TazLang.Get("mog_kw_trade")
+                    ]
+                )
+            ),
+            Option.Slider(
+                TazLang.Get("mog_videotab_clickpadding_ground"),
+                0,
+                Profile.MaxItemClickPadding,
+                new Accessor<float>(
+                    () => profile.ItemClickPaddingGround,
+                    f => profile.ItemClickPaddingGround = (int)f
+                ),
+                search: new SearchMetadata(
+                    TazLang.Get("mog_videotab_clickpadding_ground"),
+                    Keywords:
+                    [
+                        TazLang.Get("mog_kw_click"),
+                        TazLang.Get("mog_kw_padding"),
+                        TazLang.Get("mog_kw_ground")
+                    ]
+                )
+            )
+        );
+    }
 
     private static OptionFragment GetZoomSection()
     {
@@ -387,7 +443,8 @@ public static class VideoTab
                         newValue =>
                         {
                             scale = Math.Clamp(newValue / 100, 0.5f, Client.Game.MaxRenderScale);
-                        }
+                        },
+                        SettingsScope.Global
                     ),
                     search: new SearchMetadata(TazLang.Get("mog_videotab_zoom_globalscaling"), Keywords: [TazLang.Get("mog_kw_global"), TazLang.Get("mog_kw_scale")])
                 ),
@@ -592,7 +649,7 @@ public static class VideoTab
                     TazLang.Get("mog_general_cotdistance"),
                     Constants.MIN_CIRCLE_OF_TRANSPARENCY_RADIUS,
                     Constants.MAX_CIRCLE_OF_TRANSPARENCY_RADIUS,
-                    new Accessor<float>(() => ProfileManager.GlobalSettings.CircleOfTransparencyRadius, f => ProfileManager.GlobalSettings.CircleOfTransparencyRadius = (int)f),
+                    new Accessor<float>(() => ProfileManager.GlobalSettings.CircleOfTransparencyRadius, f => ProfileManager.GlobalSettings.CircleOfTransparencyRadius = (int)f, SettingsScope.Global),
                     search: new SearchMetadata(TazLang.Get("mog_general_cotdistance"), Keywords: [TazLang.Get("mog_kw_cot"), TazLang.Get("mog_kw_distance")])
                 ),
                 Option.ComboBox(

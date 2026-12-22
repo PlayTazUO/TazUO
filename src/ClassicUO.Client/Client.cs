@@ -211,6 +211,7 @@ namespace ClassicUO
 
                 // Exit cleanly so the global unhandled-exception handler does not
                 // generate a crash log/report for what is a missing-files setup issue.
+                BackgroundWorkerQueue.Shutdown();
                 Environment.Exit(0);
             }
 

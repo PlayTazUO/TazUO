@@ -47,7 +47,7 @@ public class LabeledHorizontalSlider : Grid
         set => _slider.WheelStep = value;
     }
 
-    public event EventHandler<ValueChangedEventArgs<float>> ValueChangedByUser
+    public event MyraEventHandler<ValueChangedEventArgs<float>> ValueChangedByUser
     {
         add => _slider.ValueChangedByUser += value;
         remove => _slider.ValueChangedByUser -= value;
@@ -133,20 +133,22 @@ public class LabeledHorizontalSlider : Grid
         float max = 100f,
         float value = 0f,
         bool labelOnLeft = false,
-        int decimalPlaces = 0
+        int decimalPlaces = 0,
+        SettingsScope? scope = null
     )
     {
         HorizontalStackPanel stack = new() { VerticalAlignment = VerticalAlignment.Center, Spacing = MyraStyle.STANDARD_SPACING };
         LabeledHorizontalSlider s = slider = CreateSliderWithCallback(min, max, value, onChanged, decimalPlaces);
+        Widget labelWidget = SettingScopeBadge.Append(new MyraLabel(label, MyraLabel.TextStyle.P), scope);
         if (labelOnLeft)
         {
-            stack.Widgets.Add(new MyraLabel(label, MyraLabel.TextStyle.P));
+            stack.Widgets.Add(labelWidget);
             stack.Widgets.Add(s);
         }
         else
         {
             stack.Widgets.Add(s);
-            stack.Widgets.Add(new MyraLabel(label, MyraLabel.TextStyle.P));
+            stack.Widgets.Add(labelWidget);
         }
 
         return stack;

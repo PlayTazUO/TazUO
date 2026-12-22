@@ -52,6 +52,9 @@ public class WorldMapGump : ResizableGump
 {
     public const string USER_MARKERS_FILE = "userMarkers";
 
+    /// <summary>UO text hue that renders as green.</summary>
+    private const int EnhancedMapStatusHue = 0x0044;
+
     private static readonly string[] _mapFilesPath = [Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client"), Path.Combine(Settings.GlobalSettings.ResolvedUltimaOnlineDirectory, "MapMarkers"), Path.Combine(CUOEnviroment.ExecutablePath, "Data", FileSystemHelper.RemoveInvalidChars(World.Instance.ServerName), "MapMarkers")];
     private static readonly string[] _mapIconsPath = [Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", "MapIcons"), Path.Combine(Settings.GlobalSettings.ResolvedUltimaOnlineDirectory, "MapIcons"), Path.Combine(CUOEnviroment.ExecutablePath, "Data", FileSystemHelper.RemoveInvalidChars(World.Instance.ServerName), "MapIcons")];
 
@@ -115,6 +118,8 @@ public class WorldMapGump : ResizableGump
     private bool _alwaysShowMarkers;
     private bool _showCorpse = true;
     private bool _showMobiles = true;
+    private bool _onlySameMapPlayers = false;
+    private bool _hideOffscreenNames = false;
     private bool _showMultis = true;
     private bool _showPartyMembers = true;
     private bool _showPlayerBar = true;
@@ -258,6 +263,8 @@ public class WorldMapGump : ResizableGump
         _showSextantCoordinates = ProfileManager.CurrentProfile.WorldMapShowSextantCoordinates;
         _showMouseCoordinates = ProfileManager.CurrentProfile.WorldMapShowMouseCoordinates;
         _showMobiles = ProfileManager.CurrentProfile.WorldMapShowMobiles;
+        _onlySameMapPlayers = ProfileManager.CurrentProfile.WorldMapOnlySameMapPlayers;
+        _hideOffscreenNames = ProfileManager.CurrentProfile.WorldMapHideOffscreenNames;
         _showCorpse = ProfileManager.CurrentProfile.WorldMapShowCorpse;
         _showResurrectionWaypoints = ProfileManager.CurrentProfile.WorldMapShowResurrectionWaypoints;
 
@@ -304,6 +311,8 @@ public class WorldMapGump : ResizableGump
         ProfileManager.CurrentProfile.WorldMapShowSextantCoordinates = _showSextantCoordinates;
         ProfileManager.CurrentProfile.WorldMapShowMouseCoordinates = _showMouseCoordinates;
         ProfileManager.CurrentProfile.WorldMapShowMobiles = _showMobiles;
+        ProfileManager.CurrentProfile.WorldMapOnlySameMapPlayers = _onlySameMapPlayers;
+        ProfileManager.CurrentProfile.WorldMapHideOffscreenNames = _hideOffscreenNames;
         ProfileManager.CurrentProfile.WorldMapShowCorpse = _showCorpse;
         ProfileManager.CurrentProfile.WorldMapShowResurrectionWaypoints = _showResurrectionWaypoints;
 
@@ -428,6 +437,8 @@ public class WorldMapGump : ResizableGump
 
         _options["show_mobiles"] = new ContextMenuItemEntry(TazLang.Get("show_mobiles"), () => { _showMobiles = !_showMobiles; SaveSettings(); }, true, _showMobiles);
 
+        _options["only_same_map_players"] = new ContextMenuItemEntry(TazLang.Get("only_same_map_players"), () => { _onlySameMapPlayers = !_onlySameMapPlayers; SaveSettings(); }, true, _onlySameMapPlayers);
+
         _options["show_multis"] = new ContextMenuItemEntry(TazLang.Get("show_houses_boats"), () => { _showMultis = !_showMultis; SaveSettings(); }, true, _showMultis);
 
         _options["show_your_name"] = new ContextMenuItemEntry(TazLang.Get("show_your_name"), () => { _showPlayerName = !_showPlayerName; SaveSettings(); }, true, _showPlayerName);
@@ -437,6 +448,8 @@ public class WorldMapGump : ResizableGump
         _options["show_party_name"] = new ContextMenuItemEntry(TazLang.Get("show_group_name"), () => { _showGroupName = !_showGroupName; SaveSettings(); }, true, _showGroupName);
 
         _options["show_party_healthbar"] = new ContextMenuItemEntry(TazLang.Get("show_group_healthbar"), () => { _showGroupBar = !_showGroupBar; SaveSettings(); }, true, _showGroupBar);
+
+        _options["hide_offscreen_names"] = new ContextMenuItemEntry(TazLang.Get("world_map_hide_offscreen_names"), () => { _hideOffscreenNames = !_hideOffscreenNames; SaveSettings(); }, true, _hideOffscreenNames);
 
         _options["show_coordinates"] = new ContextMenuItemEntry(TazLang.Get("show_your_coordinates"), () => { _showCoordinates = !_showCoordinates; SaveSettings(); }, true, _showCoordinates);
 
@@ -461,6 +474,8 @@ public class WorldMapGump : ResizableGump
         _options["open_web_map"] = new ContextMenuItemEntry("Open Web Map (Browser)", GameActions.OpenWorldMapWebWindow);
 
         _options["enhanced_map"] = new ContextMenuItemEntry(TazLang.Get("enhancedmap_open_settings", "EnhancedMap settings"), EnhancedMapManager.OpenSettingsWindow);
+
+        _options["enhanced_map_chat"] = new ContextMenuItemEntry(TazLang.Get("enhancedmap_chat_open", "EnhancedMap chat"), EnhancedMapChatWindow.Show);
 
         if (EnhancedMapManager.Instance.CanSendAlert)
         {
@@ -770,6 +785,7 @@ public class WorldMapGump : ResizableGump
         namesHpBarEntry.Add(_options["show_your_healthbar"]);
         namesHpBarEntry.Add(_options["show_party_name"]);
         namesHpBarEntry.Add(_options["show_party_healthbar"]);
+        namesHpBarEntry.Add(_options["hide_offscreen_names"]);
 
         ContextMenu.Add(namesHpBarEntry);
 
@@ -799,6 +815,7 @@ public class WorldMapGump : ResizableGump
         ContextMenu.Add(_options["show_party_members"]);
         ContextMenu.Add(_options["show_corpse"]);
         ContextMenu.Add(_options["show_mobiles"]);
+        ContextMenu.Add(_options["only_same_map_players"]);
         ContextMenu.Add(_options["show_multis"]);
         ContextMenu.Add(_options["show_coordinates"]);
         ContextMenu.Add(_options["show_resurrection_waypoints"]);
@@ -813,6 +830,7 @@ public class WorldMapGump : ResizableGump
         ContextMenu.Add(_options["open_web_map"]);
         ContextMenu.Add(_options["auto_start_web_map"]);
         ContextMenu.Add(_options["enhanced_map"]);
+        ContextMenu.Add(_options["enhanced_map_chat"]);
 
         if (_options.TryGetValue("send_alert", out ContextMenuItemEntry sendAlert))
             ContextMenu.Add(sendAlert);
@@ -2002,35 +2020,11 @@ public class WorldMapGump : ResizableGump
         if (!string.IsNullOrEmpty(hiddenFile))
             markerFile.Hidden = true;
 
-        string mapFileExtension = Path.GetExtension(mapFilePath);
-
         int skippedMarkers = 0;
 
         try
         {
-            if (mapFileExtension.Equals(".xml", StringComparison.OrdinalIgnoreCase)) // Ultima Mapper
-            {
-                markerFile.Markers = LoadXmlMarkers(mapFilePath, out skippedMarkers);
-            }
-            else if (mapFileExtension.Equals(".map", StringComparison.OrdinalIgnoreCase)) //UOAM
-            {
-                markerFile.Markers = UoamMarkerParser.LoadFile(mapFilePath, out skippedMarkers);
-
-                foreach (WMapMarker uoamMarker in markerFile.Markers)
-                    uoamMarker.MarkerIcon = ResolveMarkerIcon(uoamMarker.MarkerIconName);
-            }
-            else if (mapFileExtension.Equals(".usr", StringComparison.OrdinalIgnoreCase))
-            {
-                markerFile.Markers = LoadUserMarkers(out skippedMarkers);
-                markerFile.IsEditable = true;
-            }
-            else //CSV x,y,mapindex,name of marker,iconname,color,zoom
-            {
-                // CSV files share the exact same line format as user markers (.usr),
-                // so they can be edited and saved back to their own path losslessly.
-                markerFile.IsEditable = true;
-                markerFile.Markers = LoadCsvMarkers(mapFilePath, out skippedMarkers);
-            }
+            skippedMarkers = ReloadMarkerFile(markerFile);
         }
         catch (Exception e)
         {
@@ -2051,6 +2045,56 @@ public class WorldMapGump : ResizableGump
                 Constants.HUE_WARN);
 
         return markerFile;
+    }
+
+    /// <summary>
+    ///     Re-reads one marker file from disk into <paramref name="markerFile" />, using the parser its
+    ///     extension calls for and resolving every icon against the loaded icon set.
+    /// </summary>
+    /// <remarks>
+    ///     Markers are replaced on the instance the caller already holds, not on a fresh one: the world
+    ///     map draws from that list and open windows hold the same object. This is also how a file is
+    ///     refreshed after something rewrote it on disk, such as the <c>.map</c> facet-format
+    ///     conversion.
+    /// </remarks>
+    /// <param name="markerFile">File to refill; its <see cref="WMapMarkerFile.FullPath" /> must be set.</param>
+    /// <returns>Number of marker lines that were malformed and skipped.</returns>
+    /// <exception cref="Exception">
+    ///     The file could not be read or parsed. Callers decide whether that is fatal to loading.
+    /// </exception>
+    internal static int ReloadMarkerFile(WMapMarkerFile markerFile)
+    {
+        string mapFileExtension = Path.GetExtension(markerFile.FullPath);
+
+        int skippedMarkers;
+
+        if (mapFileExtension.Equals(".xml", StringComparison.OrdinalIgnoreCase)) // Ultima Mapper
+        {
+            markerFile.Markers = LoadXmlMarkers(markerFile.FullPath, out skippedMarkers);
+            markerFile.IsEditable = false;
+        }
+        else if (mapFileExtension.Equals(".map", StringComparison.OrdinalIgnoreCase)) //UOAM
+        {
+            markerFile.Markers = UoamMarkerParser.LoadFile(markerFile.FullPath, out skippedMarkers);
+            markerFile.IsEditable = false;
+
+            foreach (WMapMarker uoamMarker in markerFile.Markers)
+                uoamMarker.MarkerIcon = ResolveMarkerIcon(uoamMarker.MarkerIconName);
+        }
+        else if (mapFileExtension.Equals(".usr", StringComparison.OrdinalIgnoreCase))
+        {
+            markerFile.Markers = LoadUserMarkers(out skippedMarkers);
+            markerFile.IsEditable = true;
+        }
+        else //CSV x,y,mapindex,name of marker,iconname,color,zoom
+        {
+            // CSV files share the exact same line format as user markers (.usr),
+            // so they can be edited and saved back to their own path losslessly.
+            markerFile.IsEditable = true;
+            markerFile.Markers = LoadCsvMarkers(markerFile.FullPath, out skippedMarkers);
+        }
+
+        return skippedMarkers;
     }
 
     /// <summary>
@@ -2676,6 +2720,17 @@ public class WorldMapGump : ResizableGump
         return base.Draw(batcher, x, y);
     }
 
+    private bool IsOnPlayersMap(int mapIndex) => !_onlySameMapPlayers || mapIndex == World.MapIndex;
+
+    private static bool IsOutsideMapView(Point rotatedPoint, int halfWidth, int halfHeight)
+    {
+        int centerX = halfWidth - 4;
+        int centerY = halfHeight - 4;
+
+        return rotatedPoint.X > centerX || rotatedPoint.X < -centerX
+            || rotatedPoint.Y > centerY || rotatedPoint.Y < -centerY;
+    }
+
     private void DrawAll(UltimaBatcher2D batcher, Rectangle srcRect, int gX, int gY, int halfWidth, int halfHeight)
     {
         foreach (Zone zone in _zoneSets.GetZonesForMapIndex(_map.Index))
@@ -2838,7 +2893,7 @@ public class WorldMapGump : ResizableGump
                     {
                         WMapEntity wme = World.WMapManager.GetEntity(mob.Serial);
 
-                        if (wme != null && wme.IsGuild)
+                        if (wme != null && wme.IsGuild && IsOnPlayersMap(wme.Map))
                         {
                             DrawWMEntity
                             (
@@ -2858,7 +2913,7 @@ public class WorldMapGump : ResizableGump
 
         foreach (WMapEntity wme in World.WMapManager.Entities.Values)
         {
-            if (wme.IsGuild && !World.Party.Contains(wme.Serial))
+            if (wme.IsGuild && !World.Party.Contains(wme.Serial) && IsOnPlayersMap(wme.Map))
             {
                 DrawWMEntity
                 (
@@ -2917,7 +2972,7 @@ public class WorldMapGump : ResizableGump
                     {
                         WMapEntity wme = World.WMapManager.GetEntity(partyMember.Serial);
 
-                        if (wme != null && !wme.IsGuild)
+                        if (wme != null && !wme.IsGuild && IsOnPlayersMap(wme.Map))
                         {
                             DrawWMEntity
                             (
@@ -3022,9 +3077,12 @@ public class WorldMapGump : ResizableGump
             DrawGrid(batcher, srcRect, gX, gY, halfWidth, halfHeight, Zoom);
         }
 
+        string coordinateLine = null;
+
         if (_showCoordinates)
         {
-            string text = $"{World.Player.X}, {World.Player.Y}, {World.Player.Z} [{_zoomIndex}]";
+            coordinateLine = $"{World.Player.X}, {World.Player.Y}, {World.Player.Z} [{_zoomIndex}]";
+            string text = coordinateLine;
 
             if (_showSextantCoordinates && Sextant.FormatString(new Point(World.Player.X, World.Player.Y), _map, out string sextantCoords))
                 text += "\n" + sextantCoords;
@@ -3035,6 +3093,8 @@ public class WorldMapGump : ResizableGump
             hueVector = ShaderHueTranslator.GetHueVector(0);
             batcher.DrawString(Fonts.Bold, text, gX + 5, gY + 5, hueVector);
         }
+
+        DrawEnhancedMapStatus(batcher, gX, gY, coordinateLine);
 
         if (_showMouseCoordinates && _lastMousePosition != null)
         {
@@ -3103,6 +3163,8 @@ public class WorldMapGump : ResizableGump
             _flipMap ? 45f : 0f
         );
 
+        bool outsideView = IsOutsideMapView(rot, width, height);
+
         AdjustPosition
         (
             rot.X,
@@ -3158,7 +3220,7 @@ public class WorldMapGump : ResizableGump
             dotHueVector
         );
 
-        if (drawName && !string.IsNullOrEmpty(mobile.Name))
+        if (drawName && !string.IsNullOrEmpty(mobile.Name) && !(_hideOffscreenNames && outsideView))
         {
             TextBox ttfBox = UseTtfFont ? GetTtfTextBox(mobile.Name) : null;
             Vector2 size = ttfBox != null ? new Vector2(ttfBox.MeasuredSize.X, ttfBox.MeasuredSize.Y) : Fonts.Regular.MeasureString(mobile.Name);
@@ -3730,6 +3792,8 @@ public class WorldMapGump : ResizableGump
             _flipMap ? 45f : 0f
         );
 
+        bool outsideView = IsOutsideMapView(rot, width, height);
+
         AdjustPosition
         (
             rot.X,
@@ -3782,7 +3846,7 @@ public class WorldMapGump : ResizableGump
         bool hovered = Mouse.Position.X >= rot.X - DOT_SIZE_HALF - 2 && Mouse.Position.X <= rot.X + DOT_SIZE_HALF + 2 &&
                        Mouse.Position.Y >= rot.Y - DOT_SIZE_HALF - 2 && Mouse.Position.Y <= rot.Y + DOT_SIZE_HALF + 2;
 
-        bool showName = isWaypoint ? hovered : _showGroupName;
+        bool showName = (isWaypoint ? hovered : _showGroupName) && !(_hideOffscreenNames && outsideView);
 
         if (showName)
         {
@@ -3851,6 +3915,29 @@ public class WorldMapGump : ResizableGump
     }
 
     /// <summary>
+    /// Marks the map's top-left corner while the EnhancedMap service is connected. Sits after the
+    /// coordinate line when that line is drawn.
+    /// </summary>
+    /// <param name="batcher">Batcher for the current frame.</param>
+    /// <param name="x">Map content origin X.</param>
+    /// <param name="y">Map content origin Y.</param>
+    /// <param name="coordinateLine">First line of the coordinate block, or null when coordinates are hidden.</param>
+    private static void DrawEnhancedMapStatus(UltimaBatcher2D batcher, int x, int y, string coordinateLine)
+    {
+        if (!EnhancedMapManager.Instance.IsConnected)
+            return;
+
+        const string marker = "[E.M]";
+        int markerX = x + 5;
+
+        if (coordinateLine != null)
+            markerX += (int)Math.Ceiling(Fonts.Bold.MeasureString(coordinateLine).X) + 4;
+
+        batcher.DrawString(Fonts.Bold, marker, markerX + 1, y + 6, new Vector3(0f, 1f, 1f));
+        batcher.DrawString(Fonts.Bold, marker, markerX, y + 5, ShaderHueTranslator.GetHueVector(EnhancedMapStatusHue));
+    }
+
+    /// <summary>
     /// Draws players sourced from the EnhancedMap service on the world map. They are not UO
     /// entities, so they cannot flow through <see cref="WorldMapEntityManager"/>; the coordinate
     /// transform mirrors <see cref="DrawWMEntity"/> instead.
@@ -3872,10 +3959,14 @@ public class WorldMapGump : ResizableGump
 
         foreach (EnhancedMapRemoteUser user in users.Values)
         {
+            if (!IsOnPlayersMap(user.Map))
+                continue;
+
             int sx = user.X - _center.X;
             int sy = user.Y - _center.Y;
 
             Point rot = RotatePoint(sx, sy, zoom, 1, _flipMap ? 45f : 0f);
+            bool outsideView = IsOutsideMapView(rot, width, height);
             AdjustPosition(rot.X, rot.Y, width - 4, height - 4, out rot.X, out rot.Y);
             rot.X += x + width;
             rot.Y += y + height;
@@ -3894,7 +3985,7 @@ public class WorldMapGump : ResizableGump
 
             int barsTop = rot.Y + DOT_SIZE_HALF + 1;
 
-            if (_showGroupName && !string.IsNullOrEmpty(user.Name))
+            if (_showGroupName && !string.IsNullOrEmpty(user.Name) && !(_hideOffscreenNames && outsideView))
             {
                 Vector2 size = Fonts.Regular.MeasureString(user.Name);
 

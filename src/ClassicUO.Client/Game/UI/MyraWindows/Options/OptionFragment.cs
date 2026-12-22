@@ -44,6 +44,11 @@ internal sealed class OptionFragment(Func<Widget> renderFactory, IEnumerable<Opt
     public SearchPresentation Presentation { get; set; } = SearchPresentation.Navigate;
 
     /// <summary>
+    /// Shared settings scope for a search group whose primary control lives in that scope.
+    /// </summary>
+    public SettingsScope? Scope { get; set; }
+
+    /// <summary>
     /// Renders the fragment's container widget. Each call returns a new widget instance.
     /// </summary>
     public Widget Render() => renderFactory();
@@ -101,6 +106,15 @@ internal sealed class OptionFragment(Func<Widget> renderFactory, IEnumerable<Opt
         return this;
     }
 
+    /// <summary>Attaches a shared settings scope for search-group results and returns itself</summary>
+    /// <param name="scope">The shared settings scope of the fragment's primary control</param>
+    /// <returns>This fragment, for fluent chaining</returns>
+    public OptionFragment WithScope(SettingsScope? scope)
+    {
+        Scope = scope;
+        return this;
+    }
+
     /// <summary>Marks this fragment as hostable inside a search result row and returns itself</summary>
     public OptionFragment AsInlineable()
     {
@@ -148,7 +162,8 @@ internal sealed class OptionFragment(Func<Widget> renderFactory, IEnumerable<Opt
             MatchText: merged?.SearchText,
             Keywords: merged?.MatchTerms,
             InlineFactory: Render,
-            Presentation: Presentation
+            Presentation: Presentation,
+            Scope: Scope
         );
     }
 

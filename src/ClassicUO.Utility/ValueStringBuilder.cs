@@ -281,7 +281,7 @@ namespace ClassicUO.Utility
             }
             else
             {
-                newChars.CopyTo(slice.Slice(0, oldChars.Length));
+                newChars.CopyTo(slice.Slice(indexOf, oldChars.Length));
             }
         }
 

@@ -53,6 +53,7 @@ namespace ClassicUO.LegionScripting
         private volatile object _onStopCallback;
         private volatile bool _onStopScheduled;
         private volatile bool _onStopCompleted;
+        private volatile bool _stopInitiated;
         private readonly ConcurrentDictionary<string, bool> _pressedKeys = new();
         private readonly ConcurrentDictionary<string, string> _keyToHotkeyMap = new();
 
@@ -67,12 +68,39 @@ namespace ClassicUO.LegionScripting
 
         private volatile bool _disposed;
         private readonly CancellationToken _cachedToken;
+        private readonly CancellationToken _stopToken;
 
         #endregion
 
         #region Accessors
 
         internal ICallbackChannel CallbackChannel { get; }
+
+        /// <summary>
+        /// Cancels when the script must abort blocking work (see <see cref="AbortRequested" />).
+        /// </summary>
+        internal CancellationToken AbortToken => _stopToken;
+
+        /// <summary>
+        /// Cancels only when the script is torn down, so already-cached reads still complete during
+        /// the stop grace period even after <see cref="AbortToken" /> has aborted blocking waits.
+        /// </summary>
+        internal CancellationToken LifecycleToken => _cachedToken;
+
+        /// <summary>
+        /// Cancels when the script must abort blocking work now: at the end of the OnStop grace
+        /// period, or immediately when no OnStop callback is registered. This is deliberately
+        /// separate from <see cref="CancellationToken" />, which stays alive during graceful
+        /// teardown so main-thread APIs (e.g. <see cref="SysMsg" />) keep working.
+        /// </summary>
+        internal CancellationTokenSource StopTokenSource { get; }
+
+        /// <summary>
+        /// True once the stop grace period has ended and the script must stop blocking work.
+        /// Unlike <see cref="StopRequested" /> it remains false while an OnStop callback runs, so
+        /// that callback can still use the API.
+        /// </summary>
+        private bool AbortRequested => _stopToken.IsCancellationRequested;
 
         // ReSharper disable once MemberCanBePrivate.Global - Used by user scripts
         public EventSinkApi Events { get; }
@@ -87,6 +115,8 @@ namespace ClassicUO.LegionScripting
             _scriptFile = script;
             CallbackChannel = callbackChannel;
             _cachedToken = CancellationToken.Token;
+            StopTokenSource = CancellationTokenSource.CreateLinkedTokenSource(_cachedToken);
+            _stopToken = StopTokenSource.Token;
             Events = new EventSinkApi(this);
             Gumps = new ApiUiGump(this);
             VisualEffects = new ApiVisualEffects(this);
@@ -122,6 +152,12 @@ namespace ClassicUO.LegionScripting
 
         internal void ScheduleCallbacks(object[] callbacks, params object[] args)
         {
+            // Event args are shared across every subscribed script; give each API its own bound copy
+            // so a wrapper waits on the stop signal of the script whose callback is running.
+            for (int i = 0; i < args.Length; i++)
+                if (args[i] is ApiEntity entity)
+                    args[i] = entity.Bind(this);
+
             var wrappedCallbacks = new Action[callbacks.Length];
             for (int i = 0; i < callbacks.Length; i++)
                 wrappedCallbacks[i] = WrapScriptCallback(callbacks[i], args);
@@ -139,22 +175,21 @@ namespace ClassicUO.LegionScripting
                 }
                 catch (OperationCanceledException)
                 {
-                    // Expected when the callback stops the script
+                    // Expected cancellation signal while the script must stop (e.g. API.Pause
+                    // called during teardown). Must unwind to the script's own cleanup.
+                    throw;
                 }
                 catch (ThreadInterruptedException)
                 {
-                    // Expected when the script is being stopped
+                    // Expected interrupt signal from StopScript(). Must unwind immediately.
+                    throw;
                 }
                 catch (Exception ex)
                 {
                     Log.Warn($"Script callback error: {ex}");
-                    // This may be spammy use needs to know if something's wrong.
-                    // Ideally, this should bubble up to terminate the script.
-                    GameActions.Print(
-                        World,
-                        $"Script callback failed: {ex.Message}",
-                        Constants.HUE_WARN
-                    );
+                    // Rethrow so the error reaches ExecutePythonScript/ExecuteCSharpScript, where
+                    // it is reported and the script's with/try-finally cleanup can run.
+                    throw;
                 }
             };
 
@@ -201,6 +236,23 @@ namespace ClassicUO.LegionScripting
         internal bool OnStopCompleted => _onStopCompleted;
 
         /// <summary>
+        /// Returns true while a stop is already in flight: the OnStop callback has been scheduled or
+        /// the actual teardown has started. Internal state deliberately does not derive from
+        /// <see cref="StopRequested" />, which flips as soon as OnStop begins running.
+        /// </summary>
+        internal bool IsStopPending => _onStopScheduled || _stopInitiated;
+
+        /// <summary>
+        /// Marks the start of the actual teardown and raises <see cref="StopRequested" /> so script
+        /// code knows the stop is under way. The stop token is cancelled separately by the caller.
+        /// </summary>
+        internal void BeginStop()
+        {
+            _stopInitiated = true;
+            StopRequested = true;
+        }
+
+        /// <summary>
         /// Schedules the registered OnStop callback so it will run on the next call to
         /// ProcessCallbacks. This is idempotent: it only schedules once and
         /// returns true only on the first call so callers can start a single wait/timeout.
@@ -228,18 +280,24 @@ namespace ClassicUO.LegionScripting
             {
                 try
                 {
+                    StopRequested = true;
                     CallbackChannel.Invoke(callback);
                 }
                 catch (OperationCanceledException)
                 {
-                    // Expected when the callback stops the script
+                    // The grace period ended while the callback was waiting. Unwind so the script
+                    // stops instead of continuing after teardown.
+                    throw;
                 }
                 catch (ThreadInterruptedException)
                 {
-                    // Expected when the script is being stopped
+                    // Expected interrupt signal from StopScript(). Must unwind immediately.
+                    throw;
                 }
                 catch (Exception ex)
                 {
+                    // OnStop is the final teardown hook, so a user error is logged rather than
+                    // turned into an error popup from an already-degrading script environment.
                     Log.Warn($"OnStop callback error: {ex}");
                 }
                 finally
@@ -336,7 +394,21 @@ namespace ClassicUO.LegionScripting
             ScreenShake.Viewport.CancelByOwner(this);
             ScreenShake.Window.CancelByOwner(this);
 
-            CancellationToken.Dispose();
+            CancellationToken.Cancel();
+            StopTokenSource.Cancel();
+
+            // A detached script may still have code running (a Python zombie thread, or a C# run
+            // task that ignored cancellation) and that code can be blocked in Pause on the stop
+            // token's wait handle. Disposing the source would close the handle while the wait is
+            // returning, so leave it for the GC in that case. Both tokens are already cancelled,
+            // so any later Pause throws before touching the handle.
+            bool scriptStillRunning = _scriptFile is { IsZombie: true } || _scriptFile?.ScriptThread is { IsAlive: true };
+
+            if (!scriptStillRunning)
+            {
+                StopTokenSource.Dispose();
+                CancellationToken.Dispose();
+            }
         }
 
         public ConcurrentQueue<ApiJournalEntry> JournalEntries => _journalEntries;
@@ -353,6 +425,13 @@ namespace ClassicUO.LegionScripting
         /// Get the full path to the file, no filename included. Use API.ScriptName to get the script.
         /// </summary>
         public string ScriptPath => _scriptFile != null ? _scriptFile.Path : string.Empty;
+
+        /// <summary>
+        /// Get this script's path relative to the LegionScripts folder, including the filename
+        /// (e.g. "mygroup/MyScript.py"). Uses '/' separators and the same form as
+        /// ListRunningScripts, so it can be passed to ToggleScript, PlayScript, StopScript and IsScriptRunning.
+        /// </summary>
+        public string RelativeScriptPath => _scriptFile != null ? _scriptFile.RelativePath : string.Empty;
 
         /// <summary>
         /// Get the player's backpack serial
@@ -456,7 +535,9 @@ namespace ClassicUO.LegionScripting
         public ApiVisualEffects VisualEffects;
 
         /// <summary>
-        /// Check if the script has been requested to stop.
+        /// Check if the script has been requested to stop. It is true while an OnStop callback
+        /// runs and for the rest of the script's life after that, but main-thread APIs keep
+        /// working until the stop grace period ends.
         /// ```py
         /// while not API.StopRequested:
         ///   DoSomeStuff()
@@ -464,6 +545,10 @@ namespace ClassicUO.LegionScripting
         /// </summary>
         public volatile bool StopRequested;
 
+        /// <summary>
+        /// Cancels main-thread dispatch to this script. Cancelled only when the script is torn
+        /// down, so cleanup code can still use the API while it unwinds.
+        /// </summary>
         public CancellationTokenSource CancellationToken = new();
 
         #endregion
@@ -621,7 +706,7 @@ namespace ClassicUO.LegionScripting
 
             DateTime expire = DateTime.Now.AddSeconds(timeout);
 
-            while (DateTime.Now < expire && !StopRequested && !window.IsDisposed)
+            while (DateTime.Now < expire && !AbortRequested && !window.IsDisposed)
             {
                 lock (gate)
                     if (captured != null)
@@ -860,8 +945,9 @@ namespace ClassicUO.LegionScripting
         ///   API.SysMsg("Cleared left hand: " + leftHand.Name)
         /// ```
         /// </summary>
+        /// <param name="kr">True to use the faster KR packet (not supported everywhere)</param>
         /// <returns>The item that was in your hand</returns>
-        public ApiItem ClearLeftHand() => OnMain
+        public ApiItem ClearLeftHand(bool kr = false) => OnMain
         (() =>
             {
                 if (World?.Player == null)
@@ -874,10 +960,16 @@ namespace ClassicUO.LegionScripting
 
                 if (i != null)
                 {
-                    Item bp = World.Player.Backpack;
-                    ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
+                    if (kr)
+                        AsyncNetClient.Socket.Send_UnequipMacroKR(stackalloc Layer[] { Layer.OneHanded });
+                    else
+                    {
+                        Item bp = World.Player.Backpack;
+                        ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
+                    }
+
                     Found = i.Serial;
-                    return new ApiItem(i);
+                    return new ApiItem(i, this);
                 }
 
                 Found = 0;
@@ -895,8 +987,9 @@ namespace ClassicUO.LegionScripting
         ///   API.SysMsg("Cleared right hand: " + rightHand.Name)
         ///  ```
         /// </summary>
+        /// <param name="kr">True to use the faster KR packet (not supported everywhere)</param>
         /// <returns>The item that was in your hand</returns>
-        public ApiItem ClearRightHand() => OnMain
+        public ApiItem ClearRightHand(bool kr = false) => OnMain
         (() =>
             {
                 if (World?.Player == null)
@@ -909,10 +1002,16 @@ namespace ClassicUO.LegionScripting
 
                 if (i != null)
                 {
-                    Item bp = World.Player.Backpack;
-                    ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
+                    if (kr)
+                        AsyncNetClient.Socket.Send_UnequipMacroKR(stackalloc Layer[] { Layer.TwoHanded });
+                    else
+                    {
+                        Item bp = World.Player.Backpack;
+                        ObjectActionQueue.Instance.Enqueue(new MoveRequest(i, bp).ToObjectActionQueueItem(), ActionPriority.MoveItem);
+                    }
+
                     Found = i.Serial;
-                    return new ApiItem(i);
+                    return new ApiItem(i, this);
                 }
 
                 Found = 0;
@@ -1041,7 +1140,7 @@ namespace ClassicUO.LegionScripting
 
             DateTime expire = DateTime.UtcNow.AddSeconds(timeout);
 
-            while (DateTime.UtcNow < expire && !StopRequested)
+            while (DateTime.UtcNow < expire && !AbortRequested)
             {
                 // null = menu not ready yet (keep waiting), true = matched & sent, false = menu open but no match
                 bool? result = OnMain<bool?>(() =>
@@ -1143,15 +1242,24 @@ namespace ClassicUO.LegionScripting
         /// ```
         /// </summary>
         /// <param name="serial"></param>
-        public void EquipItem(uint serial) => OnMain
+        /// <param name="kr">True to use the faster KR packet (not supported everywhere)</param>
+        public void EquipItem(uint serial, bool kr = false) => OnMain
         (() =>
             {
+                if (kr)
+                {
+                    if (World.Items.Get(serial) is Item item && World.Player != null && item.Container != World.Player.Serial)
+                        AsyncNetClient.Socket.Send_EquipMacroKR(stackalloc uint[] { serial });
+
+                    return;
+                }
+
                 if(ProfileManager.CurrentProfile.QueueManualItemMoves && World.Items.Get(serial) is Item i)
                     ObjectActionQueue.Instance.Enqueue(ObjectActionQueueItem.EquipItem(serial, (Layer)i.ItemData.Layer), ActionPriority.EquipItem);
                 else
                 {
-                    GameActions.PickUp(World, serial, 0, 0, 1);
-                    GameActions.Equip(World);
+                    if (GameActions.PickUp(World, serial, 0, 0, 1))
+                        GameActions.Equip(World);
                 }
             }
         );
@@ -1896,7 +2004,7 @@ namespace ClassicUO.LegionScripting
             if (i != null)
             {
                 Found = i.Serial;
-                return new ApiItem(i);
+                return new ApiItem(i, this);
             }
 
             Found = 0;
@@ -1931,7 +2039,7 @@ namespace ClassicUO.LegionScripting
                         if (i.Amount >= minamount && !_ignoreList.Contains(i))
                         {
                             Found = i.Serial;
-                            return new ApiItem(i);
+                            return new ApiItem(i, this);
                         }
                     }
 
@@ -1965,7 +2073,7 @@ namespace ClassicUO.LegionScripting
                     List<ApiItem> result = new();
                     foreach (Item item in list)
                     {
-                        result.Add(new ApiItem(item));
+                        result.Add(new ApiItem(item, this));
                     }
 
                     return result.ToArray();
@@ -1998,7 +2106,7 @@ namespace ClassicUO.LegionScripting
                     if (item != null)
                     {
                         Found = item.Serial;
-                        return new ApiItem(item);
+                        return new ApiItem(item, this);
                     }
                 }
 
@@ -2037,7 +2145,7 @@ namespace ClassicUO.LegionScripting
                     if (graphic != uint.MaxValue && item.Graphic != graphic)
                         continue;
 
-                    resultList.Add(new ApiItem(item));
+                    resultList.Add(new ApiItem(item, this));
                 }
 
                 return resultList.Count > 0 ? resultList : null;
@@ -2066,7 +2174,7 @@ namespace ClassicUO.LegionScripting
                 List<ApiItem> result = new();
                 foreach (Item item in list)
                 {
-                    result.Add(new ApiItem(item));
+                    result.Add(new ApiItem(item, this));
                 }
                 return result.ToArray();
             }
@@ -2075,13 +2183,13 @@ namespace ClassicUO.LegionScripting
             Stack<uint> containers = new();
             containers.Push(container);
 
-            while (containers.Count > 0 && !StopRequested)
+            while (containers.Count > 0 && !AbortRequested)
             {
                 uint current = containers.Pop();
 
                 foreach (Item item in Utility.FindItems(parentContainer: current))
                 {
-                    results.Add(new ApiItem(item));
+                    results.Add(new ApiItem(item, this));
                     containers.Push(item.Serial);
                 }
             }
@@ -2361,7 +2469,7 @@ namespace ClassicUO.LegionScripting
 
             DateTime expire = DateTime.Now.AddSeconds(timeout);
 
-            while (OnMain(() => World.Player?.Pathfinder?.AutoWalking == true) && !StopRequested)
+            while (OnMain(() => World.Player?.Pathfinder?.AutoWalking == true) && !AbortRequested)
             {
                 if (DateTime.Now >= expire)
                 {
@@ -2429,7 +2537,7 @@ namespace ClassicUO.LegionScripting
 
             DateTime expire = DateTime.Now.AddSeconds(timeout);
 
-            while (OnMain(() => World.Player?.Pathfinder?.AutoWalking == true) && !StopRequested)
+            while (OnMain(() => World.Player?.Pathfinder?.AutoWalking == true) && !AbortRequested)
             {
                 if (DateTime.Now >= expire)
                 {
@@ -2600,7 +2708,7 @@ namespace ClassicUO.LegionScripting
 
             DateTime expire = DateTime.UtcNow.AddSeconds(timeoutSeconds);
 
-            while (!completed.IsSet && !StopRequested && DateTime.UtcNow < expire)
+            while (!completed.IsSet && !AbortRequested && DateTime.UtcNow < expire)
                 completed.Wait(15);
 
             if (!completed.IsSet)
@@ -2679,7 +2787,7 @@ namespace ClassicUO.LegionScripting
 
             DateTime expire = DateTime.Now.AddSeconds(timeout);
 
-            while (OnMain(() => World.Player?.Pathfinder?.AutoWalking == true) && !StopRequested)
+            while (OnMain(() => World.Player?.Pathfinder?.AutoWalking == true) && !AbortRequested)
             {
                 if (DateTime.Now >= expire)
                 {
@@ -2861,7 +2969,8 @@ namespace ClassicUO.LegionScripting
                 case "beneficial" or "ben": targetT = TargetType.Beneficial; break;
             }
 
-            while (!OnMain(() => { return World.TargetManager.IsTargeting && (World.TargetManager.TargetingType == targetT || targetType.ToLower() == "any"); }) && !StopRequested)
+            bool targetReady;
+            while (!(targetReady = OnMain(() => { return World.TargetManager.IsTargeting && (World.TargetManager.TargetingType == targetT || targetType.ToLower() == "any"); })) && !AbortRequested)
             {
                 if (DateTime.UtcNow > expire)
                     return false;
@@ -2869,7 +2978,7 @@ namespace ClassicUO.LegionScripting
                 Thread.Sleep(1);
             }
 
-            return true;
+            return targetReady;
         }
 
         /// <summary>
@@ -2929,7 +3038,7 @@ namespace ClassicUO.LegionScripting
                 World.TargetManager.SetTargeting(CursorTarget.Internal, CursorType.Target, TargetType.Neutral);
             });
 
-            while (DateTime.Now < expire && !StopRequested)
+            while (DateTime.Now < expire && !AbortRequested)
                 if (!OnMain(() => World.TargetManager.IsTargeting))
                     return World.TargetManager.LastTargetInfo.Serial;
                 else
@@ -2976,7 +3085,7 @@ namespace ClassicUO.LegionScripting
                 World.TargetManager.SetTargeting(CursorTarget.Internal, CursorType.Target, TargetType.Neutral);
             });
 
-            while (DateTime.Now < expire && !StopRequested)
+            while (DateTime.Now < expire && !AbortRequested)
             {
                 if (OnMain(() => World.TargetManager.IsTargeting))
                 {
@@ -2992,12 +3101,12 @@ namespace ClassicUO.LegionScripting
                         if (SerialHelper.IsMobile(info.Serial))
                         {
                             Mobile mobile = World.Mobiles.Get(info.Serial);
-                            return mobile is null ? null : new ApiMobile(mobile);
+                            return mobile is null ? null : new ApiMobile(mobile, this);
                         }
                         else
                         {
                             Item item = World.Items.Get(info.Serial);
-                            return item is null ? null : new ApiItem(item);
+                            return item is null ? null : new ApiItem(item, this);
                         }
                     }
 
@@ -3426,29 +3535,7 @@ namespace ClassicUO.LegionScripting
         /// <param name="timeout">Timeout in seconds</param>
         /// <returns>Item name and properties, or empty if we don't have them.</returns>
         public string ItemNameAndProps(uint serial, bool wait = false, int timeout = 10)
-        {
-            if (wait)
-            {
-                DateTime expire = DateTime.UtcNow.AddSeconds(timeout);
-
-                while (!OnMain(() => World.OPL.Contains(serial)) && DateTime.UtcNow < expire && !StopRequested)
-                {
-                    Thread.Sleep(100);
-                }
-            }
-
-            return OnMain
-            (() =>
-                {
-                    if (World.OPL.TryGetNameAndData(serial, out string n, out string d))
-                    {
-                        return n + "\n" + d;
-                    }
-
-                    return string.Empty;
-                }
-            );
-        }
+            => NameAndPropsQuery.Get(World, serial, wait, timeout, _stopToken, LifecycleToken);
 
         /// <summary>
         /// Requests Object Property List (OPL) data for the specified serials.
@@ -3746,6 +3833,25 @@ namespace ClassicUO.LegionScripting
         public IList<IGui> GetAllGumps() =>
             OnMain(() => UIManager.Gumps.Where(g => g.ServerSerial > 0).ToList());
 
+        /// <summary>
+        /// Gets all currently open client-side gumps.
+        /// Example:
+        /// ```py
+        /// for gump in API.GetClientGumps("WorldMap"):
+        ///   API.SysMsg(f"{gump.X}, {gump.Y}")
+        /// ```
+        /// </summary>
+        /// <param name="typeFilter">Optional case-insensitive partial match against the gump's type name</param>
+        /// <returns>A list of wrapped client gumps matching the filter</returns>
+        public IList<ApiUiBaseGump> GetClientGumps(string typeFilter = null) =>
+            OnMain(() => UIManager.Gumps
+                .OfType<Gump>()
+                .Where(g => g.ServerSerial == 0
+                    && (string.IsNullOrEmpty(typeFilter)
+                        || g.GetType().Name.Contains(typeFilter, StringComparison.OrdinalIgnoreCase)))
+                .Select(g => new ApiUiBaseGump(g))
+                .ToList());
+
 
         /// <summary>
         /// Wait for a server-side gump.
@@ -3777,7 +3883,8 @@ namespace ClassicUO.LegionScripting
                 ID = lastGumpId.Value;
             }
 
-            while (!OnMain(() => UIManager.GetGumpServer(ID) != null) && !StopRequested)
+            bool gumpReady;
+            while (!(gumpReady = OnMain(() => UIManager.GetGumpServer(ID) != null)) && !AbortRequested)
             {
                 if (DateTime.UtcNow > expire)
                     return false;
@@ -3785,7 +3892,7 @@ namespace ClassicUO.LegionScripting
                 Thread.Sleep(1);
             }
 
-            return true;
+            return gumpReady;
         }
 
         /// <summary>
@@ -4117,12 +4224,23 @@ namespace ClassicUO.LegionScripting
         /// API.Pause(5)
         /// ```
         /// </summary>
+        /// <remarks>
+        /// Throws <see cref="OperationCanceledException" /> once the stop grace period has ended.
+        /// It does not check <see cref="StopRequested" />, so an OnStop callback can still pause
+        /// (bounded by the stop timeout) while the client keeps processing main-thread work.
+        /// </remarks>
+        /// <param name="seconds">How long to pause, in seconds.</param>
+        /// <exception cref="OperationCanceledException">The script is stopping.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="seconds" /> is negative.</exception>
         public void Pause(double seconds)
         {
-            Task.Delay(TimeSpan.FromSeconds(seconds), cancellationToken: _cachedToken).Wait(cancellationToken: _cachedToken);
+            if (_stopToken.IsCancellationRequested)
+                throw new OperationCanceledException("The script is stopping.", _stopToken);
 
-            if (StopRequested)
-                throw new ThreadInterruptedException();
+            bool canceled = _stopToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(seconds));
+
+            if (canceled || _stopToken.IsCancellationRequested)
+                throw new OperationCanceledException("The script is stopping.", _stopToken);
         }
 
         /// <summary>
@@ -4248,7 +4366,7 @@ namespace ClassicUO.LegionScripting
                 if (e != null && e.Distance <= maxDistance)
                 {
                     Found = e.Serial;
-                    return new ApiEntity(e);
+                    return new ApiEntity(e, this);
                 }
 
                 return null;
@@ -4294,7 +4412,7 @@ namespace ClassicUO.LegionScripting
                     if (mob != null)
                     {
                         Found = mob.Serial;
-                        return new ApiMobile(mob);
+                        return new ApiMobile(mob, this);
                     }
 
                     return null;
@@ -4323,7 +4441,7 @@ namespace ClassicUO.LegionScripting
             if (c != null)
             {
                 Found = c.Serial;
-                return new ApiItem(c);
+                return new ApiItem(c, this);
             }
 
             return null;
@@ -4359,7 +4477,7 @@ namespace ClassicUO.LegionScripting
                      ((Notoriety)(byte)m.NotorietyFlag) && m.Distance <= maxDistance && !OnIgnoreList(m)
                 ).OrderBy(m => m.Distance).ToArray();
 
-                return list.Select(m => new ApiMobile(m)).ToArray();
+                return list.Select(m => new ApiMobile(m, this)).ToArray();
             }
         );
 
@@ -4385,7 +4503,7 @@ namespace ClassicUO.LegionScripting
             if (mob != null)
             {
                 Found = mob.Serial;
-                return new ApiMobile(mob);
+                return new ApiMobile(mob, this);
             }
 
             return null;
@@ -4493,7 +4611,7 @@ namespace ClassicUO.LegionScripting
                 _ => mobiles.OrderBy(m => m.Distance),
             };
 
-            return mobiles.Select(m => new ApiMobile(m)).ToArray();
+            return mobiles.Select(m => new ApiMobile(m, this)).ToArray();
         });
 
         /// <summary>
@@ -5382,6 +5500,33 @@ namespace ClassicUO.LegionScripting
         /// </summary>
         /// <returns>A Rectangle with X, Y, Width and Height of the game viewport in screen pixels, or an empty Rectangle if the game scene is not active.</returns>
         public Rectangle GetViewportBounds() => OnMain(() => Client.Game.GetScene<GameScene>()?.Camera.Bounds ?? Rectangle.Empty);
+
+        /// <summary>
+        /// Get the current text shown in the game window's title bar, without the
+        /// TazUO name/version suffix. This includes any player name or title bar
+        /// stats if those features are enabled.
+        /// Returns an empty string when the window is showing its default title.
+        /// Example:
+        /// ```py
+        /// API.SysMsg(API.GetWindowTitle())
+        /// ```
+        /// </summary>
+        /// <returns>The current title bar text, excluding the TazUO suffix.</returns>
+        public string GetWindowTitle() => OnMain(() => Client.Game.CustomWindowTitle);
+
+        /// <summary>
+        /// Set the game window's title bar text.
+        /// The TazUO name/version suffix is appended automatically. Passing null or an
+        /// empty string restores the default title.
+        /// Note: if title bar stats are enabled, they will overwrite this text on the
+        /// next stat update.
+        /// Example:
+        /// ```py
+        /// API.SetWindowTitle("Farming")
+        /// ```
+        /// </summary>
+        /// <param name="title">The text to show before the TazUO suffix.</param>
+        public void SetWindowTitle(string title) => OnMain(() => Client.Game.SetWindowTitle(title));
 
         #endregion
     }

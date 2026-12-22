@@ -32,7 +32,16 @@ public static class MyraStyle
     public static SpriteFontBase UiFont => _uiFont;
 
     /// <summary>Font size offset that renders hint text at <see cref="HINT_FONT_SCALE"/> of the UI font.</summary>
-    public static int HintFontSizeOffset => -(int)MathF.Round(UiFontSize * (1f - HINT_FONT_SCALE));
+    public static int HintFontSizeOffset => FontSizeOffsetFor(HINT_FONT_SCALE);
+
+    /// <summary>
+    /// The offset that renders text at a fraction of the UI font, so a caller can ask for a size
+    /// relative to whatever the user has configured rather than a fixed one.
+    /// </summary>
+    /// <param name="scale">Fraction of the UI font size; 1 is the UI font itself.</param>
+    /// <returns>The offset to pass to <see cref="GetUiFont" />.</returns>
+    /// <remarks>Font sizes are whole numbers, so the result of a small scale change may round away.</remarks>
+    public static int FontSizeOffsetFor(float scale) => -(int)MathF.Round(UiFontSize * (1f - scale));
 
     public static int UiFontSize => ProfileManager.CurrentProfile == null ? 16 : ProfileManager.CurrentProfile.OptionsFontSize;
     public static SpriteFontBase GetUiFont(int sizeOffset) =>
@@ -165,10 +174,9 @@ public static class MyraStyle
         s.MinWidth = 1;
         s.MinHeight = 1;
         s.Padding = new Thickness(5);
-        s.LabelStyle.Font = _uiFont;
 
         //Checkbox style
-        ImageTextButtonStyle cbStyle = Stylesheet.Current.CheckBoxStyle;
+        CheckButtonStyle cbStyle = Stylesheet.Current.CheckBoxStyle;
         cbStyle.ImageStyle.PressedImage = new TextureRegion(ModernUIConstants.ModernUICheckBoxChecked);
         cbStyle.ImageStyle.Image = new TextureRegion(ModernUIConstants.ModernUICheckBoxUnChecked);
         cbStyle.ImageStyle.Background = null;
@@ -197,13 +205,12 @@ public static class MyraStyle
         comboStyle.ListBoxStyle.Background = new SolidBrush(TazUO_Orange);
         comboStyle.LabelStyle.Font = _uiFont;
 
-        ImageTextButtonStyle comboItemStyle = comboStyle.ListBoxStyle.ListItemStyle;
+        ButtonStyle comboItemStyle = comboStyle.ListBoxStyle.ListItemStyle;
         comboItemStyle.Background = new SolidBrush(Color.Transparent);
         comboItemStyle.OverBackground = new SolidBrush(new Color(0.306f, 0.271f, 0.251f, 0.7f));
         comboItemStyle.PressedBackground = new SolidBrush(new Color(0.506f, 0.471f, 0.451f, 0.9f));
 
         comboItemStyle.Padding = new Thickness(2);
-        comboItemStyle.LabelStyle.Font = _uiFont;
 
         // Drives PropertyGrid as well as Tree; without this its labels keep the Myra default font
         // and sit at a different size from every other label in the options window.
@@ -301,8 +308,6 @@ public static class MyraStyle
             return;
 
         style.DisabledBackground ??= disabledFill;
-
-        ApplyDisabledText(style.LabelStyle, palette);
     }
 
     /// <summary>Gives a label style its disabled text colour, if it has none and there is one to
@@ -327,13 +332,12 @@ public static class MyraStyle
     /// </remarks>
     private static void ApplyRadioStyle()
     {
-        ImageTextButtonStyle rbStyle = Stylesheet.Current.RadioButtonStyle;
+        CheckButtonStyle rbStyle = Stylesheet.Current.RadioButtonStyle;
 
         if (rbStyle?.ImageStyle == null || Client.Game?.GraphicsDevice == null)
             return;
 
         rbStyle.ImageStyle.Background = null;
-        rbStyle.LabelStyle.Font = _uiFont;
 
         int size = Math.Clamp(
             (int)MathF.Round(RADIO_MARK_SIZE_AT_DEFAULT_FONT * (UiFontSize / (float)DEFAULT_UI_FONT_SIZE)),

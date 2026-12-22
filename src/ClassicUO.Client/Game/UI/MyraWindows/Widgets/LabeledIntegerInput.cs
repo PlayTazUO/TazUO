@@ -1,3 +1,4 @@
+using Myra.Events;
 using System;
 using ClassicUO.Common;
 using Myra.Graphics2D;
@@ -8,6 +9,7 @@ namespace ClassicUO.Game.UI.MyraWindows.Widgets;
 public class LabeledIntegerInput : Widget
 {
     private readonly IntegerInputBox _inputBox;
+    private readonly SettingsScope? _scope;
     private string _label;
     private MyraLabel.TextStyle _labelStyle;
 
@@ -38,17 +40,19 @@ public class LabeledIntegerInput : Widget
     public int? MinValue { get => _inputBox.MinValue; set => _inputBox.MinValue = value; }
     public int? MaxValue { get => _inputBox.MaxValue; set => _inputBox.MaxValue = value; }
 
-    public LabeledIntegerInput(string label, Accessor<int> backingProperty) : this(label, backingProperty.Get(), backingProperty.Set) { }
+    public LabeledIntegerInput(string label, Accessor<int> backingProperty) : this(label, backingProperty.Get(), backingProperty.Set, scope: backingProperty.Scope) { }
 
     public LabeledIntegerInput(
         string label,
         int value,
         Action<int> onChanged,
-        MyraLabel.TextStyle labelStyle = MyraLabel.TextStyle.P
+        MyraLabel.TextStyle labelStyle = MyraLabel.TextStyle.P,
+        SettingsScope? scope = null
     )
     {
         EnabledChanged += OnEnabledChanged;
         _inputBox = new IntegerInputBox(onChanged) { Value = value };
+        _scope = scope;
         _label = label;
         _labelStyle = labelStyle;
         BuildJustifyContentNone();
@@ -59,13 +63,16 @@ public class LabeledIntegerInput : Widget
         Children.Clear();
         if (!string.IsNullOrWhiteSpace(Label))
             Children.Add(
-                new MyraLabel(Label, _labelStyle)
-                {
-                    Margin = new Thickness(0, 0,
-                        MyraStyle.STANDARD_SPACING,
-                        0
-                    )
-                }
+                SettingScopeBadge.Append(
+                    new MyraLabel(Label, _labelStyle)
+                    {
+                        Margin = new Thickness(0, 0,
+                            MyraStyle.STANDARD_SPACING,
+                            0
+                        )
+                    },
+                    _scope
+                )
             );
 
 
@@ -73,5 +80,5 @@ public class LabeledIntegerInput : Widget
         ChildrenLayout = new StackPanelLayout(Orientation.Horizontal);
     }
 
-    protected void OnEnabledChanged(object sender, EventArgs e) => _inputBox.Enabled = Enabled;
+    protected void OnEnabledChanged(object sender, MyraEventArgs e) => _inputBox.Enabled = Enabled;
 }

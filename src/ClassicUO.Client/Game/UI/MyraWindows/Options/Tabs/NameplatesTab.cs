@@ -13,7 +13,6 @@ using ClassicUO.Game.UI.MyraWindows.Widgets.HotkeyInput;
 using ClassicUO.Utility;
 using Myra.Graphics2D;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 using SDL3;
 
 namespace ClassicUO.Game.UI.MyraWindows.Options.Tabs;
@@ -552,6 +551,15 @@ public static class NameplatesTab
                     TazLang.Get("mog_tazuo_avoidoverlap"),
                     NameplateSetting<bool>(() => profile.NamePlateAvoidOverlap),
                     search: new SearchMetadata(TazLang.Get("mog_tazuo_avoidoverlap"), Keywords: [TazLang.Get("mog_kw_overlap"), TazLang.Get("mog_kw_avoid")])
+                ),
+                Option.Checkbox(
+                    TazLang.Get("mog_tazuo_hoverfollowsmobile"),
+                    new Accessor<bool>(() => profile.NamePlateHoverFollowsMobile),
+                    TazLang.Get("nameplate_hoverfollowsmobile_tooltip"),
+                    new SearchMetadata(
+                        TazLang.Get("mog_tazuo_hoverfollowsmobile"),
+                        Keywords: [TazLang.Get("mog_kw_hover"), TazLang.Get("mog_kw_follow"), TazLang.Get("mog_kw_mouse")]
+                    )
                 )
             )
         );
@@ -574,7 +582,7 @@ public static class NameplatesTab
         {
             accessor.Set(value);
             NamePlatePresets.SetCustom(profile);
-        });
+        }, accessor.Scope);
     }
 
     private sealed class PresetSelector : ComboView

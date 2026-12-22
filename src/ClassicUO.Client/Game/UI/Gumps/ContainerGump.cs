@@ -24,18 +24,31 @@ namespace ClassicUO.Game.UI.Gumps
         private int _eyeCorspeOffset;
         private GumpPic _eyeGumpPic;
         private GumpPicContainer _gumpPicContainer;
-        private readonly bool showGridToggle = false;
+        private readonly bool showGridToggle;
+        private readonly ushort _soundGraphic;
+        private ushort _openSound;
+        private ushort _closedSound;
         private HitBox _hitBox;
         private bool _isMinimized;
         private NiceButton returnToGridView;
         private bool firstItemsLoaded = false;
+        private double? _backgroundLuminance;
 
         internal const int CORPSES_GUMP = 0x0009;
 
         public ContainerGump(World world) : base(world, 0, 0) { }
 
-        public ContainerGump(World world, uint serial, ushort gumpid, bool playsound) : base(world, serial, 0)
+        public ContainerGump(
+            World world,
+            uint serial,
+            ushort gumpid,
+            bool playsound,
+            bool showGridToggle = false,
+            ushort soundGraphic = 0
+        ) : base(world, serial, 0)
         {
+            this.showGridToggle = showGridToggle;
+            _soundGraphic = soundGraphic == 0 ? gumpid : soundGraphic;
             Item item = world.Items.Get(serial);
 
             if (item == null)
@@ -99,15 +112,10 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             }
 
-            if (_data.OpenSound != 0 && playsound)
+            if (_openSound != 0 && playsound)
             {
-                Client.Game.Audio.PlaySound(_data.OpenSound);
+                Client.Game.Audio.PlaySound(_openSound);
             }
-        }
-
-        public ContainerGump(World world, uint serial, ushort gumpid, bool playsound, bool showGridToggle) : this(world, serial, gumpid, playsound)
-        {
-            this.showGridToggle = showGridToggle;
         }
 
         public ushort Graphic { get; }
@@ -164,6 +172,11 @@ namespace ClassicUO.Game.UI.Gumps
             float scale = GetScale();
 
             _data = World.ContainerManager.Get(Graphic);
+            ContainerData soundData =
+                _soundGraphic == Graphic ? _data : World.ContainerManager.Get(_soundGraphic);
+            _openSound = _data.OpenSound != 0 ? _data.OpenSound : soundData.OpenSound;
+            _closedSound = _data.ClosedSound != 0 ? _data.ClosedSound : soundData.ClosedSound;
+            _backgroundLuminance = null;
             ushort g = _data.Graphic;
 
             _gumpPicContainer?.Dispose();
@@ -673,6 +686,38 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
+        /// <summary>
+        /// Mean luminance of this container's gump art, used to judge whether an item needs a
+        /// low-contrast highlight. Ignores <see cref="Profile.HueContainerGumps"/>, so a hued
+        /// container is only approximated.
+        /// </summary>
+        internal double GetBackgroundLuminance()
+        {
+            if (_backgroundLuminance.HasValue)
+            {
+                return _backgroundLuminance.Value;
+            }
+
+            GumpInfo gumpInfo = Client.Game.UO.Gumps.GetGumpsLoader.GetGump(Graphic);
+
+            // Sample the interior only, so the often-contrasting gump border doesn't skew the
+            // average. Bounds stores the interior's right and bottom edges in Width and Height,
+            // matching how item placement reads them.
+            Rectangle bounds = _data.Bounds;
+            Rectangle region = bounds.Width > bounds.X && bounds.Height > bounds.Y
+                ? new Rectangle(bounds.X, bounds.Y, bounds.Width - bounds.X, bounds.Height - bounds.Y)
+                : new Rectangle(0, 0, gumpInfo.Width, gumpInfo.Height);
+
+            _backgroundLuminance = LowContrastItemHighlighter.GetAverageLuminance(
+                gumpInfo.Pixels,
+                gumpInfo.Width,
+                gumpInfo.Height,
+                region
+            );
+
+            return _backgroundLuminance.Value;
+        }
+
         public void CheckItemControlPosition(Item item)
         {
             Rectangle dataBounds = _data.Bounds;
@@ -780,9 +825,9 @@ namespace ClassicUO.Game.UI.Gumps
         {
             base.CloseWithRightClick();
 
-            if (_data.ClosedSound != 0)
+            if (_closedSound != 0)
             {
-                Client.Game.Audio.PlaySound(_data.ClosedSound);
+                Client.Game.Audio.PlaySound(_closedSound);
             }
         }
 

@@ -14,7 +14,7 @@ All methods, properties, enums, etc need to pre prefaced with `API.` for example
 :::
 
 
-*This was generated on `11/16/26`.*
+*This was generated on `12/21/26`.*
 
 ## Properties
 ### `Events`
@@ -44,6 +44,14 @@ Get this scripts full filename
 **Type:** `string`
 
 Get the full path to the file, no filename included. Use API.ScriptName to get the script.
+
+### `RelativeScriptPath`
+
+**Type:** `string`
+
+Get this script's path relative to the LegionScripts folder, including the filename
+(e.g. "mygroup/MyScript.py"). Uses '/' separators and the same form as
+ListRunningScripts, so it can be passed to ToggleScript, PlayScript, StopScript and IsScriptRunning.
 
 ### `Backpack`
 
@@ -141,7 +149,9 @@ override that; see `ApiVisualEffects`.
 
 **Type:** `bool`
 
-Check if the script has been requested to stop.
+Check if the script has been requested to stop. It is true while an OnStop callback
+runs and for the rest of the script's life after that, but main-thread APIs keep
+working until the stop grace period ends.
 
 ```py
 while not API.StopRequested:
@@ -151,6 +161,9 @@ while not API.StopRequested:
 ### `CancellationToken`
 
 **Type:** `CancellationTokenSource`
+
+Cancels main-thread dispatch to this script. Cancelled only when the script is torn
+down, so cleanup code can still use the API while it unwinds.
 
 
 ## Enums
@@ -484,7 +497,7 @@ if player.HitsMax - player.Hits > 10 or player.IsPoisoned:
 ---
 
 ### ClearLeftHand
-
+`(kr)`
 If you have an item in your left hand, move it to your backpack
 Sets API.Found to the item's serial.
 
@@ -496,12 +509,18 @@ if leftHand:
   API.SysMsg("Cleared left hand: " + leftHand.Name)
 ```
 
+**Parameters:**
+
+| Name | Type | Optional | Description |
+| --- | --- | --- | --- |
+| `kr` | `bool` | ✅ Yes | True to use the faster KR packet (not supported everywhere) |
+
 **Return Type:** `ApiItem` - The item that was in your hand
 
 ---
 
 ### ClearRightHand
-
+`(kr)`
 If you have an item in your right hand, move it to your backpack
 Sets API.Found to the item's serial.
 
@@ -512,6 +531,12 @@ rightHand = API.ClearRightHand()
 if rightHand:
   API.SysMsg("Cleared right hand: " + rightHand.Name)
 ```
+
+**Parameters:**
+
+| Name | Type | Optional | Description |
+| --- | --- | --- | --- |
+| `kr` | `bool` | ✅ Yes | True to use the faster KR packet (not supported everywhere) |
 
 **Return Type:** `ApiItem` - The item that was in your hand
 
@@ -692,7 +717,7 @@ Returns true if a gray menu was found and a response was sent.
 ---
 
 ### EquipItem
-`(serial)`
+`(serial, kr)`
 Attempt to equip an item. Layer is automatically detected.
 
 **Example:**
@@ -708,6 +733,7 @@ API.EquipItem(lefthand)
 | Name | Type | Optional | Description |
 | --- | --- | --- | --- |
 | `serial` | `uint` | ❌ No |  |
+| `kr` | `bool` | ✅ Yes | True to use the faster KR packet (not supported everywhere) |
 
 **Return Type:** `void` *(Does not return anything)*
 
@@ -2670,6 +2696,27 @@ Gets all currently open server-side gumps.
 
 ---
 
+### GetClientGumps
+`(typeFilter)`
+Gets all currently open client-side gumps.
+
+**Example:**
+
+```py
+for gump in API.GetClientGumps("WorldMap"):
+  API.SysMsg(f"{gump.X}, {gump.Y}")
+```
+
+**Parameters:**
+
+| Name | Type | Optional | Description |
+| --- | --- | --- | --- |
+| `typeFilter` | `string` | ✅ Yes | Optional case-insensitive partial match against the gump's type name |
+
+**Return Type:** `IList<ApiUiBaseGump>` - A list of wrapped client gumps matching the filter
+
+---
+
 ### WaitForGump
 `(ID, delay)`
 Wait for a server-side gump.
@@ -2968,9 +3015,14 @@ API.Pause(5)
 
 | Name | Type | Optional | Description |
 | --- | --- | --- | --- |
-| `seconds` | `double` | ❌ No |  |
+| `seconds` | `double` | ❌ No | How long to pause, in seconds. |
 
 **Return Type:** `void` *(Does not return anything)*
+
+**Raises:**
+
+- `OperationCanceledException` - The script is stopping.
+- `ArgumentOutOfRangeException` - `seconds` is negative.
 
 ---
 
@@ -4221,6 +4273,47 @@ API.SysMsg(f"Viewport at {vp.X},{vp.Y} size {vp.Width}x{vp.Height}")
 ```
 
 **Return Type:** `Rectangle` - A Rectangle with X, Y, Width and Height of the game viewport in screen pixels, or an empty Rectangle if the game scene is not active.
+
+---
+
+### GetWindowTitle
+
+Get the current text shown in the game window's title bar, without the
+TazUO name/version suffix. This includes any player name or title bar
+stats if those features are enabled.
+Returns an empty string when the window is showing its default title.
+
+**Example:**
+
+```py
+API.SysMsg(API.GetWindowTitle())
+```
+
+**Return Type:** `string` - The current title bar text, excluding the TazUO suffix.
+
+---
+
+### SetWindowTitle
+`(title)`
+Set the game window's title bar text.
+The TazUO name/version suffix is appended automatically. Passing null or an
+empty string restores the default title.
+Note: if title bar stats are enabled, they will overwrite this text on the
+next stat update.
+
+**Example:**
+
+```py
+API.SetWindowTitle("Farming")
+```
+
+**Parameters:**
+
+| Name | Type | Optional | Description |
+| --- | --- | --- | --- |
+| `title` | `string` | ❌ No | The text to show before the TazUO suffix. |
+
+**Return Type:** `void` *(Does not return anything)*
 
 ---
 

@@ -10,7 +10,7 @@ namespace ClassicUO.Configuration
     /// server and account are known (see <see cref="ProfileManager.LoadAccountSettings"/>) and persisted when
     /// leaving the account/server.
     /// </summary>
-    public sealed class AccountSettingsSave : JsonSave<AccountSettingsSave>, INotifyPropertyChanged
+    public sealed class AccountSettingsSave : JsonSave<AccountSettingsSave>, INotifyPropertyChanged, ISharedSettingsSave
     {
         protected override SettingsScope Scope => SettingsScope.Account;
 

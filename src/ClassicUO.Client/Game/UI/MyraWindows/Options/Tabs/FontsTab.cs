@@ -5,7 +5,6 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 
 namespace ClassicUO.Game.UI.MyraWindows.Options.Tabs;
 
@@ -106,7 +105,8 @@ public static class FontsTab
                 {
                     fontProp.Set(value);
                     onAfterUpdate();
-                }
+                },
+                fontProp.Scope
             );
 
             fontSizePropToUse = new Accessor<int>(
@@ -115,7 +115,8 @@ public static class FontsTab
                 {
                     fontSizeProp.Set(value);
                     onAfterUpdate();
-                }
+                },
+                fontSizeProp.Scope
             );
         }
         else
@@ -131,7 +132,7 @@ public static class FontsTab
                 TazLang.Get("mog_chattab_fonttab_size"),
                 5,
                 50,
-                new Accessor<float>(() => fontSizePropToUse.Get(), f => fontSizePropToUse.Set((int)f)),
+                new Accessor<float>(() => fontSizePropToUse.Get(), f => fontSizePropToUse.Set((int)f), fontSizePropToUse.Scope),
                 search: new SearchMetadata(label, Keywords: [TazLang.Get("mog_kw_size")]),
                 labelOnLeft: true
             )

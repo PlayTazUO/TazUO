@@ -2,6 +2,135 @@
 All notable changes to TazUO will be recorded here.
 
 ---
+
+## 12/22/26
+* ***Feature:*** House customization now remembers per server whether you last used the classic gump or the modern window and reopens that one next time - [P.R 1319](https://github.com/PlayTazUO/TazUO/pull/1319) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** Bulletin boards now have an alternative Myra window with a scrollable message list, read/reply/compose windows, and a button to switch between the classic gump and the modern window - the choice is remembered per server - [P.R 1319](https://github.com/PlayTazUO/TazUO/pull/1319) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** The modern paperdoll's top-right menu now uses the standard context menu, so it follows your context menu scale setting and stays on screen - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Auto resync on long pings no longer keeps attempting resyncs and printing "Possible connection hang, resync attempted" while the connection lost popup is showing - it now only runs while the socket is still connected - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** UltimaLive hash queries no longer crash with a `NullReferenceException` when the map being hashed is missing its map, staidx, or statics files - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** SQLite "disk I/O error" failures now quarantine and recreate the unusable database instead of crashing the client, matching the existing recovery for corrupt or unopenable databases - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Truncated or corrupt `skills.mul`/`Skills.idx` entries no longer crash startup with `EndOfStreamException` - invalid index entries are skipped and oversized entries are clamped to the available file data - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Character creation city selection no longer crashes with `IndexOutOfRangeException` when fewer than six maps are loaded, such as with custom `maps_layouts` - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** On servers with encryption, the Last Target macro on a land or static tile now works every time instead of only the first - [P.R 1315](https://github.com/PlayTazUO/TazUO/pull/1315) ([DavideRei](https://github.com/DavideRei))
+* ***Fix:*** Gump archives with more than 65,536 entries (custom shards, up to 0x12000 as UOFiddler) are now loaded and shown - equipment whose paperdoll gump falls past 0xFFFF is drawn on the paperdoll, and Equipconv.def rules pointing to such gumps are no longer dropped. The standard client files are unaffected - [P.R 1219](https://github.com/PlayTazUO/TazUO/pull/1219) ([DavideRei](https://github.com/DavideRei))
+
+## 12/21/26
+* ***Feature:*** The options window now shows small orange `[G]`, `[S]`, and `[A]` badges beside global, server, and account settings so you can tell at a glance where each setting is saved - [P.R 1313](https://github.com/PlayTazUO/TazUO/pull/1313) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Hues from 3000 up that exist in the loaded `hues.mul` now display as themselves on items, mobiles and overhead messages instead of falling back to hue 1 (black) - [P.R 1312](https://github.com/PlayTazUO/TazUO/pull/1312) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** The Legion API now has `API.GetClientGumps(typeFilter)` to list open client-side gumps as wrapped gump objects, with an optional case-insensitive partial match on the gump type name
+* ***Feature:*** Wrapped gumps now have `GetGumpType()` to get the underlying gump's type name
+
+## 12/20/26
+* ***Feature:*** Global, server, and account settings now reload in other running clients when one client saves them - [P.R 1307](https://github.com/PlayTazUO/TazUO/pull/1307) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** `Gargoyles Only` is now in the grid highlight preconfigured properties list
+* ***Feature:*** The world map context menu has a new `Only show players on the same map as you` toggle (off by default) that hides party, guild and EnhancedMap players on other facets instead of showing them as edge-pinned gray dots
+* ***Feature:*** The world map's Names/Healthbars submenu has a new `Hide names outside the map view` toggle (off by default) that hides names for players and members pinned at the map edge
+
+## 12/19/26
+* ***Fix:*** Map pins dragged while plotting a course are now sent to the server, so they keep their new position when the map is reopened - [P.R 1283](https://github.com/PlayTazUO/TazUO/pull/1283) ([DavideRei](https://github.com/DavideRei))
+
+## 12/18/26
+* ***Fix:*** Art previews in the Myra house customization window now show at full size instead of being scaled down to fit their cells - [P.R 1305](https://github.com/PlayTazUO/TazUO/pull/1305) ([bittiez](https://github.com/bittiez))
+
+## 12/17/26
+* ***Feature:*** Updated Myra/Fork to 1.6.8 and FontStashSharp to 1.6.1 - [P.R 1294](https://github.com/PlayTazUO/TazUO/pull/1294) ([yuval-po](https://github.com/yuval-po))
+* ***Feature:*** House customization now has an alternative Myra window that shows every category item in scrollable lists instead of pages, with dropdown story and floor visibility controls - both the classic gump and the new window have a button to switch between them - [P.R 1304](https://github.com/PlayTazUO/TazUO/pull/1304) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** First-time floor tile placements on a custom house's front steps row now persist after sync instead of disappearing - [P.R 1303](https://github.com/PlayTazUO/TazUO/pull/1303) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Skill groups in the standard skills window can be deleted with the Delete key again, and clearing a group's name and pressing Enter deletes the group - [P.R 1302](https://github.com/PlayTazUO/TazUO/pull/1302) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Deleting a custom house component on the front steps row (south edge) now sticks instead of reappearing after the next sync - [P.R 1300](https://github.com/PlayTazUO/TazUO/pull/1300) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** With `Use large container gumps` on, original-style containers no longer open and close without sounds - the large gump now uses the original gump's open and close sounds - [P.R 1299](https://github.com/PlayTazUO/TazUO/pull/1299) ([bittiez](https://github.com/bittiez))
+
+## 12/15/26
+* ***Fix:*** Incorrect validation for SOS Gump ID input - [P.R 1291](https://github.com/PlayTazUO/TazUO/pull/1291) ([yuval-po](https://github.com/yuval-po)) 
+
+## 12/12/26
+* ***Fix:*** Corpses respond to hover and clicks over their whole graphic, instead of only the part above their own tile - [P.R 1284](https://github.com/PlayTazUO/TazUO/pull/1284) ([DavideRei](https://github.com/DavideRei))
+* ***Feature:*** The EnhancedMap settings window now shows whether it is connected, and a connected session is marked with a green `[E.M]` next to the world map's coordinates - [P.R 1287](https://github.com/PlayTazUO/TazUO/pull/1287) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** A book page the client can't place no longer garbles the pages after it, and saving a page with characters that take 3 bytes in UTF-8 no longer fails - [P.R 1282](https://github.com/PlayTazUO/TazUO/pull/1282) ([DavideRei](https://github.com/DavideRei))
+* ***Feature:*** Optional Item drag padding (accessiblity feature) - - [P.R 1285](https://github.com/PlayTazUO/TazUO/pull/1285) ([yuval-po](https://github.com/yuval-po)) 
+* ***Fix:*** Index Out Of Range crash when a graphic is missing TileData
+* ***Fix:*** Players and NPCs that die with equipment on no longer play their death animation naked, with the clothes popping back only once the corpse appears - [P.R 1274](https://github.com/PlayTazUO/TazUO/pull/1274) ([DavideRei](https://github.com/DavideRei))
+* ***Fix:*** Text written in one book no longer ends up in the empty pages of another book edited later in the same session, where it was saved on the server - [P.R 1281](https://github.com/PlayTazUO/TazUO/pull/1281) ([DavideRei](https://github.com/DavideRei))
+
+## 12/11/26
+* ***Fix:*** Clicking the lower part of a server gump background that is only as tall as its frame corners now hits the background instead of falling through to whatever is drawn over it - [P.R 1280](https://github.com/PlayTazUO/TazUO/pull/1280) ([Jascen](https://github.com/Jascen))
+* ***Fix:*** Corpses now show equipment in the version `Equipconv.def` assigns to the wearer's body (for example female-cut armor on a female corpse) instead of the unconverted piece - [P.R 1275](https://github.com/PlayTazUO/TazUO/pull/1275) ([DavideRei](https://github.com/DavideRei))
+* ***Feature:*** Two new macro actions: `Pretarget` arms the target that the next target cursor from the server answers automatically - choose `Last Target` or `Selected Target` - and `Clear Pretarget` cancels a pending one - [P.R 1279](https://github.com/PlayTazUO/TazUO/pull/1279) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** With multiple clients connected to the web map, each browser tab now shows the client that opened it - its own character, facet, markers and mobiles - instead of the hosting client's, and one client changing facet no longer changes every other tab - [P.R 1278](https://github.com/PlayTazUO/TazUO/pull/1278) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** EnhancedMap chat now has its own window, opened from the world map's right-click menu, showing a rolling log of room messages with an input for sending your own - [P.R 1277](https://github.com/PlayTazUO/TazUO/pull/1277) ([bittiez](https://github.com/bittiez))
+
+## 12/10/26
+* ***Feature:*** The Gump Position Manager now has an `Auto Close` column - tick it to close a gump automatically whenever the server sends it, and untick it in the saved list to let the gump open again - [P.R 1273](https://github.com/PlayTazUO/TazUO/pull/1273)
+* ***Feature:*** The web map now supports multi-clienting: a client that cannot bind the web map port joins the client already hosting it and adds its own character to the map instead of failing on the busy port - if the hosting client disconnects a joined client takes over hosting, and a joined client's browser shows a notice and hides the host's journal - [P.R 1272](https://github.com/PlayTazUO/TazUO/pull/1272) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** Server gumps now support `{hitbox x y width height action param buttonID}` and `{onclick buttonID type param}` commands - `hitbox` draws nothing but acts as a button over its rectangle, while `onclick` makes the previously sent control behave as a button, so servers can make any gump art clickable - [P.R 1271](https://github.com/PlayTazUO/TazUO/pull/1271)
+* ***Feature:*** Original containers now honour the `Highlight low contrast items` option, drawing the chosen border, spotlight or full highlight behind items that blend into the container art just like grid containers - the option has moved to the general container options since it applies to both styles - [P.R 1269](https://github.com/PlayTazUO/TazUO/pull/1269)
+* ***Feature:*** Screenshots are now two rebindable hotkeys in the hotkey manager, under a new Screenshots category - `Take a screenshot` (default `PrintScreen`) captures the full screen and `Screenshot hovered tooltip or window` (default `Ctrl+PrintScreen`) captures the current tooltip or the control under the cursor - [P.R 1270](https://github.com/PlayTazUO/TazUO/pull/1270) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** Action hotkeys can now be bound to the mouse wheel (with optional Ctrl/Shift/Alt), not just keys, mouse buttons and controller buttons - this covers action bar and counter cells, script toggle hotkeys and the screenshot hotkeys above - [P.R 1270](https://github.com/PlayTazUO/TazUO/pull/1270) ([bittiez](https://github.com/bittiez))
+
+## 12/09/26
+* ***Fix:*** Several bugs in Script Constants Editor Window and missing C# support - [P.R 1265](https://github.com/PlayTazUO/TazUO/pull/1265) ([yuval-po](https://github.com/yuval-po))
+
+
+## 12/08/26
+* ***Fix:*** Spell name display no longer replaces the wrong part of the message when a spell's localized name is the same length as the `{spell}` placeholder, so Bombard shows `Corp Por Ylem [Bombard]` instead of `Bombardr Ylem [{spell}]`
+* ***Feature:*** The marker manager now shows a `Convert to correct .map format` button on every UOAM `.map` tab - it raises each marker's facet by one to repair files that were hand-edited while TazUO read that field as a direct map index. The button's tooltip explains the format and warns that a file already in the correct format will be pushed one map too far - [P.R 1268](https://github.com/PlayTazUO/TazUO/pull/1268) ([TazmanianTad](https://github.com/TazmanianTad))
+* ***Feature:*** The new status gump styles now have a stat lock button beside the buff button - it opens a quick options window showing whether Strength, Dexterity and Intelligence are free to rise, free to fall or locked, with a dropdown per stat that applies a new choice to the server immediately
+* ***Feature:*** The buff gump button on every status bar now has an `Open Buff Gump` tooltip
+
+## 12/06/26
+* ***Fix:*** A stopping Legion script no longer blocks for the full `NameAndProps` timeout when waiting on item or mobile properties - `item.NameAndProps(wait=True)` now aborts with the script like `API.ItemNameAndProps` did, since both share one implementation
+* ***Fix:*** Stopping a Legion script now reliably tears it down - a thread that exits on its own during the detach grace period no longer leaves the script stuck as a running entry that cannot be restarted, and a failure during teardown (engine shutdown, gump cleanup, stop tokens) can no longer leave the script half-detached
+
+## 12/05/26
+* ***Fix:*** Grid highlight rules with `Allow extra properties` turned off now require every recognized property to meet its configured minimum value too - previously a property below its minimum could still let an item match when its rule was optional
+* ***Fix:*** Receiving the death screen packet no longer crashes with a `NullReferenceException` when the player is not set or no profile is loaded
+* ***Fix:*** Loading a custom or repacked `.uop` file that contains duplicate index entries no longer crashes with `Argument_AddingDuplicateWithKey` (seen with `artLegacyMUL.uop`) - a repeated hash now uses the later entry instead of throwing
+
+## 12/04/26
+* ***Feature:*** Auto loot and Scavenger's `Add Manual Entry` now opens in its own dialog instead of expanding a row inside the assistant window, keeping that window uncluttered
+* ***Fix:*** Labeled inputs in quick options windows are now aligned to a common label width, so rows with wider input boxes no longer start further right than the others
+* ***Feature:*** Auto loot and Scavenger now ask for confirmation before adding an entry that filters nothing (any graphic, any hue, no regex), since such an entry matches every item the agent sees - cancelling leaves the add form filled in so the filters can be narrowed
+* ***Feature:*** Auto loot and Scavenger's `Import from Character` control is now a searchable dropdown in the action row, listing each character with their entry count - picking one imports that character's list immediately
+* ***Legion:*** Item and mobile wrappers now compare by serial, so `item1 == item2` is true when they refer to the same in-world object even if the two were obtained from separate API calls, and they can be used as set/dict keys - `is` still checks whether they are the same Python object
+* ***Fix:*** Party chat now shows the sender's name when the member is out of range or on another facet, including after they relog - the name is remembered from when they were last seen and refreshed from the party status packets the server sends for members that are not loaded
+
+## 12/03/26
+* ***Feature:*** Scavenger lists are now per character instead of shared across every character on a server, and the Scavenger tab has an `Import from Character` option to bring another character's entries into the selected list. Existing server-wide lists are copied to every character on the server the first time the client loads them, so nothing is lost
+* ***Feature:*** Grid highlight configs can now match item names and properties with regular expressions - prefix an item name, property, disqualifying property or rarity filter with `$` (for example `$ring of`) to match it as a case-insensitive regex, while entries without the prefix still match literally
+* ***Fix:*** Grid highlight rules with `Allow extra properties` turned off no longer match items carrying skill bonuses that are not in the rule - skill lines (including skills a server adds or renames) are now counted as item properties, can be configured as properties themselves, and appear in the property suggestion list
+
+## 11/28/26
+* ***Legion:*** Script shutdown is now graceful: `API.StopRequested` becomes true while an `OnStop` callback runs, and the main-thread cancellation token is only cancelled when the script is torn down - so `API.SysMsg` and other main-thread calls still work inside `OnStop`, `with` and `try-finally` cleanup
+* ***Legion:*** `API.Pause` and blocking API waits now abort when the `OnStop` grace period ends instead of as soon as a stop is requested, letting cleanup code use the API during the grace window (up to 5 seconds)
+* ***Legion:*** Exceptions raised by script callbacks now propagate to the script runner instead of being swallowed, so cleanup still runs and C# callback errors report the original exception rather than a reflection wrapper
+* ***Fix:*** `API.WaitForTarget` and `API.WaitForGump` now return `false` when a script stop aborts the wait, while still returning `true` when the target or gump is present
+
+## 11/26/26
+* ***Legion:*** Added `API.GetWindowTitle()` and `API.SetWindowTitle(title)` to read and set the game window's title bar text - the getter omits the TazUO name/version suffix, an empty or null title restores the default, and the suffix is still appended automatically
+* ***Legion:*** Gump controls now expose `Bounds`, a settable `ApiRect` carrying `X`, `Y`, `Width` and `Height` - reading it takes one main-thread call and assigning it applies all four in a single non-blocking task, instead of four separate property accesses
+* ***Fix:*** A custom house component can now be erased, replaced or eyedropped on the tile it was just placed on - a press on the last placed tile was being swallowed, so it could only be removed or replaced after placing something else elsewhere
+* ***Fix:*** Auto-open corpses no longer wastes an object-delay cycle on a corpse that is out of range or already gone by the time it is dequeued - the queue now runs the next queued corpse the same tick instead
+* ***Fix:*** Uncommon crash upon receiving a chat message during shutdown - [P.R 1246](https://github.com/PlayTazUO/TazUO/pull/1246) ([yuval-po](https://github.com/yuval-po))
+
+## 11/23/26
+* ***Legion:*** Gump controls now expose `X`, `Y`, `Width`, `Height`, `Alpha`, `Tooltip`, `EntityTooltip` and `AcceptMouseInput` as directly settable properties (e.g. `label.X = 55`), avoiding the returned wrapper per assignment when building or laying out controls
+* ***Fix:*** UltimaLive blocks at the end of the map or statics file are no longer resent by the server at each query, removing the last static of a block now removes it from the screen, and a live map update received before a facet's first block query no longer throws a `NullReferenceException` - [P.R 1238](https://github.com/PlayTazUO/TazUO/pull/1238) ([DavideRei](https://github.com/DavideRei))
+* ***Fix:*** Blocking Legion API calls that wait on the client (target, gump and pathfinding waits) no longer take up to a full frame to return at high frame rates - the main thread queue is now serviced at the start of each update, again right after network packets are processed, and during the idle time that used to be a plain sleep
+* ***Fix:*** The Script Manager's menu bar (Menu, Add, search) now stays pinned at the top of the window - only the script and group list scrolls, instead of the whole window contents including the menu bar
+* ***Fix:*** Modern windows only show the reset-to-auto-size button in the title bar once they have been manually resized (or restored with a previously saved size), and it disappears again when clicked so the window is back to auto sizing
+
+## 11/19/26
+* ***Feature:*** New `Hovered nameplates follow their mobile` option in the nameplate settings, off by default - when on, a hovered nameplate keeps following its mobile while you or it walks, instead of staying under the mouse - [P.R 1220](https://github.com/PlayTazUO/TazUO/pull/1220) ([DavideRei](https://github.com/DavideRei))
+* ***Legion:*** Modern gumps now expose `GetMinWidth`/`SetMinWidth` and `GetMinHeight`/`SetMinHeight`, so the minimum resize size can be read and changed after creation instead of only at creation time
+* ***Legion:*** Gump text boxes now expose `MeasuredSize`, returning the renderer-measured text width (`MeasuredSize.X`) and height (`MeasuredSize.Y`) in pixels
+* ***Legion:*** Added `API.Gumps.CreateGumpExternalImage` to display an image downloaded from a URL, with `ApiUiExternalUrlImage.LoadImageFromUrl` to change the image after creation
+* ***Feature:*** External images (`CreateGumpExternalImage`, poll images) now accept inline `data:` URIs as well as URLs, so an image can be supplied without a web host - both base64 and percent-encoded payloads are supported
+* ***Fix:*** Gump external images no longer create their GPU texture from a background thread - downloading and decoding bytes still happen off the game loop, but texture creation is queued to the main thread instead of racing with rendering
+
+## 11/18/26
+* ***Fix:*** Scrollbars on the shop and skills gumps no longer sit too far to the right - the bar position was being recomputed every frame from the padded scroll area width, and the offset is now scaled with the gump so scaled gumps stay aligned too
+
 ## 11/16/26
 * ***Fix:*** Autoloot no longer re-scans every item in a corpse for each item event and no longer re-scans every in-range corpse on every step - opening many corpses no longer causes noticeable stalls
 * ***Fix:*** Item moves rejected by the server now report completion for the canceled queued actions, so autoloot no longer leaves items marked as in-flight or gets stuck on its pending count
@@ -21,9 +150,6 @@ All notable changes to TazUO will be recorded here.
 
 ## 11/13/26
 * ***Fix:*** The weather start message shows again when the same weather returns after the previous one ended on its own timer or with a zero-intensity packet - those endings now count as a stop. With the classic weather, the same weather arriving after its timer ran out is no longer dropped as still active
-
-## 11/13/26
-* ***Fix:*** Gump archives with more than 65,536 entries (custom shards, up to 0x12000 as UOFiddler) are now loaded and shown - equipment whose paperdoll gump falls past 0xFFFF is drawn on the paperdoll, and Equipconv.def rules pointing to such gumps are no longer dropped. The standard client files are unaffected - [P.R 1219](https://github.com/PlayTazUO/TazUO/pull/1219) ([DavideRei](https://github.com/DavideRei))
 
 ## 11/09/26
 * ***Fix:*** Item moves rejected by the server now remove the item from the move queue and return it to where it came from - queued loot/organizer/script moves no longer keep retrying a rejected item or leave it stuck after a denied pickup or drop

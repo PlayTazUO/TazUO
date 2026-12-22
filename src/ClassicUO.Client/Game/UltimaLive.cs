@@ -262,22 +262,23 @@ namespace ClassicUO.Game
 
                                 //update lookup AND index length on disk
                                 _UL._filesIdxStatics[mapId].WriteArray(block * 12, idxData);
-
-                            world.Map.InvalidateStreamBlockCache(block);
-
-                            _UL._ULMap.ReloadBlock(mapId, block);
-
-                            _pendingChunkReloads.Add(block);
-                            if (_pendingChunkReloads.Count == 1)
-                            {
-                                _pendingChunkReloadStartTicks = Time.Ticks;
-                            }
                         }
 
+                        //also for an emptied block: until it is reloaded, its removed statics stay in the map and on screen
+                        world.Map.InvalidateStreamBlockCache(block);
+
+                        _UL._ULMap.ReloadBlock(mapId, block);
+
+                        _pendingChunkReloads.Add(block);
+                        if (_pendingChunkReloads.Count == 1)
+                        {
+                            _pendingChunkReloadStartTicks = Time.Ticks;
+                        }
 
                         //instead of recalculating the CRC block 2 times, in case of terrain + statics update, we only set the actual block to ushort maxvalue, so it will be recalculated on next hash query
                         //also the server should always send FIRST the landdata packet, and only AFTER land the statics packet
-                        _UL.MapCRCs[mapId][block] = ushort.MaxValue;
+                        if (_UL.MapCRCs[mapId] != null)
+                            _UL.MapCRCs[mapId][block] = ushort.MaxValue;
                     }
 
                     break;
@@ -497,7 +498,8 @@ namespace ClassicUO.Game
                 world.Map.InvalidateStreamBlockCache(block);
 
                 //instead of recalculating the CRC block 2 times, in case of terrain + statics update, we only set the actual block to ushort maxvalue, so it will be recalculated on next hash query
-                _UL.MapCRCs[mapId][block] = ushort.MaxValue;
+                if (_UL.MapCRCs[mapId] != null)
+                    _UL.MapCRCs[mapId][block] = ushort.MaxValue;
                 int blockX = block / mapHeightInBlocks, blockY = block % mapHeightInBlocks;
                 int minx = Math.Max(0, blockX - 1), miny = Math.Max(0, blockY - 1);
                 blockX = Math.Min(mapWidthInBlocks, blockX + 1);
@@ -612,34 +614,51 @@ namespace ClassicUO.Game
 
         private static ushort GetBlockCrc(World world, uint block)
         {
-            int mapId = world.Map.Index;
+            int mapId = world?.Map?.Index ?? -1;
 
+            if (_UL == null || _UL._filesMap == null || mapId < 0 || mapId >= _UL._filesMap.Length)
+            {
+                return 0;
+            }
+
+            // A map can be missing its staidx/statics files (for example a custom or
+            // incomplete data set), in which case it simply has no statics for this block.
             ULFileMul staidxReader = _UL._filesIdxStatics[mapId];
-            long staidxBase = block * 12;
-            uint lookup = staidxReader.ReadAt<uint>(staidxBase);
-            int byteCount = Math.Max(0, staidxReader.ReadAt<int>(staidxBase + 4));
+            uint lookup = 0xFFFFFFFF;
+            int byteCount = 0;
+
+            if (staidxReader != null)
+            {
+                long staidxBase = block * 12;
+                lookup = staidxReader.ReadAt<uint>(staidxBase);
+                byteCount = Math.Max(0, staidxReader.ReadAt<int>(staidxBase + 4));
+            }
 
             byte[] blockData = new byte[LAND_BLOCK_LENGTH + byteCount];
 
             //we prevent the system from reading beyond the end of file, causing an exception, if the data isn't there, we don't read it and leave the array blank, simple...
             ULFileMul mapReader = _UL._filesMap[mapId];
-            long mapBase = block * 196 + 4;
 
-            //preserve the original bounds check (mapBase + x + 1 >= Length) which stops before the file's final byte
-            int mapBytes = (int)Math.Min(LAND_BLOCK_LENGTH, Math.Max(0, mapReader.Length - mapBase - 1));
-
-            if (mapBytes > 0)
+            if (mapReader != null)
             {
-                mapReader.ReadAt(mapBase, blockData.AsSpan(0, mapBytes));
+                long mapBase = block * 196 + 4;
+
+                //a block can end exactly at EOF, so all the Length - offset bytes are readable, the last one included
+                int mapBytes = (int)Math.Min(LAND_BLOCK_LENGTH, Math.Max(0, mapReader.Length - mapBase));
+
+                if (mapBytes > 0)
+                {
+                    mapReader.ReadAt(mapBase, blockData.AsSpan(0, mapBytes));
+                }
             }
 
             if (lookup != 0xFFFFFFFF && byteCount > 0)
             {
                 ULFileMul staticsReader = _UL._filesStatics[mapId];
 
-                if (lookup < staticsReader.Length)
+                if (staticsReader != null && lookup < staticsReader.Length)
                 {
-                    int staticsBytes = (int)Math.Min(byteCount, staticsReader.Length - lookup - 1);
+                    int staticsBytes = (int)Math.Min(byteCount, staticsReader.Length - lookup);
 
                     if (staticsBytes > 0)
                     {

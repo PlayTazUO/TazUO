@@ -50,6 +50,15 @@ Used internally by the scripting system to access the actual game object.
 *No enums found.*
 
 ## Methods
+### GetGumpType
+
+Gets the runtime type name of the underlying gump, e.g. "WorldMapGump".
+Used in python API
+
+**Return Type:** `string` - The gump's runtime type name
+
+---
+
 ### SetInScreen
 
 Ensures the gump is fully visible within the screen boundaries.
