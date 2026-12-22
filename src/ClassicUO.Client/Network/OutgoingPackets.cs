@@ -516,7 +516,7 @@ namespace ClassicUO.Network
             writer.Dispose();
         }
 
-        public static void Send_PickUpRequest(this AsyncNetClient socket, uint serial, ushort count)
+        public static bool Send_PickUpRequest(this AsyncNetClient socket, uint serial, ushort count)
         {
             const byte ID = 0x07;
 
@@ -543,11 +543,12 @@ namespace ClassicUO.Network
                 writer.WriteZero(length - writer.BytesWritten);
             }
 
-            socket.Send(writer.BufferWritten);
+            bool sent = socket.Send(writer.BufferWritten);
             writer.Dispose();
+            return sent;
         }
 
-        public static void Send_DropRequest_Old
+        public static bool Send_DropRequest_Old
         (
             this AsyncNetClient socket,
             uint serial,
@@ -585,11 +586,12 @@ namespace ClassicUO.Network
                 writer.WriteZero(length - writer.BytesWritten);
             }
 
-            socket.Send(writer.BufferWritten);
+            bool sent = socket.Send(writer.BufferWritten);
             writer.Dispose();
+            return sent;
         }
 
-        public static void Send_DropRequest
+        public static bool Send_DropRequest
         (
             this AsyncNetClient socket,
             uint serial,
@@ -629,11 +631,12 @@ namespace ClassicUO.Network
                 writer.WriteZero(length - writer.BytesWritten);
             }
 
-            socket.Send(writer.BufferWritten);
+            bool sent = socket.Send(writer.BufferWritten);
             writer.Dispose();
+            return sent;
         }
 
-        public static void Send_EquipRequest(this AsyncNetClient socket, uint serial, Layer layer, uint container)
+        public static bool Send_EquipRequest(this AsyncNetClient socket, uint serial, Layer layer, uint container)
         {
             const byte ID = 0x13;
 
@@ -661,8 +664,9 @@ namespace ClassicUO.Network
                 writer.WriteZero(length - writer.BytesWritten);
             }
 
-            socket.Send(writer.BufferWritten);
+            bool sent = socket.Send(writer.BufferWritten);
             writer.Dispose();
+            return sent;
         }
 
         public static void Send_ChangeWarMode(this AsyncNetClient socket, bool state)

@@ -972,12 +972,11 @@ internal static class GameActions
         Client.Game.UO.GameCursor.ItemHold.Clear();
         Client.Game.UO.GameCursor.ItemHold.Set(item, (ushort)amount, offset);
         Client.Game.UO.GameCursor.ItemHold.IsGumpTexture = isGump;
-        Client.Game.UO.GameCursor.ItemHold.PickupSent = sendPickup;
 
-        if (sendPickup)
+        if (sendPickup && Socket.Send_PickUpRequest(item, (ushort)amount))
         {
+            Client.Game.UO.GameCursor.ItemHold.PickupSent = true;
             PendingItemMoveTracker.Instance.RecordPickup(item.Serial, ItemMoveSource.Capture(item));
-            Socket.Send_PickUpRequest(item, (ushort)amount);
 
             // Even when manual queueing is disabled, keep the action queue timer in sync so forced-queue actions remain properly spaced.
             if (!skipQueue)
@@ -1014,15 +1013,6 @@ internal static class GameActions
             int amount = wasHeld ? itemHold.Amount : -1;
             ScriptRecorder.Instance.RecordDragDrop(sourceSerial, container, amount, x, y);
 
-            // Only mirror the drop onto the hold when we were actually holding the item. Forced
-            // drops sent by the move queue never populate ItemHold, and marking a stale hold as
-            // dropped would make the deny handler treat unrelated rejections as manual moves.
-            if (wasHeld)
-            {
-                itemHold.Enabled = false;
-                itemHold.Dropped = true;
-            }
-
             if (ProfileManager.CurrentProfile.QueueManualItemMoves && !force && wasHeld && !pickupSent)
             {
                 itemHold.Clear();
@@ -1036,24 +1026,44 @@ internal static class GameActions
             // A queued pickup can be held locally without ever reaching the server; lift it before
             // dropping so the server actually releases the cursor item.
             if (wasHeld && !pickupSent)
-                Socket.Send_PickUpRequest(serial, (ushort)(amount > 0 ? amount : 1));
+            {
+                pickupSent = Socket.Send_PickUpRequest(serial, (ushort)(amount > 0 ? amount : 1));
 
-            PendingItemMoveTracker.Instance.RecordStage(serial, snapshot, PendingMoveStage.Drop);
+                if (pickupSent)
+                {
+                    itemHold.PickupSent = true;
+                    PendingItemMoveTracker.Instance.RecordPickup(serial, snapshot);
+                }
+            }
 
-            SendDropPacket(serial, x, y, z, container);
+            bool dropSent = SendDropPacket(serial, x, y, z, container);
+
+            if (dropSent)
+            {
+                // Only mirror the drop onto the hold when we were actually holding the item. Forced
+                // drops sent by the move queue never populate ItemHold, and marking a stale hold as
+                // dropped would make the deny handler treat unrelated rejections as manual moves.
+                if (wasHeld)
+                {
+                    itemHold.Enabled = false;
+                    itemHold.Dropped = true;
+                }
+
+                PendingItemMoveTracker.Instance.RecordStage(serial, snapshot, PendingMoveStage.Drop);
+            }
 
             // Even when manual queueing is disabled, keep the action queue timer in sync so forced-queue actions remain properly spaced.
             // 'force' drops come from the queue itself (MoveRequest.Execute), which already manages the cooldown.
-            if (!force)
+            if (!force && dropSent)
                 GlobalActionCooldown.BeginCooldown();
         }
     }
 
-    internal static void SendDropPacket(uint serial, int x, int y, int z, uint container)
+    internal static bool SendDropPacket(uint serial, int x, int y, int z, uint container)
     {
         if (Client.Game.UO.Version >= ClientVersion.CV_6017)
         {
-            Socket.Send_DropRequest(
+            return Socket.Send_DropRequest(
                 serial,
                 (ushort)x,
                 (ushort)y,
@@ -1062,16 +1072,14 @@ internal static class GameActions
                 container
             );
         }
-        else
-        {
-            Socket.Send_DropRequest_Old(
-                serial,
-                (ushort)x,
-                (ushort)y,
-                (sbyte)z,
-                container
-            );
-        }
+
+        return Socket.Send_DropRequest_Old(
+            serial,
+            (ushort)x,
+            (ushort)y,
+            (sbyte)z,
+            container
+        );
     }
 
     /// <summary>
@@ -1082,7 +1090,8 @@ internal static class GameActions
     /// <param name="backpack">Backpack serial to receive the recovered item.</param>
     internal static void RecoverStuckCursorItem(uint serial, uint backpack)
     {
-        SendDropPacket(serial, 0xFFFF, 0xFFFF, 0, backpack);
+        if (SendDropPacket(serial, 0xFFFF, 0xFFFF, 0, backpack))
+            PendingItemMoveTracker.Instance.RecordRecoveryDrop(serial);
     }
 
     internal static void Equip(World world, uint container = 0)
@@ -1100,18 +1109,28 @@ internal static class GameActions
             ScriptRecorder.Instance.RecordEquipItem(itemHold.Serial, (Layer)itemHold.ItemData.Layer);
 
             ItemMoveSource snapshot = itemHold.ToMoveSource();
+            bool pickupSent = itemHold.PickupSent;
 
-            if (!itemHold.PickupSent)
-                Socket.Send_PickUpRequest(itemHold.Serial, itemHold.Amount);
+            if (!pickupSent)
+            {
+                pickupSent = Socket.Send_PickUpRequest(itemHold.Serial, itemHold.Amount);
 
-            PendingItemMoveTracker.Instance.RecordStage(itemHold.Serial, snapshot, PendingMoveStage.Equip);
-            Socket.Send_EquipRequest(itemHold.Serial, (Layer)itemHold.ItemData.Layer, container);
+                if (pickupSent)
+                {
+                    itemHold.PickupSent = true;
+                    PendingItemMoveTracker.Instance.RecordPickup(itemHold.Serial, snapshot);
+                }
+            }
 
-            itemHold.Enabled = false;
-            itemHold.Dropped = true;
+            if (Socket.Send_EquipRequest(itemHold.Serial, (Layer)itemHold.ItemData.Layer, container))
+            {
+                PendingItemMoveTracker.Instance.RecordStage(itemHold.Serial, snapshot, PendingMoveStage.Equip);
+                itemHold.Enabled = false;
+                itemHold.Dropped = true;
 
-            // Even when manual queueing is disabled, keep the action queue timer in sync so forced-queue actions remain properly spaced.
-            GlobalActionCooldown.BeginCooldown();
+                // Even when manual queueing is disabled, keep the action queue timer in sync so forced-queue actions remain properly spaced.
+                GlobalActionCooldown.BeginCooldown();
+            }
         }
     }
 
@@ -1130,13 +1149,14 @@ internal static class GameActions
         if (backpack == null)
             return;
 
-        ItemMoveSource heldSnapshot = itemHold.ToMoveSource();
+        bool localOnlyHold = ProfileManager.CurrentProfile.QueueManualItemMoves && !itemHold.PickupSent;
+        ItemMoveSource? equipSource = localOnlyHold ? itemHold.ToMoveSource() : null;
 
         // With manual moves off the held item already sits on the server's cursor, which would make
         // the queued unequip's pickup fail. Drop it into the backpack to free the cursor; the queued
         // equip then picks it back up. With manual moves on and no server pickup, the pickup is
         // deferred to the queue, so there is no server cursor to clear.
-        if (ProfileManager.CurrentProfile.QueueManualItemMoves && !itemHold.PickupSent)
+        if (localOnlyHold)
             itemHold.Clear();
         else
             DropItem(heldSerial, 0xFFFF, 0xFFFF, 0, backpack.Serial);
@@ -1157,7 +1177,7 @@ internal static class GameActions
             );
 
         ObjectActionQueue.Instance.Enqueue(
-            new MoveRequest(heldSerial, container, layer: layer, moveType: MoveType.Equip, source: heldSnapshot).ToObjectActionQueueItem(),
+            new MoveRequest(heldSerial, container, layer: layer, moveType: MoveType.Equip, source: equipSource).ToObjectActionQueueItem(),
             ActionPriority.EquipItem
         );
     }

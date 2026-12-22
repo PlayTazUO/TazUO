@@ -1,6 +1,7 @@
 #nullable enable
 
 using ClassicUO.Game;
+using ClassicUO.UnitTests.Fixtures;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Managers.Structs;
 using FluentAssertions;
@@ -8,6 +9,7 @@ using Xunit;
 
 namespace ClassicUO.UnitTests.Game.Managers;
 
+[Collection(WorldStateCollection.Name)]
 public class PendingItemMoveTrackerTest
 {
     private const uint FirstItem = 0x40000001;
@@ -29,7 +31,7 @@ public class PendingItemMoveTrackerTest
             oldest.Should().NotBeNull();
             oldest!.Serial.Should().Be(FirstItem);
             oldest.Stage.Should().Be(PendingMoveStage.Drop);
-            oldest.Source.Container.Should().Be(0x40000010);
+            oldest.Source!.Value.Container.Should().Be(0x40000010);
 
             PendingItemMove? next = tracker.TakeOldest();
             next.Should().NotBeNull();
@@ -84,12 +86,117 @@ public class PendingItemMoveTrackerTest
             tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
             tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
 
-            tracker.ConfirmOldest(PendingMoveStage.Drop).Should().Be(FirstItem);
+            tracker.ConfirmOldestDrop().Should().Be(FirstItem);
 
             PendingItemMove? remaining = tracker.TakeOldest();
             remaining.Should().NotBeNull();
             remaining!.Serial.Should().Be(SecondItem);
             remaining.Stage.Should().Be(PendingMoveStage.Pickup);
+        }
+        finally
+        {
+            tracker.Clear();
+        }
+    }
+
+
+
+    [Fact]
+    public void TakeOldestPickup_RestoresPreviouslyHeldSerialForRecovery()
+    {
+        PendingItemMoveTracker tracker = PendingItemMoveTracker.Instance;
+        tracker.Clear();
+
+        try
+        {
+            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
+            tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
+            tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
+
+            tracker.TakeOldest()!.Serial.Should().Be(FirstItem);
+
+            PendingItemMove? rejected = tracker.TakeOldest();
+            rejected.Should().NotBeNull();
+            rejected!.Stage.Should().Be(PendingMoveStage.Pickup);
+            tracker.LastHeldSerial.Should().Be(FirstItem);
+        }
+        finally
+        {
+            tracker.Clear();
+        }
+    }
+
+    [Fact]
+    public void ConfirmPlacement_PrefersPlacementEntryOverLaterEquipForSameItem()
+    {
+        PendingItemMoveTracker tracker = PendingItemMoveTracker.Instance;
+        tracker.Clear();
+
+        try
+        {
+            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
+            tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
+            tracker.RecordStage(FirstItem, Source(FirstItem, 0x40000010), PendingMoveStage.Equip);
+
+            tracker.ConfirmPlacement(FirstItem).Should().Be(PendingMoveStage.Drop);
+
+            PendingItemMove? remaining = tracker.TakeOldest();
+            remaining.Should().NotBeNull();
+            remaining!.Stage.Should().Be(PendingMoveStage.Equip);
+        }
+        finally
+        {
+            tracker.Clear();
+        }
+    }
+
+    [Fact]
+    public void ConfirmOldestDrop_ConsumesPlacementTombstoneBeforeLaterDrop()
+    {
+        PendingItemMoveTracker tracker = PendingItemMoveTracker.Instance;
+        tracker.Clear();
+
+        try
+        {
+            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
+            tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
+            tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
+            tracker.RecordStage(SecondItem, null, PendingMoveStage.Drop);
+
+            tracker.ConfirmPlacement(FirstItem).Should().Be(PendingMoveStage.Drop);
+            tracker.ConfirmOldestDrop().Should().Be(FirstItem);
+
+            PendingItemMove? remaining = tracker.TakeOldest();
+            remaining.Should().NotBeNull();
+            remaining!.Serial.Should().Be(SecondItem);
+            remaining.Stage.Should().Be(PendingMoveStage.Drop);
+        }
+        finally
+        {
+            tracker.Clear();
+        }
+    }
+
+    [Fact]
+    public void RecordRecoveryDrop_ParticipatesInOrderWithoutRestoreSnapshot()
+    {
+        PendingItemMoveTracker tracker = PendingItemMoveTracker.Instance;
+        tracker.Clear();
+
+        try
+        {
+            tracker.RecordRecoveryDrop(FirstItem);
+            tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
+
+            PendingItemMove? oldest = tracker.TakeOldest();
+            oldest.Should().NotBeNull();
+            oldest!.Serial.Should().Be(FirstItem);
+            oldest.Stage.Should().Be(PendingMoveStage.Drop);
+            oldest.Source.Should().BeNull();
+
+            PendingItemMove? remaining = tracker.TakeOldest();
+            remaining.Should().NotBeNull();
+            remaining!.Serial.Should().Be(SecondItem);
         }
         finally
         {

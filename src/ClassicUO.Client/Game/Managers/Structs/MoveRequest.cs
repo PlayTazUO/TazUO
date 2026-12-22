@@ -46,15 +46,17 @@ public readonly struct MoveRequest
         Z = z;
         Layer = layer;
 
-        Item item = World.Instance != null ? World.Instance.Items.Get(Serial) : null;
-
-        if (Amount == 0 && item != null)
-            Amount = item.Amount;
+        if (Amount == 0)
+        {
+            Item item = World.Instance != null ? World.Instance.Items.Get(Serial) : null;
+            if (item != null)
+                Amount = item.Amount;
+        }
 
         if (Amount == 0)
             Amount = 1;
 
-        Source = source ?? (item != null ? ItemMoveSource.Capture(item) : null);
+        Source = source;
     }
 
     public uint Serial { get; }
@@ -69,25 +71,41 @@ public readonly struct MoveRequest
     public int Z { get; }
     public Layer Layer { get; }
 
-    /// <summary>Snapshot of the item before the queued move was created, used if the server rejects it.</summary>
+    /// <summary>
+    /// Explicit snapshot supplied when the item was already removed locally; null falls back to the
+    /// item's location when the move executes.
+    /// </summary>
     public ItemMoveSource? Source { get; }
 
     public void Execute()
     {
-        PendingItemMoveTracker.Instance.RecordStage(
-            Serial,
-            Source,
-            _moveType == MoveType.Move ? PendingMoveStage.Drop : PendingMoveStage.Equip
-        );
+        ItemMoveSource? source = Source ?? CaptureSource();
 
-        ObjectActionQueue.Instance.OnMoveStarted(this);
+        ObjectActionQueue.Instance.OnMoveStarted(this, source);
 
-        AsyncNetClient.Socket.Send_PickUpRequest(Serial, Amount);
+        bool pickupSent = AsyncNetClient.Socket.Send_PickUpRequest(Serial, Amount);
 
-        if(_moveType == MoveType.Move)
+        if (pickupSent)
+            PendingItemMoveTracker.Instance.RecordPickup(Serial, source);
+
+        if (_moveType == MoveType.Move)
+        {
             GameActions.DropItem(Serial, X, Y, Z, Destination, true);
+        }
         else
-            AsyncNetClient.Socket.Send_EquipRequest(Serial, Layer, Destination);
+        {
+            bool equipSent = AsyncNetClient.Socket.Send_EquipRequest(Serial, Layer, Destination);
+
+            if (pickupSent && equipSent)
+                PendingItemMoveTracker.Instance.RecordStage(Serial, source, PendingMoveStage.Equip);
+        }
+    }
+
+    private ItemMoveSource? CaptureSource()
+    {
+        Item item = World.Instance != null ? World.Instance.Items.Get(Serial) : null;
+
+        return item != null ? ItemMoveSource.Capture(item) : null;
     }
 
     public static MoveRequest? ToLootBag(uint serial)
@@ -168,7 +186,17 @@ public readonly struct ItemMoveSource
         Item item = world.Items.Get(Serial);
 
         // Pickup was rejected before the item left its place, so the client's model is still correct.
-        if (item != null && !item.IsDestroyed && item.Container == Container && item.X == X && item.Y == Y && item.Z == Z)
+        // Ground items need the tile pass below even when coordinates match: pickup unlinks them
+        // from the tile without changing X/Y/Z.
+        if (
+            item != null
+            && !item.IsDestroyed
+            && SerialHelper.IsValid(Container)
+            && item.Container == Container
+            && item.X == X
+            && item.Y == Y
+            && item.Z == Z
+        )
             return;
 
         item = world.GetOrCreateItem(Serial);

@@ -16,7 +16,7 @@ internal static class EquipItem
 
         uint serial = p.ReadUInt32BE();
 
-        PendingItemMoveTracker.Instance.Confirm(serial);
+        PendingItemMoveTracker.Instance.ConfirmStage(serial, PendingMoveStage.Equip);
         ObjectActionQueue.Instance.ClearPendingMove(serial);
 
         ItemHold itemHold = Client.Game.UO.GameCursor.ItemHold;

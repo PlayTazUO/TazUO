@@ -1,9 +1,11 @@
 ﻿using ClassicUO.Game;
+using ClassicUO.UnitTests.Fixtures;
 using ClassicUO.Game.GameObjects;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Game.GameObjects.Mobile
 {
+    [Collection(WorldStateCollection.Name)]
     public class GetSecuredTradeBox
     {
         [Fact]

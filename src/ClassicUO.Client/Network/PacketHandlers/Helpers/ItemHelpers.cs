@@ -28,7 +28,12 @@ internal static class ItemHelpers
             itemHold.Clear();
 
         if (!(itemHold.Enabled && itemHold.Serial == serial))
-            PendingItemMoveTracker.Instance.Confirm(serial);
+        {
+            PendingMoveStage? confirmedStage = PendingItemMoveTracker.Instance.ConfirmPlacement(serial);
+
+            if (confirmedStage == PendingMoveStage.Drop)
+                ObjectActionQueue.Instance.ClearPendingMove(serial);
+        }
 
         Entity container = world.Get(containerSerial);
 

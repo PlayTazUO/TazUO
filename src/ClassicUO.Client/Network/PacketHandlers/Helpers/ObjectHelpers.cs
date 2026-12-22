@@ -36,7 +36,12 @@ public static class ObjectHelpers
             && Client.Game.UO.GameCursor.ItemHold.Serial == serial;
 
         if (!itemHeld && SerialHelper.IsItem(serial))
-            PendingItemMoveTracker.Instance.Confirm(serial);
+        {
+            PendingMoveStage? confirmedStage = PendingItemMoveTracker.Instance.ConfirmPlacement(serial);
+
+            if (confirmedStage == PendingMoveStage.Drop)
+                ObjectActionQueue.Instance.ClearPendingMove(serial);
+        }
 
         if (itemHeld)
         {

@@ -432,20 +432,27 @@ namespace ClassicUO.Network
             }
         }
 
-        public void Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false)
+        /// <summary>
+        /// Queue a packet for sending.
+        /// </summary>
+        /// <param name="message">Packet bytes to queue; transient.</param>
+        /// <param name="ignorePlugin">Skip plugin send interception.</param>
+        /// <param name="skipEncryption">Skip packet encryption.</param>
+        /// <returns>False when disconnected, empty, or suppressed by a plugin; otherwise true.</returns>
+        public bool Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false)
         {
             if (!IsConnected || message is [])
             {
-                return;
+                return false;
             }
 
             if (!ignorePlugin && Plugin.Enabled && !Plugin.ProcessSendPacket(ref message))
             {
-                return;
+                return false;
             }
 
             if (message.IsEmpty)
-                return;
+                return false;
 
             PacketLogger.Default?.Log(message, true);
 
@@ -479,6 +486,8 @@ namespace ClassicUO.Network
 
             Statistics.TotalBytesSent += (uint)message.Length;
             Statistics.TotalPacketsSent++;
+
+            return true;
         }
 
         private void ProcessEncryption(Span<byte> buffer)

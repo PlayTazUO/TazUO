@@ -56,9 +56,9 @@ internal static class DenyMoveItem
             deniedCurrentHold =
                 itemHold.Serial == deniedSerial && (itemHold.Enabled || itemHold.Dropped);
 
-            if (!deniedCurrentHold)
+            if (!deniedCurrentHold && pending.Source.HasValue)
             {
-                pendingMove = pending.Source;
+                pendingMove = pending.Source.Value;
                 hasPendingMove = true;
             }
         }
@@ -96,7 +96,7 @@ internal static class DenyMoveItem
 
             pendingMove.Restore(world);
         }
-        else
+        else if (pending == null)
         {
             Log.Warn("There was a problem with ItemHold object. It was cleared before :|");
         }
