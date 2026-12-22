@@ -21,6 +21,12 @@ namespace ClassicUO.Configuration
         /// <summary>When enabled, corpses that have already been opened are not auto-opened again.</summary>
         public bool DoNotReopenCorpses { get; set => SetProperty(ref field, value); } = false;
 
+        /// <summary>Which house customization view to open: true for the modern window, false for the classic gump.</summary>
+        public bool UseModernHouseCustomization { get; set => SetProperty(ref field, value); } = false;
+
+        /// <summary>Which bulletin board view to open: true for the modern window, false for the classic gump.</summary>
+        public bool UseModernBulletinBoard { get; set => SetProperty(ref field, value); } = false;
+
         /// <summary>
         /// When true, swapping an equipped item on paperdoll drop uses the KR equip macro packet
         /// (0xEC) instead of the queue-based pickup/drop sequence. Faster, but the server must

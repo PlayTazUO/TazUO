@@ -1,9 +1,11 @@
 using System;
+using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI;
 using ClassicUO.Game.UI.Gumps;
+using ClassicUO.Game.UI.MyraWindows;
 using ClassicUO.IO;
 using ClassicUO.Utility;
 
@@ -26,15 +28,18 @@ internal static class BulletinBoardData
 
                 if (item != null)
                 {
-                    BulletinBoardGump bulletinBoard = UIManager.GetGump<BulletinBoardGump>(
-                        serial
-                    );
-                    bulletinBoard?.Dispose();
+                    BulletinBoardViews.Find(serial)?.Dispose();
 
                     int x = (ScaleHelper.LogicalWindowWidth >> 1) - 245;
                     int y = (ScaleHelper.LogicalWindowHeight >> 1) - 205;
+                    var session = new BulletinBoardSession(serial, p.ReadUTF8(22, true));
 
-                    bulletinBoard = new BulletinBoardGump(world, item, x, y, p.ReadUTF8(22, true)); //p.ReadASCII(22));
+                    IBulletinBoardView bulletinBoard;
+                    if (ProfileManager.ServerSettings?.UseModernBulletinBoard == true)
+                        bulletinBoard = new BulletinBoardWindow(world, session, x, y);
+                    else
+                        bulletinBoard = new BulletinBoardGump(world, session, x, y);
+
                     UIManager.Add(bulletinBoard);
 
                     item.Opened = true;
@@ -47,9 +52,7 @@ internal static class BulletinBoardData
 
             {
                 uint boardSerial = p.ReadUInt32BE();
-                BulletinBoardGump bulletinBoard = UIManager.GetGump<BulletinBoardGump>(
-                    boardSerial
-                );
+                IBulletinBoardView bulletinBoard = BulletinBoardViews.Find(boardSerial);
 
                 if (bulletinBoard != null)
                 {
@@ -58,17 +61,17 @@ internal static class BulletinBoardData
 
                     // poster
                     int len = p.ReadUInt8();
-                    string text = (len <= 0 ? string.Empty : p.ReadUTF8(len, true)) + " - ";
+                    string poster = len <= 0 ? string.Empty : p.ReadUTF8(len, true);
 
                     // subject
                     len = p.ReadUInt8();
-                    text += (len <= 0 ? string.Empty : p.ReadUTF8(len, true)) + " - ";
+                    string subject = len <= 0 ? string.Empty : p.ReadUTF8(len, true);
 
                     // datetime
                     len = p.ReadUInt8();
-                    text += len <= 0 ? string.Empty : p.ReadUTF8(len, true);
+                    string dateTime = len <= 0 ? string.Empty : p.ReadUTF8(len, true);
 
-                    bulletinBoard.AddBulletinObject(serial, text);
+                    bulletinBoard.AddBulletinObject(serial, poster, subject, dateTime);
                 }
             }
 
@@ -78,9 +81,7 @@ internal static class BulletinBoardData
 
             {
                 uint boardSerial = p.ReadUInt32BE();
-                BulletinBoardGump bulletinBoard = UIManager.GetGump<BulletinBoardGump>(
-                    boardSerial
-                );
+                IBulletinBoardView bulletinBoard = BulletinBoardViews.Find(boardSerial);
 
                 if (bulletinBoard != null)
                 {
@@ -122,17 +123,16 @@ internal static class BulletinBoardData
                     string msg = sb.ToString();
                     byte variant = (byte)(1 + (poster == world.Player.Name ? 1 : 0));
 
-                    UIManager.Add(
-                        new BulletinBoardItem(
-                            world,
-                            boardSerial,
-                            serial,
-                            poster,
-                            subject,
-                            dataTime,
-                            msg.TrimStart(),
-                            variant
-                        ) { X = 40, Y = 40 }
+                    bulletinBoard.ShowMessage(
+                        new BulletinBoardSession.Message
+                        {
+                            MessageSerial = serial,
+                            Poster = poster,
+                            Subject = subject,
+                            DateTime = dataTime,
+                            Body = msg.TrimStart(),
+                            Kind = (BulletinBoardSession.MessageKind)variant
+                        }
                     );
 
                     sb.Dispose();

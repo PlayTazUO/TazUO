@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.Game.UI.MyraWindows;
 using ClassicUO.Input;
 using ClassicUO.Assets;
 using ClassicUO.Network;
@@ -13,22 +14,34 @@ using ClassicUO.Configuration;
 
 namespace ClassicUO.Game.UI.Gumps
 {
-    public class BulletinBoardGump : Gump
+    public class BulletinBoardGump : Gump, IBulletinBoardView
     {
+        private const int BUTTON_SWITCH_VIEW = 1000;
+
         private readonly DataBox _databox;
 
-        public BulletinBoardGump(World world, uint serial, int x, int y, string name) : base(world, serial, 0)
+        public BulletinBoardSession Session { get; }
+
+        public BulletinBoardGump(World world, uint serial, int x, int y, string name)
+            : this(world, new BulletinBoardSession(serial, name), x, y)
         {
+        }
+
+        internal BulletinBoardGump(World world, BulletinBoardSession session, int x, int y)
+            : base(world, session.Serial, 0)
+        {
+            Session = session;
             X = x;
             Y = y;
             CanMove = true;
             CanCloseWithRightClick = true;
 
-            Add(new GumpPic(0, 0, 0x087A, 0));
+            var background = new GumpPic(0, 0, 0x087A, 0);
+            Add(background);
 
             var label = new Label
             (
-                name,
+                Session.Name,
                 true,
                 1,
                 170,
@@ -42,6 +55,22 @@ namespace ClassicUO.Game.UI.Gumps
 
             Add(label);
 
+            var viewButton = new NiceButton(
+                background.Width - 88,
+                36,
+                80,
+                18,
+                ButtonAction.Activate,
+                TazLang.Get("bulletin_board_use_modern_ui")
+            )
+            {
+                ButtonParameter = BUTTON_SWITCH_VIEW,
+                IsSelectable = false,
+                DisplayBorder = true
+            };
+            viewButton.SetTooltip(TazLang.Get("bulletin_board_switch_to_modern_tooltip"));
+            Add(viewButton);
+
             var hitbox = new HitBox(15, 170, 80, 80)
             {
                 Alpha = 0f
@@ -49,21 +78,16 @@ namespace ClassicUO.Game.UI.Gumps
 
             hitbox.MouseUp += (sender, e) =>
             {
-                UIManager.GetGump<BulletinBoardItem>(LocalSerial)?.Dispose();
-
-                UIManager.Add
+                ShowMessage
                 (
-                    new BulletinBoardItem
-                    (
-                        world,
-                        LocalSerial,
-                        0,
-                        World.Player.Name,
-                        string.Empty,
-                        TazLang.Get("date_time"),
-                        string.Empty,
-                        0
-                    ) { X = 400, Y = 335 }
+                    new BulletinBoardSession.Message
+                    {
+                        Poster = World.Player.Name,
+                        DateTime = TazLang.Get("date_time"),
+                        Kind = BulletinBoardSession.MessageKind.Compose
+                    },
+                    400,
+                    335
                 );
             };
 
@@ -85,12 +109,30 @@ namespace ClassicUO.Game.UI.Gumps
 
             area.Add(_databox);
 
+            foreach (BulletinBoardSession.Entry entry in Session.Entries)
+                _databox.Add(new BulletinBoardObject(entry.Serial, entry.Summary));
+
+            _databox.WantUpdateSize = true;
+            _databox.ReArrangeChildren();
 
             // TODO: buuttons
         }
 
+        public override void OnButtonClick(int buttonID)
+        {
+            if (buttonID == BUTTON_SWITCH_VIEW)
+            {
+                SwitchToModernView();
+                return;
+            }
+
+            base.OnButtonClick(buttonID);
+        }
+
         public void RemoveBulletinObject(uint serial)
         {
+            Session.RemoveEntry(serial);
+
             foreach (IGui child in _databox.Children)
             {
                 if (child.LocalSerial == serial)
@@ -106,6 +148,41 @@ namespace ClassicUO.Game.UI.Gumps
 
 
         public void AddBulletinObject(uint serial, string msg)
+        {
+            Session.AddRawEntry(serial, msg);
+            AddEntryControl(serial, msg);
+        }
+
+        public void AddBulletinObject(uint serial, string poster, string subject, string dateTime)
+        {
+            Session.AddEntry(serial, poster, subject, dateTime);
+            AddEntryControl(serial, $"{poster} - {subject} - {dateTime}");
+        }
+
+        public void ShowMessage(BulletinBoardSession.Message message)
+        {
+            ShowMessage(message, 40, 40);
+        }
+
+        private void ShowMessage(BulletinBoardSession.Message message, int x, int y)
+        {
+            UIManager.Add
+            (
+                new BulletinBoardItem
+                (
+                    World,
+                    LocalSerial,
+                    message.MessageSerial,
+                    message.Poster,
+                    message.Subject,
+                    message.DateTime,
+                    message.Body,
+                    (byte)message.Kind
+                ) { X = x, Y = y }
+            );
+        }
+
+        private void AddEntryControl(uint serial, string msg)
         {
             foreach (IGui c in _databox.Children)
             {
@@ -123,6 +200,20 @@ namespace ClassicUO.Game.UI.Gumps
             _databox.WantUpdateSize = true;
             _databox.ReArrangeChildren();
         }
+
+        private void SwitchToModernView()
+        {
+            BulletinBoardSession session = Session;
+            int x = X;
+            int y = Y;
+
+            Dispose();
+
+            if (ProfileManager.ServerSettings is { } settings)
+                settings.UseModernBulletinBoard = true;
+
+            UIManager.Add(new BulletinBoardWindow(World, session, x, y));
+        }
     }
 
     public class BulletinBoardItem : Gump
@@ -136,6 +227,8 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly uint _msgSerial;
         private readonly StbTextBox _subjectTextbox;
         private readonly StbTextBox _textBox;
+
+        public uint MessageSerial => _msgSerial;
 
         public BulletinBoardItem
         (

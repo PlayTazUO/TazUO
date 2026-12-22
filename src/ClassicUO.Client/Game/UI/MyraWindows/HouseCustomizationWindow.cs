@@ -146,7 +146,9 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
         _manager = manager;
         LocalSerial = manager.Serial;
         Page = page;
+        world.CustomHouseManager = manager;
         manager.View = this;
+        manager.SetOtherHousesState(false);
 
         Build();
         RefreshView();
@@ -1186,6 +1188,9 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
 
         _switchingView = true;
         Dispose();
+
+        if (ProfileManager.ServerSettings is { } settings)
+            settings.UseModernHouseCustomization = false;
 
         UIManager.Add(new HouseCustomizationGump(_world, manager.Serial, x, y, manager, page));
     }
