@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Game.UI;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Assets;
 using ClassicUO.Utility;
@@ -295,7 +296,7 @@ namespace ClassicUO.Game.GameObjects
                 if (IsCorpse)
                     UIManager.ForEach<GridLootGump>(g => g.Dispose(), Serial);
 
-                UIManager.ForEach<BulletinBoardGump>(g => g.Dispose(), Serial);
+                BulletinBoardViews.DisposeBoards(Serial);
                 UIManager.ForEach<SplitMenuGump>(g => g.Dispose(), Serial);
 
                 Opened = false;
