@@ -18,12 +18,25 @@ public static class BackgroundWorkerQueue
     private static readonly ConcurrentQueue<QueuedAction> QueuedActions = new();
     private static readonly SemaphoreSlim QueueSignal = new(0);
     private static int _workerStarted;
+    private static int _shutdownRequested;
     private static int _count;
 
     /// <summary>
     ///     Number of actions waiting to be executed; excludes any action currently running.
     /// </summary>
     public static int Count => Volatile.Read(ref _count);
+
+    /// <summary>
+    ///     Clears pending actions and signals the worker thread to exit.
+    ///     Idempotent; actions enqueued after this are ignored. Any currently running action is allowed to finish.
+    /// </summary>
+    public static void Shutdown()
+    {
+        if (Interlocked.Exchange(ref _shutdownRequested, 1) != 0) return;
+
+        DrainQueuedActions();
+        QueueSignal.Release();
+    }
 
     /// <summary>
     ///     Queues an action for execution on the background worker thread without waiting for it.
@@ -61,10 +74,26 @@ public static class BackgroundWorkerQueue
 
     private static void Enqueue(QueuedAction item)
     {
+        if (Volatile.Read(ref _shutdownRequested) != 0) return;
+
         QueuedActions.Enqueue(item);
         Interlocked.Increment(ref _count);
+
+        // Covers a shutdown racing the enqueue: drain the item instead of leaving it stranded.
+        if (Volatile.Read(ref _shutdownRequested) != 0)
+        {
+            DrainQueuedActions();
+            return;
+        }
+
         EnsureWorkerStarted();
         QueueSignal.Release();
+    }
+
+    private static void DrainQueuedActions()
+    {
+        while (QueuedActions.TryDequeue(out _))
+            Interlocked.Decrement(ref _count);
     }
 
     private static void EnsureWorkerStarted()
@@ -80,11 +109,14 @@ public static class BackgroundWorkerQueue
 
     private static void RunWorker()
     {
-        while (true)
+        while (Volatile.Read(ref _shutdownRequested) == 0)
         {
             QueueSignal.Wait();
 
-            while (QueuedActions.TryDequeue(out QueuedAction item))
+            while (
+                Volatile.Read(ref _shutdownRequested) == 0
+                && QueuedActions.TryDequeue(out QueuedAction item)
+            )
             {
                 Interlocked.Decrement(ref _count);
                 if (item.Token?.IsCancellationRequested == true) continue;

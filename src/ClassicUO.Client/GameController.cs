@@ -963,6 +963,7 @@ namespace ClassicUO
         private static void ExitAfterCrash()
         {
             Log.Trace("Closing...");
+            BackgroundWorkerQueue.Shutdown();
             Environment.Exit(1);
         }
 
@@ -1438,6 +1439,7 @@ namespace ClassicUO
             // through the filter. Stop dispatching them to the scene now: it is being torn down, the
             // profile may already be unloaded, and game input is no longer actionable.
             _isExiting = true;
+            BackgroundWorkerQueue.Shutdown();
 
             Scene?.Dispose();
 
