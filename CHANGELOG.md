@@ -3,6 +3,14 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/22/26
+* ***Feature:*** The modern paperdoll's top-right menu now uses the standard context menu, so it follows your context menu scale setting and stays on screen
+* ***Fix:*** Auto resync on long pings no longer keeps attempting resyncs and printing "Possible connection hang, resync attempted" while the connection lost popup is showing - it now only runs while the socket is still connected
+* ***Fix:*** UltimaLive hash queries no longer crash with a `NullReferenceException` when the map being hashed is missing its map, staidx, or statics files
+* ***Fix:*** SQLite "disk I/O error" failures now quarantine and recreate the unusable database instead of crashing the client, matching the existing recovery for corrupt or unopenable databases
+* ***Fix:*** Truncated or corrupt `skills.mul`/`Skills.idx` entries no longer crash startup with `EndOfStreamException` - invalid index entries are skipped and oversized entries are clamped to the available file data
+* ***Fix:*** Character creation city selection no longer crashes with `IndexOutOfRangeException` when fewer than six maps are loaded, such as with custom `maps_layouts`
+
 ## 12/21/26
 * ***Feature:*** The options window now shows small orange `[G]`, `[S]`, and `[A]` badges beside global, server, and account settings so you can tell at a glance where each setting is saved - [P.R 1313](https://github.com/PlayTazUO/TazUO/pull/1313) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Hues from 3000 up that exist in the loaded `hues.mul` now display as themselves on items, mobiles and overhead messages instead of falling back to hue 1 (black) - [P.R 1312](https://github.com/PlayTazUO/TazUO/pull/1312) ([bittiez](https://github.com/bittiez))

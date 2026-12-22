@@ -596,13 +596,17 @@ namespace ClassicUO.Game.Managers
 
         /// <summary>
         /// Returns true if the exception means the database file itself cannot be used - it is corrupt,
-        /// not a database, or cannot be opened (SQLITE_CANTOPEN) - rather than a transient or usage
-        /// error. These are the conditions that quarantining and recreating the file can recover from; a
-        /// file that cannot be opened because its directory is unwritable simply fails the quarantine
-        /// move, letting the original error propagate.
+        /// not a database, cannot be opened (SQLITE_CANTOPEN), or fails at the OS/file level
+        /// (SQLITE_IOERR, e.g. an unreadable or locked database/WAL file) - rather than a transient or
+        /// usage error. These are conditions that quarantining and recreating the file can recover from;
+        /// if the move or retry still fails (unwritable directory, failing disk) the original error
+        /// propagates.
         /// </summary>
         private static bool IsUnusableDatabaseError(SqliteException ex) =>
-            ex.SqliteErrorCode == SQLITE_CORRUPT || ex.SqliteErrorCode == SQLITE_NOTADB || ex.SqliteErrorCode == SQLITE_CANTOPEN;
+            ex.SqliteErrorCode == SQLITE_CORRUPT
+            || ex.SqliteErrorCode == SQLITE_NOTADB
+            || ex.SqliteErrorCode == SQLITE_CANTOPEN
+            || ex.SqliteErrorCode == SQLITE_IOERR;
 
         /// <summary>
         /// Returns true if the exception is transient lock contention from another client holding the
@@ -634,11 +638,14 @@ namespace ClassicUO.Game.Managers
         // is not recognizable as a SQLite database reports SQLITE_NOTADB (26). SQLITE_CANTOPEN (14),
         // "unable to open database file", is surfaced when a file (or a WAL/journal sidecar) cannot be
         // opened or created - e.g. the file's place is taken by a directory, or the containing directory
-        // is not writable. SQLITE_BUSY (5) and SQLITE_LOCKED (6) are lock contention; a duplicate/missing
-        // column on ALTER reports the generic SQLITE_ERROR (1).
+        // is not writable. SQLITE_IOERR (10), "disk I/O error", is surfaced when SQLite cannot read or
+        // write the database or a WAL/SHM/journal sidecar at the OS level (locked/unavailable file, bad
+        // sidecar, filesystem hiccup). SQLITE_BUSY (5) and SQLITE_LOCKED (6) are lock contention; a
+        // duplicate/missing column on ALTER reports the generic SQLITE_ERROR (1).
         private const int SQLITE_ERROR = 1;
         private const int SQLITE_BUSY = 5;
         private const int SQLITE_LOCKED = 6;
+        private const int SQLITE_IOERR = 10;
         private const int SQLITE_CORRUPT = 11;
         private const int SQLITE_CANTOPEN = 14;
         private const int SQLITE_NOTADB = 26;
@@ -650,12 +657,12 @@ namespace ClassicUO.Game.Managers
         private const int BUSY_RETRY_BASE_DELAY_MS = 50;
 
         /// <summary>
-        /// Moves an unusable database file (corrupt, not a database, or one that cannot be opened - and
-        /// its WAL/SHM/journal sidecars) aside so a fresh, empty database can be created in its place,
-        /// letting the client keep running instead of crashing on startup. The bad copy is preserved with
-        /// a <c>.corrupt</c> suffix for later inspection. Returns true only if the primary file was
-        /// successfully moved out of the way, meaning the caller can safely retry the operation against a
-        /// clean database.
+        /// Moves an unusable database file (corrupt, not a database, unopenable, or one failing at the
+        /// OS/file level - and its WAL/SHM/journal sidecars) aside so a fresh, empty database can be
+        /// created in its place, letting the client keep running instead of crashing on startup. The bad
+        /// copy is preserved with a <c>.corrupt</c> suffix for later inspection. Returns true only if the
+        /// primary file was successfully moved out of the way, meaning the caller can safely retry the
+        /// operation against a clean database.
         /// </summary>
         private bool QuarantineUnusableDatabase(SqliteException ex)
         {

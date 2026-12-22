@@ -83,6 +83,11 @@ namespace ClassicUO.Game.UI.Gumps.CharCreation
             if (city.IsNewCity)
             {
                 map = city.Map;
+
+                if (map >= _cityNames.Length)
+                {
+                    map = (uint) (_cityNames.Length - 1);
+                }
             }
 
             _facetName = new Label
@@ -159,14 +164,20 @@ namespace ClassicUO.Game.UI.Gumps.CharCreation
 
                 int x = 0;
                 int y = 0;
+                int mapCount = Client.Game.UO.FileManager.Maps.MapsDefaultSize.GetLength(0);
 
-                if (c.IsNewCity)
+                if (c.IsNewCity && mapCount > 0)
                 {
                     uint cityFacet = c.Map;
 
                     if (cityFacet > 5)
                     {
                         cityFacet = 5;
+                    }
+
+                    if (cityFacet >= mapCount)
+                    {
+                        cityFacet = (uint) (mapCount - 1);
                     }
 
                     x = 62 + MathHelper.PercentageOf(Client.Game.UO.FileManager.Maps.MapsDefaultSize[cityFacet, 0] - 2048, c.X, 383);
