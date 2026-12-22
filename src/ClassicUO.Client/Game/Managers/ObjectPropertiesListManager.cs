@@ -20,7 +20,7 @@ namespace ClassicUO.Game.Managers
             _world = world;
         }
 
-        public void Add(uint serial, uint revision, string name, string data, int namecliloc, int[] clilocs = null)
+        public void Add(uint serial, uint revision, string name, string data, int namecliloc, int[] clilocs = null, double? weight = null)
         {
             if (!_itemsProperties.TryGetValue(serial, out ItemProperty prop))
             {
@@ -34,6 +34,7 @@ namespace ClassicUO.Game.Managers
             prop.Data = data;
             prop.NameCliloc = namecliloc;
             prop.Clilocs = clilocs;
+            prop.Weight = weight;
 
             EventSink.InvokeOPLOnReceive(null, new OPLEventArgs(serial, name, data));
 
@@ -151,6 +152,21 @@ namespace ClassicUO.Game.Managers
             return requireAll;
         }
 
+        /// <summary>
+        /// Gets the weight an item's property list reports, contents included for containers.
+        /// </summary>
+        /// <param name="serial">The serial of the item</param>
+        /// <returns>
+        /// The weight in stones, or <see langword="null"/> when the list has not been received or carries no weight.
+        /// </returns>
+        public double? GetWeight(uint serial)
+        {
+            if (!_itemsProperties.TryGetValue(serial, out ItemProperty prop))
+                return null;
+
+            return prop.Weight ?? ItemWeightParser.ParseText(prop.Data);
+        }
+
         public int GetNameCliloc(uint serial)
         {
             if (_itemsProperties.TryGetValue(serial, out ItemProperty p))
@@ -183,6 +199,9 @@ namespace ClassicUO.Game.Managers
         public uint Serial;
         public int NameCliloc;
         public int[] Clilocs;
+
+        /// <summary>Weight taken from a standard weight cliloc; null when the server sent none</summary>
+        public double? Weight;
 
         public string CreateData(bool extended) => string.Empty;
     }

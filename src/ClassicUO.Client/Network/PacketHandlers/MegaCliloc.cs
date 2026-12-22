@@ -41,6 +41,7 @@ internal static class MegaCliLoc
 
         var list = new List<(int, string, int)>();
         int totalLength = 0;
+        double? weight = null;
 
         while (p.Position < p.Length)
         {
@@ -60,6 +61,8 @@ internal static class MegaCliLoc
 
             if (str == null)
                 continue;
+
+            weight ??= ItemWeightParser.ParseArgument(cliloc, argument);
 
             int argcliloc = 0;
 
@@ -173,7 +176,7 @@ internal static class MegaCliLoc
             }
         }
 
-        world.OPL.Add(serial, revision, name, data, namecliloc, clilocs);
+        world.OPL.Add(serial, revision, name, data, namecliloc, clilocs, weight);
 
         UIManager.GetGump<SpellbookGump>(serial)?.RequestUpdateContents();
 

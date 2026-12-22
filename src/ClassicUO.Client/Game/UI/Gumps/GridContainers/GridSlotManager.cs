@@ -628,6 +628,10 @@ namespace ClassicUO.Game.UI.Gumps.GridContainers;
                 {
                     return contents.OrderBy((x) => x.ItemData.Layer).ThenBy((x) => x.Graphic).ThenBy((x) => x.Hue).ToList();
                 }
+                else if (sortMode == GridSortMode.Weight) // Sort by weight, heaviest first
+                {
+                    return contents.OrderByDescending(GetItemWeight).ThenBy((x) => x.Graphic).ThenBy((x) => x.Hue).ToList();
+                }
                 else // Default: Sort by graphic + hue
                 {
                     return contents.OrderBy((x) => x.Graphic).ThenBy((x) => x.Hue).ToList();
@@ -638,6 +642,8 @@ namespace ClassicUO.Game.UI.Gumps.GridContainers;
         }
 
         private static string GetItemName(Item item) => item.GetNormalizedName(false);
+
+        private static double GetItemWeight(Item item) => item.World.OPL.GetWeight(item.Serial) ?? -1;
 
         private void SetupGridItemControls()
         {

@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/22/26
+* ***Feature:*** Grid containers can now be sorted by weight, heaviest first, from the sort button's menu ([DavideRei](https://github.com/DavideRei))
+
 ## 12/21/26
 * ***Feature:*** The options window now shows small orange `[G]`, `[S]`, and `[A]` badges beside global, server, and account settings so you can tell at a glance where each setting is saved - [P.R 1313](https://github.com/PlayTazUO/TazUO/pull/1313) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Hues from 3000 up that exist in the loaded `hues.mul` now display as themselves on items, mobiles and overhead messages instead of falling back to hue 1 (black) - [P.R 1312](https://github.com/PlayTazUO/TazUO/pull/1312) ([bittiez](https://github.com/bittiez))
