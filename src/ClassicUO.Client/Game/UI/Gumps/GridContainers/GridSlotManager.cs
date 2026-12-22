@@ -643,7 +643,7 @@ namespace ClassicUO.Game.UI.Gumps.GridContainers;
 
         private static string GetItemName(Item item) => item.GetNormalizedName(false);
 
-        private static double GetItemWeight(Item item) => item.World.OPL.GetWeight(item.Serial) ?? -1;
+        private static double GetItemWeight(Item item) => item.OPLWeight ?? -1;
 
         private void SetupGridItemControls()
         {

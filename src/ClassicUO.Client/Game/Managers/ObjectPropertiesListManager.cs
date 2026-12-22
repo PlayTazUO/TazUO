@@ -49,6 +49,7 @@ namespace ClassicUO.Game.Managers
             {
                 item.OPLName = name;
                 item.OPLData = data;
+                item.OPLWeight = weight;
                 ItemDatabaseManager.Instance.AddOrUpdateItem(item, _world);
             }
         }

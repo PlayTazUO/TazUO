@@ -1,6 +1,7 @@
 #nullable enable
 
 using ClassicUO.Game;
+using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using FluentAssertions;
 using Xunit;
@@ -68,5 +69,23 @@ public class ObjectPropertiesListManagerPendingTests
 
         _opl.GetWeight(SERIAL).Should().Be(7.5);
         _opl.GetWeight(SERIAL + 1).Should().BeNull();
+    }
+
+    [Fact]
+    public void Add_CachesWeightOnItem()
+    {
+        var world = new World();
+
+        // It listens to the static OPL event and touches the UI for known items, which asserts off the main thread
+        world.DurabilityManager.Dispose();
+
+        var item = new Item(world) { Serial = SERIAL };
+        world.Items.Add(item);
+
+        world.OPL.Add(SERIAL, 1, "Sword", string.Empty, 0, weight: 7.5);
+        item.OPLWeight.Should().Be(7.5);
+
+        world.OPL.Add(SERIAL, 2, "Sword", string.Empty, 0);
+        item.OPLWeight.Should().BeNull();
     }
 }
