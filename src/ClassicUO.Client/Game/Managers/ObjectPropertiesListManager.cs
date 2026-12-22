@@ -13,7 +13,9 @@ namespace ClassicUO.Game.Managers
     public sealed class ObjectPropertiesListManager
     {
         private readonly Dictionary<uint, ItemProperty> _itemsProperties = new Dictionary<uint, ItemProperty>();
+        private readonly Dictionary<uint, PendingUpdate> _pendingUpdates = new Dictionary<uint, PendingUpdate>();
         private readonly World _world;
+        private int _lastPendingID;
 
         public ObjectPropertiesListManager(World world)
         {
@@ -27,6 +29,8 @@ namespace ClassicUO.Game.Managers
                 prop = new ItemProperty();
                 _itemsProperties[serial] = prop;
             }
+
+            _pendingUpdates.Remove(serial);
 
             prop.Serial = serial;
             prop.Revision = revision;
@@ -49,6 +53,40 @@ namespace ClassicUO.Game.Managers
             }
         }
 
+        /// <summary>
+        /// Registers a received property list that is still being processed off the main thread, so it is not
+        /// requested again meanwhile. Any earlier pending update of the same object is superseded.
+        /// </summary>
+        /// <param name="serial">The serial of the object</param>
+        /// <param name="revision">The revision being processed</param>
+        /// <returns>The ID to hand to <see cref="TryCompleteUpdate"/> once processing ends, failed or not</returns>
+        internal int BeginUpdate(uint serial, uint revision)
+        {
+            int id = ++_lastPendingID;
+            _pendingUpdates[serial] = new PendingUpdate(id, revision);
+
+            return id;
+        }
+
+        /// <summary>
+        /// Ends an update started with <see cref="BeginUpdate"/>.
+        /// </summary>
+        /// <param name="serial">The serial of the object</param>
+        /// <param name="id">The ID <see cref="BeginUpdate"/> returned</param>
+        /// <returns>
+        /// <see langword="false"/> when the result is stale and must be dropped: a newer list arrived, or the object
+        /// or the whole world was removed in the meantime.
+        /// </returns>
+        internal bool TryCompleteUpdate(uint serial, int id)
+        {
+            if (!_pendingUpdates.TryGetValue(serial, out PendingUpdate pending) || pending.ID != id)
+                return false;
+
+            _pendingUpdates.Remove(serial);
+
+            return true;
+        }
+
         public bool Contains(uint serial)
         {
             if (ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.ForceTooltipsOnOldClients)
@@ -56,6 +94,10 @@ namespace ClassicUO.Game.Managers
 
             if (_itemsProperties.TryGetValue(serial, out ItemProperty p))
                 return true; //p.Revision != 0;  <-- revision == 0 can contain the name.
+
+            // Already received, just not processed yet
+            if (_pendingUpdates.ContainsKey(serial))
+                return false;
 
             // if we don't have the OPL of this item, let's request it to the server.
             // Original client seems asking for OPL when character is not running.
@@ -67,13 +109,18 @@ namespace ClassicUO.Game.Managers
 
         public bool IsRevisionEquals(uint serial, uint revision)
         {
-            if (_itemsProperties.TryGetValue(serial, out ItemProperty prop))
-            {
-                return (revision & ~0x40000000) == prop.Revision || // remove the mask
-                       revision == prop.Revision;                   // if mask removing didn't work, try a simple compare.
-            }
+            uint knownRevision;
 
-            return false;
+            // A list still being processed is newer than the stored one
+            if (_pendingUpdates.TryGetValue(serial, out PendingUpdate pending))
+                knownRevision = pending.Revision;
+            else if (_itemsProperties.TryGetValue(serial, out ItemProperty prop))
+                knownRevision = prop.Revision;
+            else
+                return false;
+
+            return (revision & ~0x40000000) == knownRevision || // remove the mask
+                   revision == knownRevision;                   // if mask removing didn't work, try a simple compare.
         }
 
         public bool TryGetRevision(uint serial, out uint revision)
@@ -159,13 +206,8 @@ namespace ClassicUO.Game.Managers
         /// <returns>
         /// The weight in stones, or <see langword="null"/> when the list has not been received or carries no weight.
         /// </returns>
-        public double? GetWeight(uint serial)
-        {
-            if (!_itemsProperties.TryGetValue(serial, out ItemProperty prop))
-                return null;
-
-            return prop.Weight ?? ItemWeightParser.ParseText(prop.Data);
-        }
+        public double? GetWeight(uint serial) =>
+            _itemsProperties.TryGetValue(serial, out ItemProperty prop) ? prop.Weight : null;
 
         public int GetNameCliloc(uint serial)
         {
@@ -185,9 +227,19 @@ namespace ClassicUO.Game.Managers
             return null;
         }
 
-        public void Remove(uint serial) => _itemsProperties.Remove(serial);
+        public void Remove(uint serial)
+        {
+            _itemsProperties.Remove(serial);
+            _pendingUpdates.Remove(serial);
+        }
 
-        public void Clear() => _itemsProperties.Clear();
+        public void Clear()
+        {
+            _itemsProperties.Clear();
+            _pendingUpdates.Clear();
+        }
+
+        private readonly record struct PendingUpdate(int ID, uint Revision);
     }
 
     public class ItemProperty
@@ -200,7 +252,7 @@ namespace ClassicUO.Game.Managers
         public int NameCliloc;
         public int[] Clilocs;
 
-        /// <summary>Weight taken from a standard weight cliloc; null when the server sent none</summary>
+        /// <summary>Weight in stones; null when the server sent none</summary>
         public double? Weight;
 
         public string CreateData(bool extended) => string.Empty;
