@@ -43,13 +43,20 @@ namespace ClassicUO.Assets
                 ref UOFileIndex entry = ref _file.GetValidRefEntry(i);
                 if (entry.Length <= 0) continue;
 
+                int readLength = (int)Math.Min(entry.Length, _file.Length - entry.Offset);
+                if (readLength <= 0) continue;
+
                 _file.Seek(entry.Offset, System.IO.SeekOrigin.Begin);
                 bool hasAction = _file.ReadInt8() != 0;
-                if (buf.Length < entry.Length)
-                    buf = new byte[entry.Length];
+                int nameLength = readLength - 1;
 
-                _file.Read(buf.AsSpan(0, entry.Length - 1));
-                string name = Encoding.ASCII.GetString(buf.AsSpan(0, entry.Length - 1)).TrimEnd('\0');
+                if (buf.Length < nameLength)
+                    buf = new byte[nameLength];
+
+                if (nameLength > 0)
+                    _file.Read(buf.AsSpan(0, nameLength));
+
+                string name = Encoding.ASCII.GetString(buf.AsSpan(0, nameLength)).TrimEnd('\0');
 
                 Skills.Add(new SkillEntry(count++, name, hasAction));
             }

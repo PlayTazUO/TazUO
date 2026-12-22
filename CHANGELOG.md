@@ -4,6 +4,12 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/22/26
+* ***Feature:*** The modern paperdoll's top-right menu now uses the standard context menu, so it follows your context menu scale setting and stays on screen - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Auto resync on long pings no longer keeps attempting resyncs and printing "Possible connection hang, resync attempted" while the connection lost popup is showing - it now only runs while the socket is still connected - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** UltimaLive hash queries no longer crash with a `NullReferenceException` when the map being hashed is missing its map, staidx, or statics files - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** SQLite "disk I/O error" failures now quarantine and recreate the unusable database instead of crashing the client, matching the existing recovery for corrupt or unopenable databases - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Truncated or corrupt `skills.mul`/`Skills.idx` entries no longer crash startup with `EndOfStreamException` - invalid index entries are skipped and oversized entries are clamped to the available file data - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
+* ***Fix:*** Character creation city selection no longer crashes with `IndexOutOfRangeException` when fewer than six maps are loaded, such as with custom `maps_layouts` - [P.R 1317](https://github.com/PlayTazUO/TazUO/pull/1317) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** On servers with encryption, the Last Target macro on a land or static tile now works every time instead of only the first - [P.R 1315](https://github.com/PlayTazUO/TazUO/pull/1315) ([DavideRei](https://github.com/DavideRei))
 
 ## 12/21/26
