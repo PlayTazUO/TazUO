@@ -252,7 +252,7 @@ namespace ClassicUO.Game.UI.Gumps
                 ButtonAction = ButtonAction.Activate
             };
 
-            button.SetTooltip(TazLang.Get("erase"));
+            button.SetTooltip(TazLang.Get("house_customization_erase_tooltip"));
             _dataBoxGUI.Add(button);
 
             button = new Button(

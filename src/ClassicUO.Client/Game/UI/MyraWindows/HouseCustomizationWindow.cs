@@ -248,7 +248,7 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
 
         _eraseButton = new ToggleTextButton(TazLang.Get("erase"), _ => ToggleErase())
         {
-            Tooltip = TazLang.Get("erase")
+            Tooltip = TazLang.Get("house_customization_erase_tooltip")
         };
         _headerPanel.Widgets.Add(_eraseButton);
 

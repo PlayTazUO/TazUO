@@ -68,6 +68,43 @@ namespace ClassicUO.UnitTests.Game
         }
 
         [Fact]
+        public void OutOfRangeGraphicDoesNotThrow()
+        {
+            var piece = new Multi(null) { IsCustom = true, Graphic = 0xFFFF, X = 1, Y = 1, Z = 7 };
+
+            HouseCustomizationManager.ValidateDesignGrid(new() { piece }, new Rectangle(0, 0, 7, 7),
+                7, 1, new StaticTiles[100], _ => null);
+
+            Assert.False(piece.State.HasFlag(CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE));
+        }
+
+        [Fact]
+        public void MissingWallMetadataKeepsGroundStoryFallback()
+        {
+            var tiles = new StaticTiles[14];
+            tiles[13].Height = 20;
+            var wall = new Multi(null) { IsCustom = true, Graphic = 13, X = 2, Y = 2, Z = 7 };
+            HouseCustomizationManager.ValidateDesignGrid(new() { wall },
+                new Rectangle(0, 0, 7, 7), 7, 3, tiles, _ => null);
+
+            Assert.False(wall.State.HasFlag(CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE));
+        }
+
+        [Fact]
+        public void WallWithExplicitZeroBottomIsStillFlagged()
+        {
+            var tiles = new StaticTiles[14];
+            tiles[13].Height = 20;
+            var support = new CustomHousePlaceInfo { Bottom = 0 };
+            var wall = new Multi(null) { IsCustom = true, Graphic = 13, X = 2, Y = 2, Z = 7 };
+
+            HouseCustomizationManager.ValidateDesignGrid(new() { wall }, new Rectangle(0, 0, 7, 7),
+                7, 3, tiles, id => id == 13 ? support : null);
+
+            Assert.True(wall.State.HasFlag(CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE));
+        }
+
+        [Fact]
         public void ShortRoofOnNorthEdgeUsesRoofSupport()
         {
             var roof = new Multi(null)

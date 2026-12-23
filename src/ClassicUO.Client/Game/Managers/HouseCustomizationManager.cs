@@ -1442,7 +1442,6 @@ namespace ClassicUO.Game.Managers
             int CanGoN(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoN; }
             int CanGoNWS(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoNWS; }
             int DirectSup(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.DirectSupports; }
-            int Bottom(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.Bottom; }
 
             bool InGrid(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h;
 
@@ -1453,6 +1452,12 @@ namespace ClassicUO.Game.Managers
                 if ((piece.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0)
                 {
                     return 2;
+                }
+
+                // Out-of-range graphics take the empty-entry path (Height 0) used by TileDataLoader.GetStaticTile.
+                if (piece.Graphic >= tiles.Length)
+                {
+                    return 0;
                 }
 
                 ref StaticTiles td = ref tiles[piece.Graphic];
@@ -1760,7 +1765,7 @@ namespace ClassicUO.Game.Managers
                             continue;
                         }
 
-                        if (l == levels - 1)
+                        if (l == levels - 1 && c.Floor < tiles.Length)
                         {
                             ref StaticTiles td = ref tiles[c.Floor];
 
@@ -1803,16 +1808,28 @@ namespace ClassicUO.Game.Managers
                         }
 
                         ref DesignCell c = ref grid[x, y, l];
+                        CustomHousePlaceInfo objectInfo = getPlaceInfo(c.Object);
 
-                        if (Bottom(c.Object) == 0)
+                        if (objectInfo == null)
+                        {
+                            // Keep the ground-story fallback when suppinfo.txt lacks this wall.
+                            if (l == 0)
+                            {
+                                c.ObjectLegal = 1;
+                            }
+
+                            continue;
+                        }
+
+                        if (objectInfo.Bottom == 0)
                         {
                             continue;
                         }
 
                         bool ok = c.Support || c.FloorLegal
-                            || (CanGoN(c.Object) != 0 && InGrid(x, y + 1) && grid[x, y + 1, l].FloorLegal)
-                            || (CanGoW(c.Object) != 0 && InGrid(x + 1, y) && grid[x + 1, y, l].FloorLegal)
-                            || (CanGoNWS(c.Object) != 0 && InGrid(x + 1, y + 1) && grid[x + 1, y + 1, l].FloorLegal);
+                            || (objectInfo.CanGoN != 0 && InGrid(x, y + 1) && grid[x, y + 1, l].FloorLegal)
+                            || (objectInfo.CanGoW != 0 && InGrid(x + 1, y) && grid[x + 1, y, l].FloorLegal)
+                            || (objectInfo.CanGoNWS != 0 && InGrid(x + 1, y + 1) && grid[x + 1, y + 1, l].FloorLegal);
 
                         if (ok)
                         {
@@ -1925,6 +1942,12 @@ namespace ClassicUO.Game.Managers
             }
 
             Rectangle plot = GetPlot(_bounds);
+
+            if (plot.Width < 2 || plot.Width > 32 || plot.Height < 2 || plot.Height > 32 || FloorCount < 1 || FloorCount > 4)
+            {
+                InitializeHouse();
+                plot = GetPlot(_bounds);
+            }
 
             if (plot.Width < 2 || plot.Width > 32 || plot.Height < 2 || plot.Height > 32 || FloorCount < 1 || FloorCount > 4)
             {
