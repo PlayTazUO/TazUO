@@ -578,12 +578,12 @@ namespace ClassicUO.Game.UI.Gumps.GridContainers;
                 if (_regexSearchInvalid || _regexSearch is null)
                     return false;
 
-                return _regexSearch.IsMatch(item.OPLName ?? string.Empty)
-                    || _regexSearch.IsMatch(item.OPLData ?? string.Empty)
+                return _regexSearch.IsMatch(item.OPL?.Name ?? string.Empty)
+                    || _regexSearch.IsMatch(item.OPL?.Data ?? string.Empty)
                     || _regexSearch.IsMatch(item.GetNormalizedName(false) ?? string.Empty);
             }
 
-            if (item.OPLName.ContainsIgnoreCase(search) || item.OPLData.ContainsIgnoreCase(search))
+            if ((item.OPL?.Name).ContainsIgnoreCase(search) || (item.OPL?.Data).ContainsIgnoreCase(search))
                 return true;
 
             if (item.GetNormalizedName(false).ContainsIgnoreCase(search))
@@ -643,7 +643,7 @@ namespace ClassicUO.Game.UI.Gumps.GridContainers;
 
         private static string GetItemName(Item item) => item.GetNormalizedName(false);
 
-        private static double GetItemWeight(Item item) => item.OPLWeight ?? -1;
+        private static double GetItemWeight(Item item) => item.OPL?.Weight ?? -1;
 
         private void SetupGridItemControls()
         {

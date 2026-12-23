@@ -63,12 +63,12 @@ public class ObjectPropertiesListManagerPendingTests
     }
 
     [Fact]
-    public void GetWeight_ReturnsStoredWeight()
+    public void GetProperty_ReturnsStoredWeight()
     {
         _opl.Add(SERIAL, 1, "Sword", string.Empty, 0, weight: 7.5);
 
-        _opl.GetWeight(SERIAL).Should().Be(7.5);
-        _opl.GetWeight(SERIAL + 1).Should().BeNull();
+        _opl.GetProperty(SERIAL).Weight.Should().Be(7.5);
+        _opl.GetProperty(SERIAL + 1).Should().BeNull();
     }
 
     [Fact]
@@ -83,9 +83,9 @@ public class ObjectPropertiesListManagerPendingTests
         world.Items.Add(item);
 
         world.OPL.Add(SERIAL, 1, "Sword", string.Empty, 0, weight: 7.5);
-        item.OPLWeight.Should().Be(7.5);
+        item.OPL.Weight.Should().Be(7.5);
 
         world.OPL.Add(SERIAL, 2, "Sword", string.Empty, 0);
-        item.OPLWeight.Should().BeNull();
+        item.OPL.Weight.Should().BeNull();
     }
 }

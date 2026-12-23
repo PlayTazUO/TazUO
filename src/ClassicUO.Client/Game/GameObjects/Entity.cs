@@ -53,6 +53,7 @@ namespace ClassicUO.Game.GameObjects
         public byte HitsPercentage;
         public bool IsClicked;
         public uint LastStepTime;
+        public ItemProperty OPL;
         public string Name { get
             {
                 return field;
@@ -190,6 +191,7 @@ namespace ClassicUO.Game.GameObjects
 
             AnimIndex = 0;
             LastAnimationChangeTime = 0;
+            OPL = null;
         }
 
         public Item FindItem(ushort graphic, ushort hue = 0xFFFF)

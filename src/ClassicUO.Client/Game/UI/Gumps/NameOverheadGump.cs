@@ -144,7 +144,9 @@ namespace ClassicUO.Game.UI.Gumps
 
             if (entity is Item item)
             {
-                if (!World.OPL.TryGetNameAndData(item, out string t, out _))
+                string t;
+
+                if (item.OPL == null)
                 {
                     t = string.Empty;
                     _needsNameUpdate = true;
@@ -169,6 +171,7 @@ namespace ClassicUO.Game.UI.Gumps
                 }
                 else
                 {
+                    t = item.OPL.Name;
                     _needsNameUpdate = false;
                 }
 
@@ -886,9 +889,7 @@ namespace ClassicUO.Game.UI.Gumps
 
                 if (NameOverHeadManager.HasSearchFilter)
                 {
-                    string oplName = null;
-                    if (World.OPL.TryGetNameAndData(m.Serial, out string name, out string _))
-                        oplName = name;
+                    string oplName = m.OPL?.Name;
 
                     if (NameOverHeadManager.MatchesNegativeSearch(m.Name, oplName)
                         || !NameOverHeadManager.MatchesSearch(m.Name, oplName))
@@ -955,12 +956,8 @@ namespace ClassicUO.Game.UI.Gumps
 
                 if (NameOverHeadManager.HasSearchFilter)
                 {
-                    string oplName = null, oplData = null;
-                    if (World.OPL.TryGetNameAndData(item.Serial, out string name, out string data))
-                    {
-                        oplName = name;
-                        oplData = data;
-                    }
+                    string oplName = item.OPL?.Name;
+                    string oplData = item.OPL?.Data;
 
                     if (NameOverHeadManager.MatchesNegativeSearch(item.Name, oplName, oplData)
                         || !NameOverHeadManager.MatchesSearch(item.Name, oplName, oplData))

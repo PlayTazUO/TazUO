@@ -200,7 +200,7 @@ namespace ClassicUO.Game.UI.Gumps
             // From ClassicUO
             // Ensure the book's property list is requested; it carries the active mastery,
             // and its arrival triggers a rebuild that fills the right "Abilities" page.
-            World.OPL.Contains(LocalSerial);
+            World.OPL.Contains(item);
 
             for (LinkedObject i = item.Items; i != null; i = i.Next)
             {
@@ -367,7 +367,7 @@ namespace ClassicUO.Game.UI.Gumps
                         _dataBox.Add(text, page);
 
                         int[] activeAbilities = SpellsMastery.GetActiveMasteryAbilities(
-                            World.OPL.GetClilocs(LocalSerial)
+                            item.OPL?.Clilocs
                         );
 
                         if (activeAbilities != null)

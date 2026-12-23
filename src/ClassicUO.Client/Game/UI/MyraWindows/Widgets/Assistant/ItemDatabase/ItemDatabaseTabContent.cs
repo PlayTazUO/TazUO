@@ -428,7 +428,7 @@ public static class ItemDatabaseTabContent
             Graphic = item.Graphic,
             Hue = item.Hue,
             Name = item.GetNormalizedName(false),
-            Properties = item.OPLData,
+            Properties = item.OPL?.Data,
             Container = item.Container,
             Layer = layer,
             UpdatedTime = DateTime.Now,

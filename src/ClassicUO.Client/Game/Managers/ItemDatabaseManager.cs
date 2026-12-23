@@ -398,7 +398,7 @@ namespace ClassicUO.Game.Managers
                 Graphic = item.Graphic,
                 Hue = item.Hue,
                 Name = item.GetNormalizedName(false),
-                Properties = item.OPLData, // Will be filled by tooltip if available
+                Properties = item.OPL?.Data, // Will be filled by tooltip if available
                 Container = item.Container,
                 Layer = layer,
                 UpdatedTime = DateTime.Now,
