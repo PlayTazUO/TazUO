@@ -21,6 +21,9 @@ namespace ClassicUO.Game.UI.Controls
         private readonly FontStyle _fontStyle;
 
         private readonly int _maxCharCount = -1;
+        internal int EntryLimit => _maxCharCount;
+        protected bool PreserveLineBreaks { get; init; }
+        private int _scrollY;
 
         public StbTextBox
         (
@@ -271,7 +274,7 @@ namespace ClassicUO.Game.UI.Controls
             TextEditRow r = _rendererText.GetLayoutRow(startIndex);
 
             int sx = ScreenCoordinateX;
-            int sy = ScreenCoordinateY;
+            int sy = ScreenCoordinateY - _scrollY;
 
             r.x0 += sx;
             r.x1 += sx;
@@ -354,7 +357,16 @@ namespace ClassicUO.Game.UI.Controls
             }
         }
 
-        protected void UpdateCaretScreenPosition() => _caretScreenPosition = _rendererText.GetCaretPosition(Stb.CursorIndex);
+        protected void UpdateCaretScreenPosition()
+        {
+            _caretScreenPosition = _rendererText.GetCaretPosition(Stb.CursorIndex);
+            if (Multiline && _fromServer && Height > 0)
+            {
+                int bottom = _caretScreenPosition.Y + _rendererCaret.Height;
+                int maxScroll = Math.Max(0, Math.Max(bottom, _rendererText.Height) - Height);
+                _scrollY = Math.Clamp(Math.Max(_scrollY, bottom - Height), 0, Math.Max(0, Math.Min(_caretScreenPosition.Y, maxScroll)));
+            }
+        }
 
         private ControlKeys ApplyShiftIfNecessary(ControlKeys k)
         {
@@ -560,7 +572,8 @@ namespace ClassicUO.Game.UI.Controls
                     break;
 
                 case SDL.SDL_Keycode.SDLK_V when Keyboard.Ctrl && IsEditable:
-                    OnTextInput(StringHelper.GetClipboardText(Multiline));
+                    // Let paragraph fields normalize CR, LF and CRLF before counting characters.
+                    OnTextInput(PreserveLineBreaks ? SDL.SDL_GetClipboardText() : StringHelper.GetClipboardText(Multiline));
 
                     break;
 
@@ -716,7 +729,7 @@ namespace ClassicUO.Game.UI.Controls
                     {
                         if (Multiline)
                         {
-                            if (!_fromServer && !IsMaxCharReached(0))
+                            if (PreserveLineBreaks || (!_fromServer && !IsMaxCharReached(0)))
                             {
                                 OnTextInput("\n");
                             }
@@ -907,9 +920,9 @@ namespace ClassicUO.Game.UI.Controls
                 }
                 else
                 {
-                    DrawSelection(batcher, x, y);
-                    _rendererText.Draw(batcher, x, y, InternalScale);
-                    DrawCaret(batcher, x, y);
+                    DrawSelection(batcher, x, y - _scrollY);
+                    _rendererText.Draw(batcher, x, y - _scrollY, InternalScale);
+                    DrawCaret(batcher, x, y - _scrollY);
                 }
                 batcher.ClipEnd();
             }

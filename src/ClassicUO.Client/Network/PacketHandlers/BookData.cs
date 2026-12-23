@@ -2,7 +2,7 @@ using ClassicUO.Game;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.IO;
-using ClassicUO.Utility.Logging;
+using System;
 
 namespace ClassicUO.Network.PacketHandlers;
 
@@ -21,40 +21,51 @@ internal static class BookData
         if (gump == null || gump.IsDisposed)
             return;
 
-        for (int i = 0; i < pageCnt; i++)
+        var pages = ReadBookPages(ref p, pageCnt, gump.BookPageCount, ModernBookGump.IsNewBook);
+        if (pages == null)
         {
-            int pageNum = p.ReadUInt16BE() - 1;
-            gump.KnownPages.Add(pageNum);
+            return;
+        }
+        foreach (var page in pages)
+        {
+            gump.Receive(page.Index, page.Rows);
+        }
+        gump.RefreshPages();
+    }
 
-            // Every line is read even when it is dropped: skipping it misaligned all the following pages.
-            ushort lineCnt = p.ReadUInt16BE();
-            bool validPage = pageNum < gump.BookPageCount && pageNum >= 0;
-
-            if (!validPage)
-                Log.Error("BOOKGUMP: The server is sending a page number GREATER than the allowed number of pages in BOOK!");
-
-            for (int line = 0; line < lineCnt; line++)
-            {
-                string text = ModernBookGump.IsNewBook ? p.ReadUTF8(true) : p.ReadASCII();
-
-                if (!validPage)
-                    continue;
-
-                // Lines past MAX_BOOK_LINES go on to the next page slots, as before.
-                int index = pageNum * ModernBookGump.MAX_BOOK_LINES + line;
-
-                if (index < gump.BookLines.Length)
-                    gump.BookLines[index] = text;
-                else
-                    Log.Error("BOOKGUMP: The server is sending more lines than the book can hold!");
-            }
-
-            if (validPage && lineCnt < ModernBookGump.MAX_BOOK_LINES)
-                for (int line = lineCnt; line < ModernBookGump.MAX_BOOK_LINES; line++)
-                    gump.BookLines[pageNum * ModernBookGump.MAX_BOOK_LINES + line] =
-                        string.Empty;
+    internal static (int Index, string[] Rows)[] ReadBookPages(
+        ref StackDataReader p, int pageCnt, int total, bool unicode)
+    {
+        if (pageCnt > total || pageCnt > p.Remaining / 4)
+        {
+            return null;
         }
 
-        gump.ServerSetBookText();
+        var pages = new (int Index, string[] Rows)[pageCnt];
+        for (int i = 0; i < pageCnt; i++)
+        {
+            if (p.Remaining < 4)
+            {
+                return null;
+            }
+            int page = p.ReadUInt16BE() - 1;
+            int count = p.ReadUInt16BE();
+            if ((uint)page >= total || count > BookPages.MaxRows || count > p.Remaining)
+            {
+                return null;
+            }
+            var rows = new string[count];
+            for (int line = 0; line < count; line++)
+            {
+                if (p.Buffer.Slice(p.Position).IndexOf((byte)0) < 0)
+                {
+                    return null;
+                }
+                rows[line] = unicode ? p.ReadUTF8(true) : p.ReadASCII();
+            }
+            pages[i] = (page, rows);
+        }
+
+        return pages;
     }
 }

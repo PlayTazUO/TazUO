@@ -1,108 +1,105 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
-using System;
-using System.Collections.Generic;
-using System.Text;
+using ClassicUO.Assets;
+using ClassicUO.Configuration;
+using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Input;
-using ClassicUO.Assets;
 using ClassicUO.Network;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
-using ClassicUO.Configuration;
+using SDL3;
+using System;
+using System.Text;
 
 namespace ClassicUO.Game.UI.Gumps
 {
     public class ModernBookGump : Gump
     {
-        internal const int MAX_BOOK_LINES = 8;
-        private const int MAX_BOOK_CHARS_PER_LINE = 53;
-        private const int LEFT_X = 38;
-        private const int RIGHT_X = 223;
-        private const int UPPER_MARGIN = 34;
-        private const int PAGE_HEIGHT = 166;
-        private StbPageTextBox _bookPage;
-
+        private readonly BookPages _pages;
+        private readonly BookEditor _editor;
         private GumpPic _forwardGumpPic, _backwardGumpPic;
         private StbTextBox _titleTextBox, _authorTextBox;
+        private string _title, _author;
+        private bool _headerDirty, _updating, _conflict;
+        private uint _editedAt;
+        private bool _oldPacket;
+        private const int LEFT_X = 38, RIGHT_X = 223, TOP = 26, HEIGHT = 180;
 
-        public ModernBookGump
-        (
-            World world,
-            uint serial,
-            ushort page_count,
-            string title,
-            string author,
-            bool is_editable,
-            bool old_packet
-        ) : base(world, serial, 0)
+        public ModernBookGump(World world, uint serial, ushort count, string title, string author,
+            bool editable, bool oldPacket) : base(world, serial, 0)
         {
             CanMove = true;
             AcceptMouseInput = true;
-
-            BookPageCount = page_count;
-            IsEditable = is_editable;
-            UseNewHeader = !old_packet;
-
+            IsEditable = editable;
+            _oldPacket = oldPacket;
+            _title = title;
+            _author = author;
+            _pages = new BookPages(count, GlyphWidth);
+            _editor = new BookEditor(this);
             BuildGump(title, author);
         }
 
-        internal string[] BookLines => _bookPage._pageLines;
-        internal bool[] _pagesChanged => _bookPage._pagesChanged;
-
-
-        public ushort BookPageCount { get; internal set; }
-        public HashSet<int> KnownPages { get; internal set; } = new HashSet<int>();
+        internal int BookPageCount => _pages.Count;
         public static bool IsNewBook => Client.Game.UO.Version > ClientVersion.CV_200;
-        public bool UseNewHeader { get; set; } = true;
-        public static byte DefaultFont => (byte) (IsNewBook ? 1 : 4);
+        private static byte DefaultFont => (byte)(IsNewBook ? 1 : 4);
+        private int MaxPage => BookPageCount / 2 + 1;
+        private int LeftPage => (ActivePage - 1) * 2 - 1;
+        private bool Writable => IsEditable && !_conflict && !_pages.Conflict;
+        private static int GlyphWidth(char c) => IsNewBook
+            ? Client.Game.UO.FileManager.Fonts.GetCharWidthUnicode(DefaultFont, c)
+            : Client.Game.UO.FileManager.Fonts.GetCharWidthASCII(DefaultFont, c);
 
-        public bool IntroChanges => _pagesChanged[0];
-        internal int MaxPage => (BookPageCount >> 1) + 1;
+        private void Notify(string message) =>
+            World.MessageManager.HandleMessage(null, message, "System", 0, MessageType.Regular, 3, TextType.SYSTEM);
 
-        internal void ServerSetBookText()
+        public void Receive(int page, string[] lines) => _pages.Receive(page, lines);
+
+        public void RefreshPages()
         {
-            if (BookLines == null || BookLines.Length <= 0)
+            _pages.Refresh();
+            if (_pages.Conflict && !_conflict)
             {
+                Freeze();
+            }
+        }
+
+        private void Freeze()
+        {
+            _conflict = true;
+            _titleTextBox.IsEditable = _authorTextBox.IsEditable = false;
+            Notify(TazLang.Get("book_changed_on_server", "Book changed on the server. Copy your edits before closing and reopening."));
+        }
+
+        public void RefreshHeader(int count, string title, string author, bool editable, bool oldPacket)
+        {
+            IsEditable = editable;
+            _pages.BeginRefresh();
+            if (count != BookPageCount || (_headerDirty && (title != _title || author != _author))
+                || (!editable && (_pages.Dirty || _headerDirty)))
+            {
+                Freeze();
                 return;
             }
 
-            var sb = new StringBuilder();
-            int sw = _bookPage.renderedText.GetCharWidth(' ');
-
-            for (int i = 0, l = BookLines.Length; i < l; i++)
+            _oldPacket = oldPacket;
+            _titleTextBox.IsEditable = _authorTextBox.IsEditable = Writable;
+            if (!_headerDirty)
             {
-                if (BookLines[i] != null && BookLines[i].Contains("\n"))
+                _updating = true;
+                if (title != _title)
                 {
-                    BookLines[i] = BookLines[i].Replace("\n", "");
+                    _titleTextBox.SetText(_title = title);
                 }
-            }
-
-            for (int i = 0, l = BookLines.Length; i < l; i++)
-            {
-                int w = IsNewBook ? Client.Game.UO.FileManager.Fonts.GetWidthUnicode(_bookPage.renderedText.Font, BookLines[i]) : Client.Game.UO.FileManager.Fonts.GetWidthASCII(_bookPage.renderedText.Font, BookLines[i]);
-
-                sb.Append(BookLines[i]);
-
-                if (BookLines[i] == null)
-                    continue;
-
-                if (i + 1 < l && (string.IsNullOrWhiteSpace(BookLines[i]) && !BookLines[i].Contains("\n") || w + sw < _bookPage.renderedText.MaxWidth))
+                if (author != _author)
                 {
-                    sb.Append('\n');
-                    BookLines[i] += '\n';
+                    _authorTextBox.SetText(_author = author);
                 }
+                _updating = false;
             }
-
-            _bookPage._ServerUpdate = true;
-            _bookPage.SetText(sb.ToString());
-            _bookPage.CaretIndex = 0;
-            _bookPage.UpdatePageCoords();
-            _bookPage._ServerUpdate = false;
         }
-
 
         private void BuildGump(string title, string author)
         {
@@ -152,29 +149,9 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             };
 
-            _bookPage = new StbPageTextBox
-            (
-                DefaultFont,
-                BookPageCount,
-                this,
-                MAX_BOOK_CHARS_PER_LINE * MAX_BOOK_LINES * BookPageCount,
-                156,
-                IsNewBook,
-                FontStyle.ExtraHeight,
-                2
-            )
-            {
-                X = 0,
-                Y = 0,
-                Height = PAGE_HEIGHT * BookPageCount,
-                Width = 156,
-                IsEditable = IsEditable,
-                Multiline = true
-            };
-
             Add
             (
-                _titleTextBox = new StbTextBox(DefaultFont, 47, 150, IsNewBook)
+                _titleTextBox = new HeaderBox(this, 60)
                 {
                     X = 40,
                     Y = 60,
@@ -191,7 +168,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             Add
             (
-                _authorTextBox = new StbTextBox(DefaultFont, 29, 150, IsNewBook)
+                _authorTextBox = new HeaderBox(this, 30)
                 {
                     X = 40,
                     Y = 160,
@@ -224,638 +201,524 @@ namespace ClassicUO.Game.UI.Gumps
                 }
 
                 page >>= 1;
-                Add(new Label(k.ToString(), true, 1) { X = x + 80, Y = 200 }, page);
+                Add(new Label(k.ToString(), true, 1) { X = x + 80, Y = 220 }, page);
             }
 
             ActivePage = 1;
             UpdatePageButtonVisibility();
 
-            // if(IsEditable)
-            // {
-            //     _bookPage.SetKeyboardFocus();
-            // }
-
             Client.Game.Audio.PlaySound(0x0055);
         }
 
-        private void PageZero_TextChanged(object sender, EventArgs e) => _pagesChanged[0] = true;
+        private void PageZero_TextChanged(object sender, EventArgs e)
+        {
+            if (!_updating)
+            {
+                _headerDirty = _titleTextBox.Text != _title || _authorTextBox.Text != _author;
+                _editedAt = Time.Ticks;
+            }
+        }
 
         private void UpdatePageButtonVisibility()
         {
-            if (ActivePage == 1)
-            {
-                _backwardGumpPic.IsVisible = false;
-                _forwardGumpPic.IsVisible = true;
-            }
-            else if (ActivePage == MaxPage)
-            {
-                _forwardGumpPic.IsVisible = false;
-                _backwardGumpPic.IsVisible = true;
-            }
-            else
-            {
-                _backwardGumpPic.IsVisible = true;
-                _forwardGumpPic.IsVisible = true;
-            }
+            _backwardGumpPic.IsVisible = ActivePage > 1;
+            _forwardGumpPic.IsVisible = ActivePage < MaxPage;
         }
 
-        public void SetTile(string title, bool editable)
+        private void SetActivePage(int page, bool followCaret = false)
         {
-            _titleTextBox.SetText(title);
-            _titleTextBox.IsEditable = editable;
-        }
-
-        public void SetAuthor(string author, bool editable)
-        {
-            _authorTextBox.SetText(author);
-            _authorTextBox.IsEditable = editable;
-        }
-
-        private void SetActivePage(int page)
-        {
-            page = Math.Min(Math.Max(page, 1), MaxPage); //clamp the value between 1..MaxPage
-
-            if (page != ActivePage)
+            page = Math.Clamp(page, 1, MaxPage);
+            if (page == ActivePage)
             {
-                Client.Game.Audio.PlaySound(0x0055);
+                return;
             }
 
-            //Non-editable books may only have data for the currently displayed pages,
-            //but some servers send their entire contents in one go so we need to keep track of which pages we know
-            if (!IsEditable)
-            {
-                int leftPage = (page - 1) << 1;
-                int rightPage = leftPage + 1;
-
-                if (leftPage > 0 && !KnownPages.Contains(leftPage))
-                {
-                    AsyncNetClient.Socket.Send_BookPageDataRequest(LocalSerial, (ushort)leftPage);
-                }
-
-                if (rightPage < MaxPage * 2 && !KnownPages.Contains(rightPage))
-                {
-                    AsyncNetClient.Socket.Send_BookPageDataRequest(LocalSerial, (ushort)rightPage);
-                }
-            }
-            else
-            {
-                for (int i = 0; i < _pagesChanged.Length; i++)
-                {
-                    if (_pagesChanged[i])
-                    {
-                        _pagesChanged[i] = false;
-
-                        if (i < 1)
-                        {
-                            if (UseNewHeader)
-                            {
-                                AsyncNetClient.Socket.Send_BookHeaderChanged(LocalSerial, _titleTextBox.Text, _authorTextBox.Text);
-                            }
-                            else
-                            {
-                                AsyncNetClient.Socket.Send_BookHeaderChanged_Old(LocalSerial, _titleTextBox.Text, _authorTextBox.Text);
-                            }
-                        }
-                        else
-                        {
-                            string[] text = new string[MAX_BOOK_LINES];
-
-                            for (int x = (i - 1) * MAX_BOOK_LINES, l = 0; x < (i - 1) * MAX_BOOK_LINES + 8; x++, l++)
-                            {
-                                text[l] = BookLines[x];
-                            }
-
-                            AsyncNetClient.Socket.Send_BookPageData(LocalSerial, text, i);
-                        }
-                    }
-                }
-            }
-
+            Flush();
             ActivePage = page;
             UpdatePageButtonVisibility();
-
-            if (UIManager.KeyboardFocusControl == null || UIManager.KeyboardFocusControl != UIManager.SystemChat.TextBoxControl && UIManager.KeyboardFocusControl != _bookPage && page != _bookPage._focusPage / 2 + 1)
+            Client.Game.Audio.PlaySound(0x0055);
+            if (!followCaret && _editor.HasKeyboardFocus)
             {
-                UIManager.SystemChat.TextBoxControl.SetKeyboardFocus();
+                _pages.Document?.Place(Math.Max(0, LeftPage) * _pages.Lines, 0, false);
+            }
+            if (_titleTextBox.HasKeyboardFocus || _authorTextBox.HasKeyboardFocus)
+            {
+                UIManager.SystemChat?.TextBoxControl?.SetKeyboardFocus();
+            }
+
+            RequestVisiblePages();
+        }
+
+        internal void RequestVisiblePages()
+        {
+            for (int i = LeftPage; i <= LeftPage + 1; i++)
+            {
+                if (_pages.NeedsRequest(i, IsEditable))
+                {
+                    AsyncNetClient.Socket.Send_BookPageDataRequest(LocalSerial, (ushort)(i + 1));
+                }
             }
         }
 
-        public override void OnButtonClick(int buttonID)
+        public override void Update()
         {
+            base.Update();
+            if (!IsDisposed && Writable && (_headerDirty || _pages.Dirty) && Time.Ticks - _editedAt >= 1500)
+            {
+                _editedAt = Time.Ticks;
+                Flush();
+            }
+        }
+
+        private void Flush()
+        {
+            if (!Writable || !World.InGame || !AsyncNetClient.Socket.IsConnected)
+            {
+                return;
+            }
+            if (_headerDirty)
+            {
+                string title = _titleTextBox.Text, author = _authorTextBox.Text;
+                if (FitsHeader(title, 60) && FitsHeader(author, 30))
+                {
+                    bool queued = _oldPacket
+                        ? AsyncNetClient.Socket.Send_BookHeaderChanged_Old(LocalSerial, title, author)
+                        : AsyncNetClient.Socket.Send_BookHeaderChanged(LocalSerial, title, author);
+                    if (!queued)
+                    {
+                        return;
+                    }
+                    _title = title;
+                    _author = author;
+                    _headerDirty = false;
+                }
+            }
+            if (_pages.Dirty)
+            {
+                _pages.Flush((number, rows) => AsyncNetClient.Socket.Send_BookPageData(LocalSerial, rows, number));
+            }
+        }
+
+        internal static bool FitsHeader(string value, int limit) =>
+            Encoding.UTF8.GetByteCount(value) <= limit && !value.AsSpan().ContainsAny('\0', '\r', '\n');
+
+        private sealed class HeaderBox : StbTextBox
+        {
+            private readonly ModernBookGump _book;
+            private readonly int _limit;
+
+            public HeaderBox(ModernBookGump book, int limit) : base(DefaultFont, -1, 150, IsNewBook)
+            {
+                _book = book;
+                _limit = limit;
+            }
+
+            protected override void OnTextInput(string value)
+            {
+                if (string.IsNullOrEmpty(value) || !IsEditable)
+                {
+                    return;
+                }
+                int start = Math.Min(SelectionStart, SelectionEnd);
+                int end = Math.Max(SelectionStart, SelectionEnd);
+                if (start == end)
+                {
+                    start = end = CaretIndex;
+                }
+                if (!FitsHeader(string.Concat(Text.AsSpan(0, start), value, Text.AsSpan(end)), _limit))
+                {
+                    _book.Notify(TazLang.Get("book_header_limit", "The title or author exceeds the book's encoding limit."));
+                    return;
+                }
+                base.OnTextInput(value);
+            }
         }
 
         public override void CloseWithRightClick()
         {
-            SetActivePage(0);
-
-            base.CloseWithRightClick();
-        }
-
-        public override bool Draw(UltimaBatcher2D batcher, int x, int y)
-        {
-            base.Draw(batcher, x, y);
-
-            if (batcher.ClipBegin(x, y, Width, Height))
+            Flush();
+            if (Writable && (_headerDirty || _pages.Dirty))
             {
-                RenderedText t = _bookPage.renderedText;
-                int startpage = (ActivePage - 1) * 2;
-
-                if (startpage < BookPageCount)
-                {
-                    int poy = _bookPage._pageCoords[startpage, 0], phy = _bookPage._pageCoords[startpage, 1];
-
-                    _bookPage.DrawSelection
-                    (
-                        batcher,
-                        x + RIGHT_X,
-                        y + UPPER_MARGIN,
-                        poy,
-                        poy + phy
-                    );
-
-                    t.Draw
-                    (
-                        batcher,
-                        x + RIGHT_X,
-                        y + UPPER_MARGIN,
-                        0,
-                        poy,
-                        t.Width,
-                        phy
-                    );
-
-                    if (startpage == _bookPage._caretPage)
-                    {
-                        if (_bookPage._caretPos.Y < poy + phy)
-                        {
-                            if (_bookPage._caretPos.Y >= poy)
-                            {
-                                if (_bookPage.HasKeyboardFocus)
-                                {
-                                    _bookPage.renderedCaret.Draw
-                                    (
-                                        batcher,
-                                        _bookPage._caretPos.X + x + RIGHT_X,
-                                        _bookPage._caretPos.Y + y + UPPER_MARGIN - poy,
-                                        0,
-                                        0,
-                                        _bookPage.renderedCaret.Width,
-                                        _bookPage.renderedCaret.Height
-                                    );
-                                }
-                            }
-                            else
-                            {
-                                _bookPage._caretPage = _bookPage.GetCaretPage();
-                            }
-                        }
-                        else if (_bookPage._caretPos.Y <= _bookPage.Height)
-                        {
-                            if (_bookPage._caretPage + 2 < _bookPage._pagesChanged.Length)
-                            {
-                                _bookPage._focusPage = _bookPage._caretPage++;
-                                SetActivePage(_bookPage._caretPage / 2 + 2);
-                            }
-                        }
-                    }
-                }
-
-                startpage--;
-
-                if (startpage > 0)
-                {
-                    int poy = _bookPage._pageCoords[startpage, 0], phy = _bookPage._pageCoords[startpage, 1];
-
-                    _bookPage.DrawSelection
-                    (
-                        batcher,
-                        x + LEFT_X,
-                        y + UPPER_MARGIN,
-                        poy,
-                        poy + phy
-                    );
-
-                    t.Draw
-                    (
-                        batcher,
-                        x + LEFT_X,
-                        y + UPPER_MARGIN,
-                        0,
-                        poy,
-                        t.Width,
-                        phy
-                    );
-
-                    if (startpage == _bookPage._caretPage)
-                    {
-                        if (_bookPage._caretPos.Y < poy + phy)
-                        {
-                            if (_bookPage._caretPos.Y >= poy)
-                            {
-                                if (_bookPage.HasKeyboardFocus)
-                                {
-                                    _bookPage.renderedCaret.Draw
-                                    (
-                                        batcher,
-                                        _bookPage._caretPos.X + x + LEFT_X,
-                                        _bookPage._caretPos.Y + y + UPPER_MARGIN - poy,
-                                        0,
-                                        0,
-                                        _bookPage.renderedCaret.Width,
-                                        _bookPage.renderedCaret.Height
-                                    );
-                                }
-                            }
-                            else if (_bookPage._caretPage > 0)
-                            {
-                                _bookPage._focusPage = _bookPage._caretPage--;
-                                SetActivePage(_bookPage._caretPage / 2 + 1);
-                            }
-                        }
-                        else if (_bookPage._caretPos.Y <= _bookPage.Height)
-                        {
-                            if (_bookPage._caretPage + 2 < _bookPage._pagesChanged.Length)
-                            {
-                                _bookPage._caretPage++;
-                            }
-                        }
-                    }
-                }
-
-                batcher.ClipEnd();
+                Notify(TazLang.Get("book_changes_unsent", "Book changes could not be sent. Copy your text before closing."));
+                _conflict = true;
+                _titleTextBox.IsEditable = _authorTextBox.IsEditable = false;
+                return;
             }
-
-            return true;
+            base.CloseWithRightClick();
         }
 
         public override void Dispose()
         {
-            base.Dispose();
-            _bookPage?.Dispose();
+            if (!IsDisposed)
+            {
+                if (World.InGame && World.Player != null && (_headerDirty || _pages.Dirty))
+                {
+                    Flush();
+                }
+                _editor.Dispose();
+                base.Dispose();
+            }
         }
 
         public override void OnHitTestSuccess(int x, int y, ref IGui res)
         {
-            if (!IsDisposed)
+            int page = PageAt(x - X);
+            if (!IsDisposed && page >= 0 && page < BookPageCount && y >= Y + TOP && y < Y + TOP + HEIGHT)
             {
-                int page = -1;
-
-                if (ActivePage > 1 && x >= LEFT_X + X && x <= LEFT_X + X + _bookPage.Width)
-                {
-                    page = (ActivePage - 1) * 2 - 1;
-                }
-                else if (ActivePage - 1 < BookPageCount >> 1 && x >= RIGHT_X + X && x <= RIGHT_X + _bookPage.Width + X)
-                {
-                    page = (ActivePage - 1) * 2;
-                }
-
-                if (page >= 0 && page < BookPageCount && y >= UPPER_MARGIN + Y && y <= UPPER_MARGIN + PAGE_HEIGHT + Y)
-                {
-                    _bookPage._focusPage = page;
-                    res = _bookPage;
-                }
+                res = _editor;
             }
         }
 
-        private class StbPageTextBox : StbTextBox
-        {
-            private static readonly StringBuilder _sb = new StringBuilder();
-            // Per book: a shared static buffer leaked the lines of the last edited book into the
-            // empty pages of the next one, which then got marked as changed and sent to the server.
-            private string[] _handler;
-            private readonly ModernBookGump _gump;
+        private int PageAt(int x) =>
+            x >= LEFT_X && x < LEFT_X + BookDocument.Width ? LeftPage :
+            x >= RIGHT_X && x < RIGHT_X + BookDocument.Width ? LeftPage + 1 : -1;
 
-            public StbPageTextBox
-            (
-                byte font,
-                int bookpages,
-                ModernBookGump gump,
-                int max_char_count = -1,
-                int maxWidth = 0,
-                bool isunicode = true,
-                FontStyle style = FontStyle.None,
-                ushort hue = 0
-            ) : base
-            (
-                font,
-                max_char_count,
-                maxWidth,
-                isunicode,
-                style,
-                hue
-            )
+        public override bool Draw(UltimaBatcher2D batcher, int x, int y)
+        {
+            base.Draw(batcher, x, y);
+            if (batcher.ClipBegin(x, y, Width, Height))
             {
-                _pageCoords = new int[bookpages, 2];
-                _pageLines = new string[bookpages * MAX_BOOK_LINES];
-                _pagesChanged = new bool[bookpages + 1];
+                if (!IsDisposed)
+                {
+                    _editor.DrawPage(batcher, LeftPage, x + LEFT_X, y + TOP);
+                    _editor.DrawPage(batcher, LeftPage + 1, x + RIGHT_X, y + TOP);
+                }
+                batcher.ClipEnd();
+            }
+            return true;
+        }
+
+        private sealed class BookEditor : Control
+        {
+            private readonly ModernBookGump _book;
+            private readonly RenderedText[] _visible = new RenderedText[2 * BookPages.MaxRows];
+            private bool _drag;
+            private BookDocument Doc => _book._pages.Document;
+            private int Lines => _book._pages.Lines;
+
+            public BookEditor(ModernBookGump book)
+            {
+                _book = book;
+                AcceptKeyboardInput = true;
                 Priority = ClickPriority.High;
-                _gump = gump;
             }
 
-            internal Point _caretPos => _caretScreenPosition;
-
-            internal RenderedText renderedText => _rendererText;
-            internal RenderedText renderedCaret => _rendererCaret;
-            internal int _caretPage, _focusPage;
-            internal readonly int[,] _pageCoords;
-            internal readonly string[] _pageLines;
-            internal readonly bool[] _pagesChanged;
-
-            internal bool _ServerUpdate;
-
-            internal int GetCaretPage()
+            private void Follow()
             {
-                Point p = _rendererText.GetCaretPosition(CaretIndex);
+                _book.SetActivePage((Doc.CurrentRow / Lines + 1) / 2 + 1, true);
+            }
 
-                for (int i = 0, l = _pageCoords.GetLength(0); i < l; i++)
+            private void PointAt(int x, int y, bool extend)
+            {
+                int page = _book.PageAt(x - _book.X);
+                if (page < 0 || page >= _book.BookPageCount || Doc == null)
                 {
-                    if (p.Y >= _pageCoords[i, 0] && p.Y < _pageCoords[i, 0] + _pageCoords[i, 1])
-                    {
-                        return i;
-                    }
+                    return;
                 }
-
-                return 0;
+                int row = Math.Clamp((y - _book.Y - TOP) * Lines / HEIGHT, 0, Lines - 1);
+                Doc.Place(page * Lines + row, x - _book.X - (page % 2 == 0 ? RIGHT_X : LEFT_X), extend);
             }
 
             public override void OnMouseDown(int x, int y, MouseButtonType button)
             {
-                if (button == MouseButtonType.Left)
+                if (button != MouseButtonType.Left)
                 {
-                    if (IsEditable)
-                    {
-                        UIManager.KeyboardFocusControl = null;
-                        OnFocusEnter();
-                        SetKeyboardFocus();
-                    }
-
-                    if (!NoSelection)
-                    {
-                        _leftWasDown = true;
-                    }
-
-                    if (_focusPage >= 0 && _focusPage < _pageCoords.GetLength(0))
-                    {
-                        if (_focusPage % 2 == 0)
-                        {
-                            x -= RIGHT_X + _gump.X;
-                        }
-                        else
-                        {
-                            x -= LEFT_X + _gump.X;
-                        }
-
-                        y += _pageCoords[_focusPage, 0] - (UPPER_MARGIN + _gump.Y);
-                    }
-
-                    Stb.Click(x, y);
-                    UpdateCaretScreenPosition();
-                    _caretPage = GetCaretPage();
+                    return;
                 }
+                SetKeyboardFocus();
+                if (Doc == null)
+                {
+                    if (_book.IsEditable)
+                    {
+                        _book.Notify(TazLang.Get("book_readonly_layout", "Read-only layout. Use Ctrl+C to copy the loaded pages."));
+                    }
+                    return;
+                }
+                _drag = true;
+                PointAt(x, y, Keyboard.Shift);
+            }
+
+            public override bool OnMouseDoubleClick(int x, int y, MouseButtonType button)
+            {
+                if (button != MouseButtonType.Left || Doc == null)
+                {
+                    return false;
+                }
+                PointAt(x, y, false);
+                int start = Doc.Cursor, end = start;
+                while (start > 0 && !char.IsWhiteSpace(Doc.Text[start - 1]))
+                {
+                    start--;
+                }
+                while (end < Doc.Text.Length && !char.IsWhiteSpace(Doc.Text[end]))
+                {
+                    end++;
+                }
+                Doc.Move(start, false);
+                Doc.Move(end, true);
+                _drag = false;
+                return true;
             }
 
             public override void OnMouseOver(int x, int y)
             {
-                if (_leftWasDown)
+                if (_drag)
                 {
-                    if (_focusPage >= 0 && _focusPage < _pageCoords.GetLength(0))
-                    {
-                        if (_focusPage % 2 == 0)
-                        {
-                            x -= RIGHT_X + _gump.X;
-                        }
-                        else
-                        {
-                            x -= LEFT_X + _gump.X;
-                        }
-
-                        y += _pageCoords[_focusPage, 0] - (UPPER_MARGIN + _gump.Y);
-                    }
-
-                    Stb.Drag(x, y);
+                    PointAt(x, y, true);
                 }
             }
 
             public override void OnMouseUp(int x, int y, MouseButtonType button)
             {
-                if (_focusPage >= 0 && _focusPage < _pageCoords.GetLength(0))
-                {
-                    if (_focusPage % 2 == 0)
-                    {
-                        x -= RIGHT_X + _gump.X;
-                    }
-                    else
-                    {
-                        x -= LEFT_X + _gump.X;
-                    }
-
-                    y += _pageCoords[_focusPage, 0] - (UPPER_MARGIN + _gump.Y);
-                }
-
-                base.OnMouseUp(x, y, button);
+                _drag = false;
             }
 
-            internal void UpdatePageCoords()
+            public override void CloseWithRightClick() => _book.CloseWithRightClick();
+
+            private void Edit(string value, int delete = 0)
             {
-                MultilinesFontInfo info = _rendererText.GetInfo();
-
-                for (int page = 0, y = 0; page < _pageCoords.GetLength(0); page++)
+                if (!_book.Writable || Doc == null || value == null)
                 {
-                    _pageCoords[page, 0] = y;
-                    _pageCoords[page, 1] = 0;
+                    return;
+                }
+                string before = Doc.Text;
+                if (!Doc.Replace(value, delete))
+                {
+                    _book.Notify(TazLang.Get("book_edit_cancelled", "Edit cancelled. The text exceeds book capacity or contains unsupported characters."));
+                    return;
+                }
+                Changed(before);
+            }
 
-                    for (int i = 0; i < MAX_BOOK_LINES; i++)
+            private void Changed(string before)
+            {
+                if (before != Doc.Text)
+                {
+                    _book._pages.MarkEdited();
+                    _book._editedAt = Time.Ticks;
+                }
+                Follow();
+            }
+
+            protected override void OnTextInput(string value)
+            {
+                if (!string.IsNullOrEmpty(value))
+                {
+                    Edit(value);
+                }
+            }
+
+            public override void OnKeyDown(SDL.SDL_Keycode key, SDL.SDL_Keymod mod)
+            {
+                bool ctrl = Keyboard.Ctrl || (mod & (SDL.SDL_Keymod.SDL_KMOD_GUI | SDL.SDL_Keymod.SDL_KMOD_CTRL)) != 0;
+                bool shift = Keyboard.Shift || (mod & SDL.SDL_Keymod.SDL_KMOD_SHIFT) != 0;
+                if (Doc == null)
+                {
+                    if (ctrl && key == SDL.SDL_Keycode.SDLK_C)
                     {
-                        if (info == null)
+                        var text = new StringBuilder();
+                        for (int i = 0; i < _book.BookPageCount; i++)
                         {
-                            break;
+                            if (_book._pages.Known(i))
+                            {
+                                text.AppendJoin('\n', _book._pages.Original(i)).AppendLine();
+                            }
                         }
-
-                        _pageCoords[page, 1] += info.MaxHeight;
-                        info = info.Next;
-                    }
-
-                    y += _pageCoords[page, 1];
-                }
-            }
-
-            internal void DrawSelection(UltimaBatcher2D batcher, int x, int y, int starty, int endy)
-            {
-                Vector3 hueVector = ShaderHueTranslator.GetHueVector(0, false, 0.5f);
-
-                int selectStart = Math.Min(Stb.SelectStart, Stb.SelectEnd);
-                int selectEnd = Math.Max(Stb.SelectStart, Stb.SelectEnd);
-
-                if (selectStart < selectEnd)
-                {
-                    MultilinesFontInfo info = _rendererText.GetInfo();
-
-                    int drawY = 1;
-                    int start = 0;
-
-                    while (info != null && selectStart < selectEnd)
-                    {
-                        // ok we are inside the selection
-                        if (selectStart >= start && selectStart < start + info.CharCount)
+                        if (text.Length > 0)
                         {
-                            int startSelectionIndex = selectStart - start;
-
-                            // calculate offset x
-                            int drawX = 0;
-
-                            for (int i = 0; i < startSelectionIndex; i++)
-                            {
-                                drawX += _rendererText.GetCharWidth(info.Data[i].Item);
-                            }
-
-                            // selection is gone. Bye bye
-                            if (selectEnd >= start && selectEnd < start + info.CharCount)
-                            {
-                                int count = selectEnd - selectStart;
-
-                                int endX = 0;
-
-                                // calculate width
-                                for (int k = 0; k < count; k++)
-                                {
-                                    endX += _rendererText.GetCharWidth(info.Data[startSelectionIndex + k].Item);
-                                }
-
-                                if (drawY >= starty && drawY <= endy)
-                                {
-                                    batcher.Draw
-                                    (
-                                        SolidColorTextureCache.GetTexture(SELECTION_COLOR),
-                                        new Rectangle
-                                        (
-                                            x + drawX,
-                                            y + drawY - starty,
-                                            endX,
-                                            info.MaxHeight + 1
-                                        ),
-                                        hueVector
-                                    );
-                                }
-
-                                break;
-                            }
-
-
-                            // do the whole line
-                            if (drawY >= starty && drawY <= endy)
-                            {
-                                batcher.Draw
-                                (
-                                    SolidColorTextureCache.GetTexture(SELECTION_COLOR),
-                                    new Rectangle
-                                    (
-                                        x + drawX,
-                                        y + drawY - starty,
-                                        info.Width - drawX,
-                                        info.MaxHeight + 1
-                                    ),
-                                    hueVector
-                                );
-                            }
-
-                            // first selection is gone. M
-                            selectStart = start + info.CharCount;
+                            SDL.SDL_SetClipboardText(text.ToString());
                         }
-
-                        start += info.CharCount;
-                        drawY += info.MaxHeight;
-                        info = info.Next;
                     }
+                    return;
                 }
-            }
-
-            protected override void OnTextChanged()
-            {
-                _is_writing = true;
-
-                if (!_ServerUpdate)
+                int row = Doc.CurrentRow;
+                int cursor = Doc.Cursor;
+                switch (key)
                 {
-                    if (_handler == null || _handler.Length < _pageLines.Length)
-                    {
-                        _handler = new string[_pageLines.Length];
-                    }
-
-                    string[] split = Text.Split('\n');
-
-                    for (int i = 0, l = 0; i < split.Length && l < _pageLines.Length; i++)
-                    {
-                        if (split[i].Length > 0)
+                    case SDL.SDL_Keycode.SDLK_A when ctrl:
+                        Doc.Move(0, false);
+                        Doc.Move(Doc.Text.Length, true);
+                        break;
+                    case SDL.SDL_Keycode.SDLK_C when ctrl:
+                    case SDL.SDL_Keycode.SDLK_X when ctrl:
+                        if (Doc.Start != Doc.End)
                         {
-                            for (int p = 0, w = 0, pw = _rendererText.GetCharWidth(split[i][p]);; pw = _rendererText.GetCharWidth(split[i][p]))
+                            bool copied = SDL.SDL_SetClipboardText(Doc.Text[Doc.Start..Doc.End]);
+                            if (copied && key == SDL.SDL_Keycode.SDLK_X)
                             {
-                                if (w + pw > _rendererText.MaxWidth)
-                                {
-                                    _handler[l] = _sb.ToString();
-                                    _sb.Clear();
-                                    l++;
-                                    //CaretIndex++;
-                                    w = 0;
-
-                                    if (l >= _pageLines.Length)
-                                    {
-                                        break;
-                                    }
-                                }
-
-                                w += pw;
-                                _sb.Append(split[i][p]);
-                                p++;
-
-                                if (p >= split[i].Length)
-                                {
-                                    _sb.Append('\n');
-                                    _handler[l] = _sb.ToString();
-                                    _sb.Clear();
-                                    l++;
-
-                                    break;
-                                }
+                                Edit("");
+                            }
+                        }
+                        return;
+                    case SDL.SDL_Keycode.SDLK_V when ctrl:
+                        OnTextInput(SDL.SDL_GetClipboardText());
+                        return;
+                    case SDL.SDL_Keycode.SDLK_Z when ctrl:
+                    case SDL.SDL_Keycode.SDLK_Y when ctrl:
+                        if (_book.Writable)
+                        {
+                            string before = Doc.Text;
+                            Doc.Undo(shift || key == SDL.SDL_Keycode.SDLK_Y);
+                            Changed(before);
+                        }
+                        return;
+                    case SDL.SDL_Keycode.SDLK_BACKSPACE:
+                        Edit("", -1);
+                        return;
+                    case SDL.SDL_Keycode.SDLK_DELETE:
+                        Edit("", 1);
+                        return;
+                    case SDL.SDL_Keycode.SDLK_RETURN:
+                    case SDL.SDL_Keycode.SDLK_KP_ENTER:
+                        Edit("\n");
+                        return;
+                    case SDL.SDL_Keycode.SDLK_TAB:
+                        Edit("   ");
+                        return;
+                    case SDL.SDL_Keycode.SDLK_LEFT:
+                    case SDL.SDL_Keycode.SDLK_RIGHT:
+                        bool right = key == SDL.SDL_Keycode.SDLK_RIGHT;
+                        if (!shift && Doc.Start != Doc.End)
+                        {
+                            cursor = right ? Doc.End : Doc.Start;
+                        }
+                        else if (!ctrl)
+                        {
+                            cursor += right ? 1 : -1;
+                        }
+                        else if (right)
+                        {
+                            while (cursor < Doc.Text.Length && !char.IsWhiteSpace(Doc.Text[cursor]))
+                            {
+                                cursor++;
+                            }
+                            while (cursor < Doc.Text.Length && char.IsWhiteSpace(Doc.Text[cursor]))
+                            {
+                                cursor++;
                             }
                         }
                         else
                         {
-                            _handler[l] = "\n";
-                            l++;
-                            //_sb.Append('\n');
+                            while (cursor > 0 && char.IsWhiteSpace(Doc.Text[cursor - 1]))
+                            {
+                                cursor--;
+                            }
+                            while (cursor > 0 && !char.IsWhiteSpace(Doc.Text[cursor - 1]))
+                            {
+                                cursor--;
+                            }
                         }
-                    }
-
-                    _sb.Clear();
-
-                    for (int i = 0; i < _pageLines.Length; i++)
-                    {
-                        if (!_pagesChanged[(i >> 3) + 1] && _handler[i] != _pageLines[i])
+                        Doc.Move(cursor, shift);
+                        break;
+                    case SDL.SDL_Keycode.SDLK_UP:
+                    case SDL.SDL_Keycode.SDLK_DOWN:
+                    case SDL.SDL_Keycode.SDLK_PAGEUP:
+                    case SDL.SDL_Keycode.SDLK_PAGEDOWN:
+                        int delta = key switch
                         {
-                            _pagesChanged[(i >> 3) + 1] = true;
+                            SDL.SDL_Keycode.SDLK_UP => -1,
+                            SDL.SDL_Keycode.SDLK_DOWN => 1,
+                            SDL.SDL_Keycode.SDLK_PAGEUP => -Lines,
+                            _ => Lines
+                        };
+                        Doc.Place(row + delta, Doc.X(row, cursor), shift);
+                        break;
+                    case SDL.SDL_Keycode.SDLK_HOME:
+                        if (ctrl || row < Doc.Rows.Count)
+                        {
+                            Doc.Move(ctrl ? 0 : Doc.Rows[row].Start, shift);
                         }
-
-                        _sb.Append(_pageLines[i] = _handler[i]);
-                    }
-
-                    _rendererText.Text = _sb.ToString(); //whole reformatted book
-                    _sb.Clear();
-                    UpdatePageCoords();
+                        break;
+                    case SDL.SDL_Keycode.SDLK_END:
+                        if (ctrl)
+                        {
+                            Doc.Move(Doc.Text.Length, shift);
+                        }
+                        else
+                        {
+                            Doc.Place(row, BookDocument.Width, shift);
+                        }
+                        break;
+                    case SDL.SDL_Keycode.SDLK_ESCAPE:
+                        Doc.Move(cursor, false);
+                        break;
+                    default:
+                        return;
                 }
-
-                base.OnTextChanged();
-                _is_writing = false;
+                Follow();
             }
 
-            public override void CloseWithRightClick()
+            public void DrawPage(UltimaBatcher2D batcher, int page, int x, int y)
             {
-                if (_gump != null && !_gump.IsDisposed)
+                if (page < 0 || page >= _book.BookPageCount || (Doc == null && !_book._pages.Known(page)))
                 {
-                    _gump.CloseWithRightClick();
+                    return;
                 }
-                else
+                var original = _book._pages.Original(page);
+                int count = Doc == null ? Math.Max(Lines, original.Length) : Lines;
+                for (int i = 0; i < count; i++)
                 {
-                    base.CloseWithRightClick();
+                    int index = page * Lines + i;
+                    int top = y + i * HEIGHT / count;
+                    int height = HEIGHT / count;
+                    int slot = page % 2 * BookPages.MaxRows + i;
+                    string text;
+                    if (Doc == null)
+                    {
+                        text = i < original.Length ? original[i] : "";
+                    }
+                    else if (index < Doc.Rows.Count)
+                    {
+                        var row = Doc.Rows[index];
+                        if (HasKeyboardFocus && Doc.Start < row.End && Doc.End > row.Start && Doc.Start != Doc.End)
+                        {
+                            int start = Doc.X(index, Doc.Start);
+                            Fill(batcher, x + start, top, Doc.X(index, Doc.End) - start, height, true);
+                        }
+                        var cached = _visible[slot]?.Text;
+                        text = Doc.Text.AsSpan(row.Start, row.Length).SequenceEqual(cached)
+                            ? cached : Doc.Text.Substring(row.Start, row.Length);
+                    }
+                    else
+                    {
+                        text = "";
+                    }
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        var label = _visible[slot] ??= RenderedText.Create(text, 0x01B5, DefaultFont, IsNewBook);
+                        if (label.Text != text)
+                        {
+                            label.Text = text;
+                        }
+                        double scale = Math.Min(1.0, Math.Min((double)height / Math.Max(1, label.Height),
+                            (double)BookDocument.Width / Math.Max(1, label.Width)));
+                        label.Draw(batcher, x, top, scale);
+                    }
+                    if (HasKeyboardFocus && Doc?.CurrentRow == index && _book.Writable)
+                    {
+                        Fill(batcher, x + Doc.X(index, Doc.Cursor), top, 1, height, false);
+                    }
                 }
+            }
+
+            private static void Fill(UltimaBatcher2D batcher, int x, int y, int width, int height, bool selection)
+            {
+                batcher.Draw(SolidColorTextureCache.GetTexture(selection ? Color.SteelBlue : Color.Black),
+                    new Rectangle(x, y, width, height), ShaderHueTranslator.GetHueVector(0, false, selection ? 0.5f : 1f));
+            }
+
+            public override void Dispose()
+            {
+                _drag = false;
+                foreach (var row in _visible)
+                {
+                    row?.Destroy();
+                }
+                if (HasKeyboardFocus)
+                {
+                    UIManager.SystemChat?.TextBoxControl?.SetKeyboardFocus();
+                }
+                base.Dispose();
             }
         }
     }
