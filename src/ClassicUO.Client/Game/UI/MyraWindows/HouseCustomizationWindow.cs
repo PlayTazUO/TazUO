@@ -248,7 +248,7 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
 
         _eraseButton = new ToggleTextButton(TazLang.Get("erase"), _ => ToggleErase())
         {
-            Tooltip = TazLang.Get("erase")
+            Tooltip = TazLang.Get("house_customization_erase_tooltip")
         };
         _headerPanel.Widgets.Add(_eraseButton);
 
@@ -679,7 +679,7 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
             2,
             "commit",
             "save_existing_changes",
-            () => AsyncNetClient.Socket.Send_CustomHouseCommit(_world)
+            CommitDesign
         );
         AddMenuButton(
             grid,
@@ -1056,6 +1056,21 @@ public sealed class HouseCustomizationWindow : MyraControl, IHouseCustomizationV
     #endregion
 
     #region Actions
+
+    private void CommitDesign()
+    {
+        bool canRequest = _manager.CanRequestCommit(out string message);
+
+        if (message != null)
+        {
+            GameActions.Print(_world, message, canRequest ? (ushort)0x0035 : (ushort)0x0021);
+        }
+
+        if (canRequest)
+        {
+            AsyncNetClient.Socket.Send_CustomHouseCommit(_world);
+        }
+    }
 
     private void SetState(CUSTOM_HOUSE_GUMP_STATE state)
     {

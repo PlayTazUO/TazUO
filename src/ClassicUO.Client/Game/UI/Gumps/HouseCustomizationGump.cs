@@ -252,7 +252,7 @@ namespace ClassicUO.Game.UI.Gumps
                 ButtonAction = ButtonAction.Activate
             };
 
-            button.SetTooltip(TazLang.Get("erase"));
+            button.SetTooltip(TazLang.Get("house_customization_erase_tooltip"));
             _dataBoxGUI.Add(button);
 
             button = new Button(
@@ -2052,7 +2052,17 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case ID_GUMP_CUSTOM_HOUSE.ID_GCH_MENU_COMMIT:
-                    AsyncNetClient.Socket.Send_CustomHouseCommit(World);
+                    bool canRequest = _customHouseManager.CanRequestCommit(out string message);
+
+                    if (message != null)
+                    {
+                        GameActions.Print(World, message, canRequest ? (ushort)0x0035 : (ushort)0x0021);
+                    }
+
+                    if (canRequest)
+                    {
+                        AsyncNetClient.Socket.Send_CustomHouseCommit(World);
+                    }
 
                     break;
 
