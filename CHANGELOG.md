@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/23/26
+* ***Fix:*** Logging in no longer crashes with `DirectoryNotFoundException` when a profile folder name ends with a space or dot, such as a custom profiles path ending in a space or a character name ending in a dot - the returned path is now normalized the same way Windows names the folder - [P.R 1323](https://github.com/PlayTazUO/TazUO/pull/1323) ([bittiez](https://github.com/bittiez))
+
 ## 12/22/26
 * ***Feature:*** Grid containers can now be sorted by weight, heaviest first, from the sort button's menu - [P.R 1316](https://github.com/PlayTazUO/TazUO/pull/1316) ([DavideRei](https://github.com/DavideRei))
 * ***Feature:*** House customization now remembers per server whether you last used the classic gump or the modern window and reopens that one next time - [P.R 1319](https://github.com/PlayTazUO/TazUO/pull/1319) ([bittiez](https://github.com/bittiez))
