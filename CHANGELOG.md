@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/23/26
+* ***Feature:*** Servers advertising the New Legacy seasonal graphics flag now show alternate seasonal tree art for spring, autumn, and winter, including snowy cedars and evergreen addons; pathfinding still collides with the original tree art so impassable trees never appear walkable - [P.R 1324](https://github.com/PlayTazUO/TazUO/pull/1324) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Logging in no longer crashes with `DirectoryNotFoundException` when a profile folder name ends with a space or dot, such as a custom profiles path ending in a space or a character name ending in a dot - the returned path is now normalized the same way Windows names the folder - [P.R 1323](https://github.com/PlayTazUO/TazUO/pull/1323) ([bittiez](https://github.com/bittiez))
 
 ## 12/22/26
