@@ -72,6 +72,38 @@ public class ObjectPropertiesListManagerPendingTests
     }
 
     [Fact]
+    public void DetachProperty_KeepsOriginalSerialLookup()
+    {
+        var world = new World();
+        world.DurabilityManager.Dispose();
+
+        var item = new Item(world) { Serial = SERIAL };
+        world.Items.Add(item);
+
+        world.OPL.Add(SERIAL, 1, "Sword", "Some property", 0, weight: 7.5);
+        world.OPL.DetachProperty(item, SERIAL);
+
+        item.OPL.Should().BeNull();
+        world.OPL.GetProperty(SERIAL).Name.Should().Be("Sword");
+        world.OPL.GetProperty(SERIAL).Weight.Should().Be(7.5);
+    }
+
+    [Fact]
+    public void AttachDetachedProperty_MovesCachedListToEntity()
+    {
+        var world = new World();
+        world.DurabilityManager.Dispose();
+
+        world.OPL.Add(SERIAL, 1, "Sword", "Some property", 0, weight: 7.5);
+        var item = new Item(world) { Serial = SERIAL };
+
+        world.OPL.AttachDetachedProperty(item);
+
+        item.OPL.Name.Should().Be("Sword");
+        item.OPL.Weight.Should().Be(7.5);
+    }
+
+    [Fact]
     public void Add_CachesWeightOnItem()
     {
         var world = new World();

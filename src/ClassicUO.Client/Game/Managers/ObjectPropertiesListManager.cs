@@ -199,6 +199,24 @@ namespace ClassicUO.Game.Managers
         }
 
         /// <summary>
+        /// Moves an entity's property list back to the detached cache under a serial and clears it from
+        /// the entity. Used when a mobile is re-keyed for its death animation so lookups by the original
+        /// server serial keep working.
+        /// </summary>
+        /// <param name="entity">The entity to detach from</param>
+        /// <param name="serial">The server serial the list should remain reachable under</param>
+        public void DetachProperty(Entity entity, uint serial)
+        {
+            if (entity?.OPL == null)
+                return;
+
+            ItemProperty prop = entity.OPL;
+            prop.Serial = serial;
+            _detachedProperties[serial] = prop;
+            entity.OPL = null;
+        }
+
+        /// <summary>
         /// Drops in-flight update state and any detached list for a serial. Entity-attached lists are released
         /// when the entity is destroyed.
         /// </summary>

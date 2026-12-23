@@ -365,7 +365,6 @@ namespace ClassicUO.Game.GameObjects
         {
             var mobile = new Mobile(world); // _pool.GetOne();
             mobile.Serial = serial;
-            world.OPL.AttachDetachedProperty(mobile);
 
             return mobile;
         }

@@ -182,7 +182,6 @@ namespace ClassicUO.Game.GameObjects
             var i = new Item(world); // _pool.GetOne();
             i.Serial = serial;
             i.TryGetCustomName();
-            world.OPL.AttachDetachedProperty(i);
 
             return i;
         }

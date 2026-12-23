@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using ClassicUO.Game.Data;
 
@@ -12,10 +14,10 @@ namespace ClassicUO.Game.GameObjects
         public bool IsEmpty => string.IsNullOrEmpty(Name) && string.IsNullOrEmpty(Data);
 
         /// <summary>Tooltip body; newline-separated property lines, without the name line</summary>
-        public string Data;
+        public string? Data;
 
         /// <summary>First line of the property list (the object's name)</summary>
-        public string Name;
+        public string? Name;
 
         /// <summary>Server revision of the list, used to detect when a refresh arrived</summary>
         public uint Revision;
@@ -27,7 +29,7 @@ namespace ClassicUO.Game.GameObjects
         public int NameCliloc;
 
         /// <summary>Cliloc of every line, name included, or <see langword="null"/> for an empty list</summary>
-        public int[] Clilocs;
+        public int[]? Clilocs;
 
         /// <summary>Weight in stones; null when the server sent none</summary>
         public double? Weight;
