@@ -273,7 +273,7 @@ namespace ClassicUO.LegionScripting
                 parameters["switches"] = string.Join(",", switches);
 
             if (entries != null && entries.Length > 0)
-                parameters["entries"] = string.Join(";", entries.Select(e => $"{e.Item1}:{e.Item2}"));
+                parameters["entries"] = entries;
 
             RecordAction("replygump", parameters);
         }
@@ -332,6 +332,31 @@ namespace ClassicUO.LegionScripting
                     _recordedActions[index2] = temp;
                 }
             }
+        }
+
+        private static string QuotePythonString(string value)
+        {
+            var result = new StringBuilder(value.Length + 2);
+            result.Append('"');
+            foreach (char c in value)
+            {
+                switch (c)
+                {
+                    case '\\': result.Append("\\\\"); break;
+                    case '"': result.Append("\\\""); break;
+                    case '\n': result.Append("\\n"); break;
+                    case '\r': result.Append("\\r"); break;
+                    case '\t': result.Append("\\t"); break;
+                    default:
+                        if (char.IsControl(c))
+                            result.Append($"\\u{(int)c:X4}");
+                        else
+                            result.Append(c);
+                        break;
+                }
+            }
+            result.Append('"');
+            return result.ToString();
         }
 
         public string GenerateScript(bool includePauses = true)
@@ -494,9 +519,17 @@ namespace ClassicUO.LegionScripting
                             string entries = "";
                             if (hasEntries)
                             {
-                                IEnumerable<string> tuples = entriesValue.ToString().Split(';')
-                                    .Select(p => { string[] kv = p.Split(':', 2); return kv.Length == 2 ? $"({kv[0]}, \"{kv[1]}\")" : null; })
-                                    .Where(t => t != null);
+                                IEnumerable<string> tuples;
+                                if (entriesValue is IEnumerable<Tuple<ushort, string>> entryList)
+                                {
+                                    tuples = entryList.Select(e => $"({e.Item1}, {QuotePythonString(e.Item2 ?? "")})");
+                                }
+                                else
+                                {
+                                    tuples = entriesValue.ToString().Split(';')
+                                        .Select(p => { string[] kv = p.Split(':', 2); return kv.Length == 2 ? $"({kv[0]}, {QuotePythonString(kv[1])})" : null; })
+                                        .Where(t => t != null);
+                                }
                                 entries = ", [" + string.Join(", ", tuples) + "]";
                             }
 

@@ -633,6 +633,10 @@ internal static class GumpHelpers
                 }
 
                 gump.Add(textBox, page);
+                if (entry.Equals("textentrylimited", StringComparison.OrdinalIgnoreCase))
+                {
+                    LongTextBox.TryEnable(gump, page, gparams);
+                }
             }
             else if (
                 string.Equals(entry, "tilepichue", StringComparison.OrdinalIgnoreCase)

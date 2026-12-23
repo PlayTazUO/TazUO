@@ -3590,7 +3590,7 @@ namespace ClassicUO.LegionScripting
         /// <param name="gump">Gump ID, leave blank to reply to last gump</param>
         /// <param name="switches">Optional for some gump responses</param>
         /// <param name="entries">Optional list of (index, text) tuples for text entry fields</param>
-        /// <returns>True if gump was found, false if not</returns>
+        /// <returns>True if gump was found and the reply was sent, false otherwise</returns>
         public bool ReplyGump(int button, uint gump = uint.MaxValue, IEnumerable<int> switches = null, IEnumerable<object> entries = null) => OnMain
         (() =>
             {
@@ -3617,9 +3617,10 @@ namespace ClassicUO.LegionScripting
                     entryArray = entryList.ToArray();
                 }
 
-                GameActions.ReplyGump(World, g.LocalSerial, g.ServerSerial, button, switches == null ? [] : switches.ToUint().ToArray(), entryArray);
-                g.Dispose();
+                if (!GameActions.ReplyGump(World, g.LocalSerial, g.ServerSerial, button, switches == null ? [] : switches.ToUint().ToArray(), entryArray))
+                    return false;
 
+                g.Dispose();
                 return true;
             }
         );

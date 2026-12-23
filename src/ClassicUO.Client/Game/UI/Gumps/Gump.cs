@@ -303,48 +303,71 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void OnButtonClick(int buttonID)
         {
-            if (!IsDisposed && LocalSerial != 0)
+            if (IsDisposed || LocalSerial == 0)
             {
-                var switches = new List<uint>();
-                var entries = new List<Tuple<ushort, string>>();
+                return;
+            }
 
-                foreach (Control control in Children)
+            if (!TrySendGumpResponse(buttonID))
+            {
+                return;
+            }
+
+            SaveGumpPosition();
+            Dispose();
+        }
+
+        private bool TrySendGumpResponse(int buttonID)
+        {
+            if (IsDisposed || LocalSerial == 0)
+            {
+                return true;
+            }
+
+            var switches = new List<uint>();
+            var entries = new List<Tuple<ushort, string>>();
+
+            foreach (Control control in Children)
+            {
+                switch (control)
                 {
-                    switch (control)
-                    {
-                        case Checkbox checkbox when checkbox.IsChecked:
-                            switches.Add(control.LocalSerial);
+                    case Checkbox checkbox when checkbox.IsChecked:
+                        switches.Add(control.LocalSerial);
 
-                            break;
+                        break;
 
-                        case StbTextBox textBox:
-                            entries.Add(new Tuple<ushort, string>((ushort)textBox.LocalSerial, textBox.Text));
-
-                            break;
-                    }
+                    case StbTextBox textBox:
+                        string text = textBox.Text ?? string.Empty;
+                        if (textBox is not LongTextBox && text.Length > 239)
+                        {
+                            text = text.Substring(0, 239);
+                        }
+                        entries.Add(Tuple.Create((ushort)textBox.LocalSerial, text));
+                        break;
                 }
+            }
 
-                GameActions.ReplyGump
-                (
-                    World,
-                    LocalSerial,
-                    // Seems like MasterGump serial does not work as expected.
-                    /*MasterGumpSerial != 0 ? MasterGumpSerial :*/ ServerSerial,
-                    buttonID,
-                    switches.ToArray(),
-                    entries.ToArray()
-                );
+            return GameActions.ReplyGump
+            (
+                World,
+                LocalSerial,
+                // Seems like MasterGump serial does not work as expected.
+                /*MasterGumpSerial != 0 ? MasterGumpSerial :*/ ServerSerial,
+                buttonID,
+                switches.ToArray(),
+                entries.ToArray()
+            );
+        }
 
-                if (CanMove)
-                {
-                    UIManager.SavePosition(ServerSerial, Location);
-                }
-                else
-                {
-                    UIManager.RemovePosition(ServerSerial);
-                }
-
-                Dispose();
+        private void SaveGumpPosition()
+        {
+            if (CanMove)
+            {
+                UIManager.SavePosition(ServerSerial, Location);
+            }
+            else
+            {
+                UIManager.RemovePosition(ServerSerial);
             }
         }
 
@@ -357,7 +380,16 @@ namespace ClassicUO.Game.UI.Gumps
 
             if (ServerSerial != 0)
             {
-                OnButtonClick(0);
+                if (!TrySendGumpResponse(0))
+                {
+                    return;
+                }
+
+                if (LocalSerial != 0)
+                {
+                    SaveGumpPosition();
+                    Dispose();
+                }
             }
 
             base.CloseWithRightClick();
