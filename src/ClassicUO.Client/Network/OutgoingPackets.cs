@@ -1262,7 +1262,7 @@ namespace ClassicUO.Network
             writer.Dispose();
         }
 
-        public static void Send_GumpResponse
+        public static bool Send_GumpResponse
         (
             this AsyncNetClient socket,
             World world,
@@ -1281,6 +1281,11 @@ namespace ClassicUO.Network
             // Entries are responses for text inputs, from the user,
             // i.e., a user input some arbitrary string into a gump
             entries ??= [];
+
+            if (!GumpResponseFits(switches, entries))
+            {
+                return false;
+            }
 
             int length = AsyncNetClient.PacketsTable.GetPacketLength(ID);
 
@@ -1318,6 +1323,21 @@ namespace ClassicUO.Network
 
             socket.Send(writer.BufferWritten);
             writer.Dispose();
+            return true;
+        }
+
+        // 0xB1 uses a 16-bit byte length, including its header and both counts.
+        internal static bool GumpResponseFits(uint[] switches, Tuple<ushort, string>[] entries)
+        {
+            long length = 23 + (switches?.Length ?? 0) * 4L;
+            if (entries != null)
+            {
+                foreach (var entry in entries)
+                {
+                    length += 4 + (entry?.Item2?.Length ?? 0) * 2L;
+                }
+            }
+            return length <= ushort.MaxValue;
         }
 
         internal static void WriteGumpEntries(ref StackDataWriter writer, Tuple<ushort, string>[] entries)

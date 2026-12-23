@@ -22,8 +22,12 @@ namespace ClassicUO.Game.UI.Controls
 
         private readonly int _maxCharCount = -1;
         internal int EntryLimit => _maxCharCount;
+        internal string ServerInitialText { get; private set; }
         protected bool PreserveLineBreaks { get; init; }
+        protected bool RawClipboard { get; init; }
+        protected bool SelectableWhenReadOnly { get; set; }
         private int _scrollY;
+        private int ScaledScroll => (int)(_scrollY * (InternalScale > 0 ? InternalScale : 1.0));
 
         public StbTextBox
         (
@@ -89,7 +93,7 @@ namespace ClassicUO.Game.UI.Controls
         public StbTextBox(List<string> parts, string[] lines) : this
         (
             1,
-            parts[0] == "textentrylimited" ? int.Parse(parts[8]) : byte.MaxValue,
+            string.Equals(parts[0], "textentrylimited", StringComparison.OrdinalIgnoreCase) ? int.Parse(parts[8]) : byte.MaxValue,
             int.Parse(parts[3]),
             style: FontStyle.BlackBorder | FontStyle.CropTexture,
             hue: (ushort)(UInt16Converter.Parse(parts[5]) + 1)
@@ -108,14 +112,15 @@ namespace ClassicUO.Game.UI.Controls
 
             if (index >= 0 && index < lines.Length)
             {
-                SetText(lines[index]);
+                ServerInitialText = lines[index];
+                SetText(ServerInitialText);
             }
         }
 
         protected TextEdit Stb { get; }
 
 
-        public override bool AcceptKeyboardInput => base.AcceptKeyboardInput && IsEditable;
+        public override bool AcceptKeyboardInput => base.AcceptKeyboardInput && (IsEditable || SelectableWhenReadOnly);
 
         public byte Font
         {
@@ -267,19 +272,21 @@ namespace ClassicUO.Game.UI.Controls
 
         public int Length => Text?.Length ?? 0;
 
-        public float GetWidth(int index) => _rendererText.GetCharWidthAtIndex(index);
+        public float GetWidth(int index) => (float)(_rendererText.GetCharWidthAtIndex(index) * InternalScale);
 
         public TextEditRow LayoutRow(int startIndex)
         {
             TextEditRow r = _rendererText.GetLayoutRow(startIndex);
+            double scale = InternalScale > 0 ? InternalScale : 1.0;
 
             int sx = ScreenCoordinateX;
-            int sy = ScreenCoordinateY - _scrollY;
+            int sy = ScreenCoordinateY - ScaledScroll;
 
-            r.x0 += sx;
-            r.x1 += sx;
-            r.ymin += sy;
-            r.ymax += sy;
+            r.x0 = sx + (int)(r.x0 * scale);
+            r.x1 = sx + (int)(r.x1 * scale);
+            r.ymin = sy + (int)(r.ymin * scale);
+            r.ymax = sy + (int)(r.ymax * scale);
+            r.baseline_y_delta = (float)(r.baseline_y_delta * scale);
 
             return r;
         }
@@ -362,9 +369,11 @@ namespace ClassicUO.Game.UI.Controls
             _caretScreenPosition = _rendererText.GetCaretPosition(Stb.CursorIndex);
             if (Multiline && _fromServer && Height > 0)
             {
+                double scale = InternalScale > 0 ? InternalScale : 1.0;
+                int viewportHeight = Math.Max(1, (int)(Height / scale));
                 int bottom = _caretScreenPosition.Y + _rendererCaret.Height;
-                int maxScroll = Math.Max(0, Math.Max(bottom, _rendererText.Height) - Height);
-                _scrollY = Math.Clamp(Math.Max(_scrollY, bottom - Height), 0, Math.Max(0, Math.Min(_caretScreenPosition.Y, maxScroll)));
+                int maxScroll = Math.Max(0, Math.Max(bottom, _rendererText.Height) - viewportHeight);
+                _scrollY = Math.Clamp(Math.Max(_scrollY, bottom - viewportHeight), 0, Math.Max(0, Math.Min(_caretScreenPosition.Y, maxScroll)));
             }
         }
 
@@ -573,7 +582,7 @@ namespace ClassicUO.Game.UI.Controls
 
                 case SDL.SDL_Keycode.SDLK_V when Keyboard.Ctrl && IsEditable:
                     // Let paragraph fields normalize CR, LF and CRLF before counting characters.
-                    OnTextInput(PreserveLineBreaks ? SDL.SDL_GetClipboardText() : StringHelper.GetClipboardText(Multiline));
+                    OnTextInput(RawClipboard ? SDL.SDL_GetClipboardText() : StringHelper.GetClipboardText(Multiline));
 
                     break;
 
@@ -920,9 +929,10 @@ namespace ClassicUO.Game.UI.Controls
                 }
                 else
                 {
-                    DrawSelection(batcher, x, y - _scrollY);
-                    _rendererText.Draw(batcher, x, y - _scrollY, InternalScale);
-                    DrawCaret(batcher, x, y - _scrollY);
+                    int yOffset = y - ScaledScroll;
+                    DrawSelection(batcher, x, yOffset);
+                    _rendererText.Draw(batcher, x, yOffset, InternalScale);
+                    DrawCaret(batcher, x, yOffset);
                 }
                 batcher.ClipEnd();
             }
@@ -1033,7 +1043,7 @@ namespace ClassicUO.Game.UI.Controls
 
         public override void OnMouseDown(int x, int y, MouseButtonType button)
         {
-            if (button == MouseButtonType.Left && IsEditable)
+            if (button == MouseButtonType.Left && (IsEditable || SelectableWhenReadOnly))
             {
                 if (!NoSelection)
                 {

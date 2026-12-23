@@ -35,7 +35,13 @@ namespace ClassicUO.Game.UI.Controls
         {
             limit = 0;
             count = 1;
-            return parts.Count is 11 or 12 && (parts[9] is "longtext" or "longtextlines") &&
+            if (parts.Count is not (11 or 12))
+            {
+                return false;
+            }
+            bool knownMode = string.Equals(parts[9], "longtext", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(parts[9], "longtextlines", StringComparison.OrdinalIgnoreCase);
+            return knownMode &&
                 int.TryParse(parts[10], out limit) && limit is >= 240 and <= 4096 &&
                 (parts.Count == 11 || int.TryParse(parts[11], out count) && count is >= 1 and <= 16);
         }
@@ -68,7 +74,7 @@ namespace ClassicUO.Game.UI.Controls
                     return;
                 }
                 height = box.Y + box.Height - first.Y;
-                text.Append(box.Text);
+                text.Append(box.ServerInitialText ?? box.Text);
                 focused |= box.HasKeyboardFocus;
             }
 
@@ -78,7 +84,8 @@ namespace ClassicUO.Game.UI.Controls
             }
             var editor = new LongTextBox(gump, first, height, limit, gump.Children[^1].LocalSerial, text.ToString())
             {
-                PreserveLineBreaks = parts[9] == "longtextlines"
+                PreserveLineBreaks = string.Equals(parts[9], "longtextlines", StringComparison.OrdinalIgnoreCase),
+                RawClipboard = true
             };
             for (int i = 0; i < count; i++)
             {

@@ -311,6 +311,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 _book = book;
                 _limit = limit;
+                SelectableWhenReadOnly = true;
             }
 
             protected override void OnTextInput(string value)

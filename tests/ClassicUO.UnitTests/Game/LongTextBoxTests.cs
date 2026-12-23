@@ -80,5 +80,14 @@ namespace ClassicUO.UnitTests.Game
             parts.AddRange(suffix.Split(' ', StringSplitOptions.RemoveEmptyEntries));
             Assert.Equal(expected, LongTextBox.TryGetLimits(parts, out _, out _));
         }
+
+        [Theory]
+        [InlineData(32754, true)]
+        [InlineData(32755, false)]
+        public void GumpResponseLengthValidationUsesFullFrameBudget(int length, bool expected)
+        {
+            var entries = new[] { Tuple.Create((ushort)7, new string('a', length)) };
+            Assert.Equal(expected, NetClientExt.GumpResponseFits([], entries));
+        }
     }
 }
