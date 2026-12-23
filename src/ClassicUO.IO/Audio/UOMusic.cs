@@ -121,6 +121,8 @@ namespace ClassicUO.IO.Audio
             }
         }
 
+        protected override bool IsPlaybackActive(uint curTime) => m_Playing;
+
         protected override void AfterStop()
         {
             if (m_Playing)
