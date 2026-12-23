@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using ClassicUO.Configuration;
-using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Network.PacketHandlers.Helpers;
@@ -10,10 +9,15 @@ using ClassicUO.Utility;
 
 namespace ClassicUO.Game.Managers
 {
+    /// <summary>
+    /// Receives and requests object property lists. Parsed lists live on the <see cref="Entity"/> they
+    /// describe; this manager only tracks in-flight updates and lists received for serials that have no
+    /// entity in the world (for example items referenced by server-sent gumps).
+    /// </summary>
     public sealed class ObjectPropertiesListManager
     {
-        private readonly Dictionary<uint, ItemProperty> _itemsProperties = new Dictionary<uint, ItemProperty>();
         private readonly Dictionary<uint, PendingUpdate> _pendingUpdates = new Dictionary<uint, PendingUpdate>();
+        private readonly Dictionary<uint, ItemProperty> _detachedProperties = new Dictionary<uint, ItemProperty>();
         private readonly World _world;
         private int _lastPendingID;
 
@@ -22,13 +26,20 @@ namespace ClassicUO.Game.Managers
             _world = world;
         }
 
+        /// <summary>
+        /// Stores a received property list, attaching it to the entity when one exists.
+        /// </summary>
+        /// <param name="serial">Serial of the object</param>
+        /// <param name="revision">Server revision of the list</param>
+        /// <param name="name">First line of the list</param>
+        /// <param name="data">Remaining lines of the list</param>
+        /// <param name="namecliloc">Cliloc of the name line, or 0</param>
+        /// <param name="clilocs">Cliloc of every line, or <see langword="null"/></param>
+        /// <param name="weight">Weight in stones, or <see langword="null"/></param>
         public void Add(uint serial, uint revision, string name, string data, int namecliloc, int[] clilocs = null, double? weight = null)
         {
-            if (!_itemsProperties.TryGetValue(serial, out ItemProperty prop))
-            {
-                prop = new ItemProperty();
-                _itemsProperties[serial] = prop;
-            }
+            Entity entity = _world.Get(serial);
+            ItemProperty prop = entity != null ? GetOrAttachProperty(entity, serial) : GetOrCreateDetachedProperty(serial);
 
             _pendingUpdates.Remove(serial);
 
@@ -42,16 +53,10 @@ namespace ClassicUO.Game.Managers
 
             EventSink.InvokeOPLOnReceive(null, new OPLEventArgs(serial, name, data));
 
-            Entity ent = _world.Get(serial);
-            ent?.OPLUpdated(prop);
+            entity?.OPLUpdated(prop);
 
-            if (ent is Item item)
-            {
-                item.OPLName = name;
-                item.OPLData = data;
-                item.OPLWeight = weight;
+            if (entity is Item item)
                 ItemDatabaseManager.Instance.AddOrUpdateItem(item, _world);
-            }
         }
 
         /// <summary>
@@ -88,12 +93,45 @@ namespace ClassicUO.Game.Managers
             return true;
         }
 
+        /// <summary>
+        /// Ensures the entity's property list has been requested, returning whether it is already present.
+        /// </summary>
+        /// <param name="entity">The entity to check</param>
+        /// <returns><see langword="true"/> when the entity already has a property list</returns>
+        public bool Contains(Entity entity)
+        {
+            if (entity == null)
+                return false;
+
+            if (ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.ForceTooltipsOnOldClients)
+                ForcedTooltipManager.RequestName(_world, entity);
+
+            if (entity.OPL != null)
+                return true;
+
+            // Already received, just not processed yet
+            if (_pendingUpdates.ContainsKey(entity.Serial))
+                return false;
+
+            // if we don't have the OPL of this item, let's request it to the server.
+            // Original client seems asking for OPL when character is not running.
+            // We'll ask OPL when mouse is over an object.
+            SharedStore.AddMegaCliLocRequest(entity.Serial);
+
+            return false;
+        }
+
+        /// <summary>
+        /// Ensures the property list for a serial has been requested, returning whether it is already present.
+        /// </summary>
+        /// <param name="serial">The serial of the object</param>
+        /// <returns><see langword="true"/> when a property list is already stored for the serial</returns>
         public bool Contains(uint serial)
         {
             if (ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.ForceTooltipsOnOldClients)
                 ForcedTooltipManager.RequestName(_world, serial);
 
-            if (_itemsProperties.TryGetValue(serial, out ItemProperty p))
+            if (GetProperty(serial) != null)
                 return true; //p.Revision != 0;  <-- revision == 0 can contain the name.
 
             // Already received, just not processed yet
@@ -108,6 +146,13 @@ namespace ClassicUO.Game.Managers
             return false;
         }
 
+        /// <summary>
+        /// Checks whether a property list already matches <paramref name="revision"/>, including one still
+        /// being processed off the main thread.
+        /// </summary>
+        /// <param name="serial">The serial of the object</param>
+        /// <param name="revision">The revision from the packet</param>
+        /// <returns><see langword="true"/> when the known revision matches</returns>
         public bool IsRevisionEquals(uint serial, uint revision)
         {
             uint knownRevision;
@@ -115,7 +160,7 @@ namespace ClassicUO.Game.Managers
             // A list still being processed is newer than the stored one
             if (_pendingUpdates.TryGetValue(serial, out PendingUpdate pending))
                 knownRevision = pending.Revision;
-            else if (_itemsProperties.TryGetValue(serial, out ItemProperty prop))
+            else if (GetProperty(serial) is ItemProperty prop)
                 knownRevision = prop.Revision;
             else
                 return false;
@@ -124,139 +169,104 @@ namespace ClassicUO.Game.Managers
                    revision == knownRevision;                   // if mask removing didn't work, try a simple compare.
         }
 
-        public bool TryGetRevision(uint serial, out uint revision)
+        /// <summary>
+        /// Gets the property list for a serial, preferring the entity's attached list and falling back to
+        /// the detached cache used for serials with no world entity.
+        /// </summary>
+        /// <param name="serial">The serial of the object</param>
+        /// <returns>The stored property list, or <see langword="null"/> when none has arrived</returns>
+        public ItemProperty GetProperty(uint serial)
         {
-            if (_itemsProperties.TryGetValue(serial, out ItemProperty p))
-            {
-                revision = p.Revision;
+            Entity entity = _world.Get(serial);
 
-                return true;
-            }
+            if (entity?.OPL != null)
+                return entity.OPL;
 
-            revision = 0;
-
-            return false;
-        }
-
-        public bool TryGetNameAndData(uint serial, out string name, out string data)
-        {
-            if (_itemsProperties.TryGetValue(serial, out ItemProperty p))
-            {
-                name = p.Name;
-                data = p.Data;
-
-                return true;
-            }
-
-            name = data = null;
-
-            return false;
-        }
-
-        public int[] GetClilocs(uint serial)
-        {
-            if (_itemsProperties.TryGetValue(serial, out ItemProperty p) && p.Clilocs != null)
-                return p.Clilocs;
-
-            return [];
+            return _detachedProperties.TryGetValue(serial, out ItemProperty prop) ? prop : null;
         }
 
         /// <summary>
-        /// Checks whether the item, given by serial, has the given <see cref="ClilocValues"/>
+        /// Moves a property list received before its entity existed onto that entity.
         /// </summary>
-        /// <param name="serial">The serial of the item to check</param>
-        /// <param name="requireAll">Whether all values must be found, rather than any one of them</param>
-        /// <param name="values">The values to look for</param>
-        /// <returns>
-        /// <see langword="true"/> if the item has the given <see cref="ClilocValues"/>, <see langword="false"/> otherwise.
-        /// An item whose property list has not been received yet matches nothing, so <paramref name="requireAll"/>
-        /// decides the result exactly as it does for an item with an empty list. An empty <paramref name="values"/>
-        /// likewise yields <paramref name="requireAll"/>: everything in an empty set is present, nothing in it is.
-        /// </returns>
-        public bool MatchClilocs(uint serial, bool requireAll, params ReadOnlySpan<ClilocValues> values)
+        /// <param name="entity">The newly created entity</param>
+        public void AttachDetachedProperty(Entity entity)
         {
-            if (serial == 0)
-                return false;
+            if (entity == null || entity.OPL != null)
+                return;
 
-            int[] clilocs = GetClilocs(serial);
-
-            foreach (ClilocValues value in values)
-            {
-                bool found = false;
-
-                foreach (int cliloc in clilocs)
-                {
-                    if (cliloc != (int)value)
-                        continue;
-
-                    found = true;
-                    break;
-                }
-
-                if (found != requireAll)
-                    return found;
-            }
-
-            return requireAll;
+            if (_detachedProperties.Remove(entity.Serial, out ItemProperty prop))
+                entity.OPL = prop;
         }
 
         /// <summary>
-        /// Gets the weight an item's property list reports, contents included for containers.
+        /// Moves an entity's property list back to the detached cache under a serial and clears it from
+        /// the entity. Used when a mobile is re-keyed for its death animation so lookups by the original
+        /// server serial keep working.
         /// </summary>
-        /// <param name="serial">The serial of the item</param>
-        /// <returns>
-        /// The weight in stones, or <see langword="null"/> when the list has not been received or carries no weight.
-        /// </returns>
-        public double? GetWeight(uint serial) =>
-            _itemsProperties.TryGetValue(serial, out ItemProperty prop) ? prop.Weight : null;
-
-        public int GetNameCliloc(uint serial)
+        /// <param name="entity">The entity to detach from</param>
+        /// <param name="serial">The server serial the list should remain reachable under</param>
+        public void DetachProperty(Entity entity, uint serial)
         {
-            if (_itemsProperties.TryGetValue(serial, out ItemProperty p))
-            {
-                return p.NameCliloc;
-            }
+            if (entity?.OPL == null)
+                return;
 
-            return 0;
+            ItemProperty prop = entity.OPL;
+            prop.Serial = serial;
+            _detachedProperties[serial] = prop;
+            entity.OPL = null;
         }
 
-        public ItemPropertiesData TryGetItemPropertiesData(World world, uint serial)
-        {
-            if (Contains(serial))
-                if (world.Items.TryGetValue(serial, out Item item))
-                    return new ItemPropertiesData(world, item);
-            return null;
-        }
-
+        /// <summary>
+        /// Drops in-flight update state and any detached list for a serial. Entity-attached lists are released
+        /// when the entity is destroyed.
+        /// </summary>
+        /// <param name="serial">The serial to clear</param>
         public void Remove(uint serial)
         {
-            _itemsProperties.Remove(serial);
             _pendingUpdates.Remove(serial);
+            _detachedProperties.Remove(serial);
         }
 
+        /// <summary>
+        /// Clears all in-flight updates and detached property lists.
+        /// </summary>
         public void Clear()
         {
-            _itemsProperties.Clear();
             _pendingUpdates.Clear();
+            _detachedProperties.Clear();
+        }
+
+        private ItemProperty GetOrAttachProperty(Entity entity, uint serial)
+        {
+            ItemProperty prop = entity.OPL;
+
+            if (prop == null)
+            {
+                if (!_detachedProperties.Remove(serial, out prop))
+                    prop = new ItemProperty();
+
+                entity.OPL = prop;
+            }
+            else
+            {
+                _detachedProperties.Remove(serial);
+            }
+
+            return prop;
+        }
+
+        private ItemProperty GetOrCreateDetachedProperty(uint serial)
+        {
+            if (!_detachedProperties.TryGetValue(serial, out ItemProperty prop))
+            {
+                prop = new ItemProperty();
+                _detachedProperties[serial] = prop;
+            }
+
+            return prop;
         }
 
         private readonly record struct PendingUpdate(int ID, uint Revision);
-    }
-
-    public class ItemProperty
-    {
-        public bool IsEmpty => string.IsNullOrEmpty(Name) && string.IsNullOrEmpty(Data);
-        public string Data;
-        public string Name;
-        public uint Revision;
-        public uint Serial;
-        public int NameCliloc;
-        public int[] Clilocs;
-
-        /// <summary>Weight in stones; null when the server sent none</summary>
-        public double? Weight;
-
-        public string CreateData(bool extended) => string.Empty;
     }
 
     public class ItemPropertiesData
@@ -280,9 +290,12 @@ namespace ClassicUO.Game.Managers
             itemComparedTo = compareTo;
 
             serial = item.Serial;
-            if (world.OPL.TryGetNameAndData(item.Serial, out Name, out RawData))
+            ItemProperty property = item.OPL;
+
+            if (property != null)
             {
-                Name = Name.Trim();
+                Name = (property.Name ?? string.Empty).Trim();
+                RawData = property.Data ?? string.Empty;
                 HasData = true;
                 processData();
             }

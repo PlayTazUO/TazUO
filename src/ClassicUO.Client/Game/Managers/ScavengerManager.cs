@@ -155,11 +155,10 @@ namespace ClassicUO.Game.Managers
             if (!(ProfileManager.CurrentProfile?.ScavengerSkipLockedDown ?? true))
                 return LockdownState.NotLockedDown;
 
-            // This here is a double dict lookup. Not too terrible but can be reduced to one if performance is deemed inadequate.
-            if (!_world.OPL.Contains(item.Serial))
+            if (!_world.OPL.Contains(item))
                 return LockdownState.Unknown;
 
-            return _world.OPL.MatchClilocs(item.Serial, false, _lockedDownClilocs)
+            return item.OPL.MatchClilocs(false, _lockedDownClilocs)
                 ? LockdownState.LockedDown
                 : LockdownState.NotLockedDown;
         }
@@ -823,15 +822,17 @@ namespace ClassicUO.Game.Managers
 
             private bool RegexCheck(World world, Item compareTo)
             {
+                string oplName = compareTo.OPL?.Name;
+                string oplData = compareTo.OPL?.Data;
                 string search;
 
-                if (compareTo.OPLName.NotNullNotEmpty())
-                    search = compareTo.OPLName;
+                if (oplName.NotNullNotEmpty())
+                    search = oplName;
                 else
                     search = compareTo.GetNormalizedName(false);
 
-                if (compareTo.OPLData.NotNullNotEmpty())
-                    search += compareTo.OPLData;
+                if (oplData.NotNullNotEmpty())
+                    search += oplData;
 
                 return RegexHelper.GetRegex(RegexSearch, RegexOptions.Multiline).IsMatch(search);
             }

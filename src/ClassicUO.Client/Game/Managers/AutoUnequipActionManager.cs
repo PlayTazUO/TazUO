@@ -15,10 +15,11 @@ namespace ClassicUO.Game.Managers;
 
 public sealed partial class AutoUnequipActionManager : IDisposable
 {
-    private struct Armament(uint serial, Layer layer)
+    private struct Armament(Item item, Layer layer)
     {
-        public readonly uint Serial = serial;
+        public readonly Item Item = item;
         public readonly Layer Layer = layer;
+        public uint Serial => Item.Serial;
     }
 
     public static AutoUnequipActionManager Instance { get; private set; }
@@ -161,7 +162,9 @@ public sealed partial class AutoUnequipActionManager : IDisposable
 
         foreach (Armament arm in arms)
         {
-            if (!_world.OPL.TryGetNameAndData(arm.Serial, out string _, out string data))
+            string data = arm.Item.OPL?.Data;
+
+            if (data == null)
                 return true; // If missing from OPL, err on the side of caution and intercept
 
             if (string.IsNullOrWhiteSpace(data) || !IsSpellChannelling().IsMatch(data))
@@ -196,11 +199,11 @@ public sealed partial class AutoUnequipActionManager : IDisposable
         Item twoHanded = _world.Player.FindItemByLayer(Layer.TwoHanded);
 
         var arms = new List<Armament>();
-        if (oneHanded?.Serial != null)
-            arms.Add(new Armament(oneHanded.Serial, Layer.OneHanded));
+        if (oneHanded != null)
+            arms.Add(new Armament(oneHanded, Layer.OneHanded));
 
-        if (twoHanded?.Serial != null)
-            arms.Add(new Armament(twoHanded.Serial, Layer.TwoHanded));
+        if (twoHanded != null)
+            arms.Add(new Armament(twoHanded, Layer.TwoHanded));
 
         return arms;
     }
@@ -221,10 +224,11 @@ public sealed partial class AutoUnequipActionManager : IDisposable
             return false;
 
         // Get the un-localized item name. We perform an extra check here as graphics may be shared by unrelated items
-        if (_world.OPL.TryGetNameAndData(item.Serial, out string name, out _))
+        string name = item.OPL?.Name;
+        if (name != null)
             // Use a simple regular expression to heuristically determine if something is a potion.
             // To be expanded on with configuration.
-            return name != null && IsPotionRegex().IsMatch(name);
+            return IsPotionRegex().IsMatch(name);
 
         // Data doesn't exist in OPL cache - stay conservative and assume this is *not* a potion
         return false;

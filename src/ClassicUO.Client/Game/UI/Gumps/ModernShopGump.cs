@@ -462,11 +462,9 @@ namespace ClassicUO.Game.UI.Gumps
                 if (Name.ContainsIgnoreCase(text))
                     return true;
 
-                if (world.OPL.TryGetNameAndData(Serial, out string name, out string data))
-                {
-                    if (data.ToLower().Contains(text))
-                        return true;
-                }
+                ItemProperty property = world.OPL.GetProperty(Serial);
+                if (property != null && property.Data.ToLower().Contains(text))
+                    return true;
                 return false;
             }
 

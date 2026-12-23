@@ -82,8 +82,8 @@ internal static class BuyList
                 byte nameLen = p.ReadUInt8();
                 string name = p.ReadASCII(nameLen);
 
-                if (world.OPL.TryGetNameAndData(it.Serial, out string s, out _))
-                    it.Name = s;
+                if (it.OPL != null)
+                    it.Name = it.OPL.Name;
                 else if (int.TryParse(name, out int cliloc))
                     it.Name = Client.Game.UO.FileManager.Clilocs.Translate(
                         cliloc,

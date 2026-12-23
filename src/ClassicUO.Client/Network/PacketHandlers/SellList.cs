@@ -51,10 +51,10 @@ internal static class SellList
             }
             else if (string.IsNullOrEmpty(name))
             {
-                bool success = world.OPL.TryGetNameAndData(serial, out name, out _);
-
-                if (!success)
-                    name = Client.Game.UO.FileManager.TileData.StaticData[graphic].Name;
+                ItemProperty property = world.OPL.GetProperty(serial);
+                name = property != null
+                    ? property.Name
+                    : Client.Game.UO.FileManager.TileData.StaticData[graphic].Name;
             }
 
             //if (string.IsNullOrEmpty(item.Name))

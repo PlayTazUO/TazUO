@@ -90,10 +90,10 @@ internal static class Utility
         if (item == null)
             return false;
         
-        if (item.OPLName.ContainsIgnoreCase(search))
+        if ((item.OPL?.Name).ContainsIgnoreCase(search))
             return true;
         
-        if (item.OPLData.ContainsIgnoreCase(search))
+        if ((item.OPL?.Data).ContainsIgnoreCase(search))
             return true;
         
         if (item.GetNormalizedName(false).ContainsIgnoreCase(search))

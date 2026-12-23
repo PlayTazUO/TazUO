@@ -222,7 +222,7 @@ namespace ClassicUO.Game.GameObjects
                     var item = (Item)i;
 
 
-                    if (cliloc == World.OPL.GetNameCliloc(item.Serial))
+                    if (cliloc == (item.OPL?.NameCliloc ?? 0))
                     {
                         return item;
                     }
@@ -231,7 +231,7 @@ namespace ClassicUO.Game.GameObjects
                     {
                         found = FindItemByClilocInContainerRecursive(item, cliloc);
 
-                        if (found != null && cliloc == World.OPL.GetNameCliloc(found.Serial))
+                        if (found != null && cliloc == (found.OPL?.NameCliloc ?? 0))
                         {
                             return found;
                         }

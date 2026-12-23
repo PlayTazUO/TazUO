@@ -3,6 +3,7 @@
 using System;
 using System.Threading;
 using ClassicUO.Game;
+using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 
 namespace ClassicUO.LegionScripting;
@@ -17,7 +18,7 @@ internal static class NameAndPropsQuery
     /// <summary>
     /// Gets the OPL name and properties for <paramref name="serial" />, joined by a newline.
     /// </summary>
-    /// <param name="world">World whose OPL cache is read.</param>
+    /// <param name="world">World whose entities and detached property cache are read.</param>
     /// <param name="serial">Serial of the entity to look up.</param>
     /// <param name="wait">True to wait for the OPL to arrive.</param>
     /// <param name="timeout">Maximum seconds to wait when <paramref name="wait" /> is true.</param>
@@ -53,8 +54,10 @@ internal static class NameAndPropsQuery
         return MainThreadQueue.InvokeOnMainThread(
                    () =>
                    {
-                       if (world.OPL.TryGetNameAndData(serial, out string name, out string data))
-                           return name + "\n" + data;
+                       ItemProperty property = world.OPL.GetProperty(serial);
+
+                       if (property != null)
+                           return property.Name + "\n" + property.Data;
 
                        return string.Empty;
                    },

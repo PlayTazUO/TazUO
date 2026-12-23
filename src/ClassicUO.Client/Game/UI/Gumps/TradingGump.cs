@@ -175,7 +175,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 var it = (Item)i;
 
-                World.OPL.Contains(it.Serial);
+                World.OPL.Contains(it);
 
                 _myListBox?.Add(new TradeItemListEntry(it, _myListBox.Width, GumpScale));
 
@@ -241,7 +241,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 var it = (Item)i;
 
-                World.OPL.Contains(it.Serial);
+                World.OPL.Contains(it);
 
                 _hisListBox?.Add(new TradeItemListEntry(it, _hisListBox.Width, GumpScale));
 

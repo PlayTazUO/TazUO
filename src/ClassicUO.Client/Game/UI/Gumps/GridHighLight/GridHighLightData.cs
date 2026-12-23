@@ -288,7 +288,7 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
                 }
 
                 // Check if OPL data exists
-                if (!World.OPL.TryGetNameAndData(ser, out _, out _))
+                if (item.OPL == null)
                 {
                     // OPL data not available yet, requeue for later processing
                     _reusableRequeueItems.Add(ser);

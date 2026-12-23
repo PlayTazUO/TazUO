@@ -2,7 +2,7 @@ namespace ClassicUO.Game.Data;
 
 /// <summary>
 ///     Cliloc IDs that carry meaning to the client, for matching against an object's property list
-///     (see <see cref="ClassicUO.Game.Managers.ObjectPropertiesListManager"/>). Only IDs the client
+///     (see <see cref="ClassicUO.Game.GameObjects.ItemProperty.MatchClilocs"/>). Only IDs the client
 ///     actually reacts to belong here; the full cliloc table lives in the UO data files.
 /// </summary>
 /// <remarks>

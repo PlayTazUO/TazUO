@@ -80,7 +80,7 @@ namespace ClassicUO.Game
         {
             _world = world;
             _tooltip = new Tooltip(world);
-            _debugHover = new DebugHoverTooltip(world);
+            _debugHover = new DebugHoverTooltip();
             _aura = new Aura(30);
 
             for (int i = 0; i < 2; i++)
