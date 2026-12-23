@@ -1,3 +1,5 @@
+#nullable enable
+
 using ClassicUO.Assets;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;

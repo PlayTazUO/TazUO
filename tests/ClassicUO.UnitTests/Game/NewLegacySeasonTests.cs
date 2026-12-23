@@ -1,3 +1,5 @@
+#nullable enable
+
 using ClassicUO.Game.Managers;
 using FluentAssertions;
 using Xunit;
