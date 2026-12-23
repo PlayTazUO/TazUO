@@ -117,6 +117,7 @@ public partial class GridContainer : ResizableGump
                 {
                     GridSortMode.Name => TazLang.Get("gridcontainer_sortmode_name", "Name"),
                     GridSortMode.Layer => TazLang.Get("gridcontainer_sortmode_layer", "Layer"),
+                    GridSortMode.Weight => TazLang.Get("gridcontainer_sortmode_weight"),
                     _ => TazLang.Get("gridcontainer_sortmode_graphichue", "Graphic + Hue")
                 };
                 return TazLang.Get("gridcontainer_sort_tooltip", new string[] { sortModeText, status });
@@ -318,6 +319,7 @@ public partial class GridContainer : ResizableGump
 
             SlotManager = new GridSlotManager(world, LocalSerial, this, _scrollArea); //Must come after scroll area
             InitializeListView();
+            EventSink.OPLOnReceive += OnWeightSortOplReceived;
 
             UpdateContainerNameLabel();
 
@@ -820,6 +822,15 @@ public partial class GridContainer : ResizableGump
                 _gridContainerEntry.UpdateSaveDataEntry(this);
             }, true, _sortMode == GridSortMode.Layer));
 
+            control.Add(new ContextMenuItemEntry(TazLang.Get("gridcontainer_sortbyweight"), () =>
+            {
+                _sortMode = GridSortMode.Weight;
+                _sortContents.ContextMenu = GenSortContextMenu();
+                _sortContents.SetTooltip(SortButtonTooltip);
+                UpdateItems(true);
+                _gridContainerEntry.UpdateSaveDataEntry(this);
+            }, true, _sortMode == GridSortMode.Weight));
+
             return control;
         }
 
@@ -1135,6 +1146,19 @@ public partial class GridContainer : ResizableGump
             InvalidateContents = false;
         }
 
+        /// <summary>
+        /// Re-sorts a weight-sorted container when one of its items' tooltips arrives, since that is
+        /// what carries the weight and it lands after the item itself.
+        /// </summary>
+        private void OnWeightSortOplReceived(object sender, OPLEventArgs e)
+        {
+            if (!_autoSortContainer || _sortMode != GridSortMode.Weight)
+                return;
+
+            if (World.Items.TryGetValue(e.Serial, out Item item) && item.Container == LocalSerial)
+                RequestUpdateContents();
+        }
+
         protected override void UpdateContents()
         {
             if (InvalidateContents && !IsDisposed)
@@ -1265,6 +1289,7 @@ public partial class GridContainer : ResizableGump
                 _containerNameLabel.MouseUp -= OnBackgroundMouseUp;
 
             DisposeListView();
+            EventSink.OPLOnReceive -= OnWeightSortOplReceived;
             base.Dispose();
         }
 

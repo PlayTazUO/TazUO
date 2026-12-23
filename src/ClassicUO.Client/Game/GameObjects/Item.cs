@@ -53,6 +53,12 @@ namespace ClassicUO.Game.GameObjects
         /// </summary>
         public string OPLData { get; set; }
 
+        /// <summary>
+        /// The weight in stones from this item's OPL (Object Property List), contents included for containers,
+        /// cached when OPL data is received. Null if it has not yet been received or carries no weight.
+        /// </summary>
+        public double? OPLWeight { get; set; }
+
         public ushort DisplayedGraphic
         {
             get
@@ -200,6 +206,7 @@ namespace ClassicUO.Game.GameObjects
             {
                 i.OPLName = oplName;
                 i.OPLData = oplData;
+                i.OPLWeight = world.OPL.GetWeight(serial);
             }
 
             return i;

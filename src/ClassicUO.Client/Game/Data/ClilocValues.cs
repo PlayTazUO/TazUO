@@ -16,5 +16,14 @@ public enum ClilocValues : int
     LockedDown = 501643, // 0x7A78B
 
     /// <summary>"Locked down and secured" - locked down container that only the owner may access.</summary>
-    LockedDownAndSecured = 501644 // 0x7A78C
+    LockedDownAndSecured = 501644, // 0x7A78C
+
+    /// <summary>"Weight: ~1_WEIGHT~ stones"</summary>
+    Weight = 1072225,
+
+    /// <summary>"Weight: ~1_WEIGHT~ stone" - singular form of <see cref="WeightPlural"/>.</summary>
+    WeightSingular = 1072788,
+
+    /// <summary>"Weight: ~1_WEIGHT~ stones" - plural form of <see cref="WeightSingular"/>.</summary>
+    WeightPlural = 1072789
 }
