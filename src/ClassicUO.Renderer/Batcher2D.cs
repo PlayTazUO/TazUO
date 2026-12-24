@@ -1738,6 +1738,18 @@ namespace ClassicUO.Renderer
             return false;
         }
 
+        /// <summary>
+        ///     Pushes an empty scissor region that suppresses drawing until <see cref="ClipEnd" />.
+        ///     For paired begin/end controls that cannot skip their closing <see cref="ClipEnd" />
+        ///     when <see cref="ClipBegin" /> returns false.
+        /// </summary>
+        public void ClipBeginEmpty()
+        {
+            Flush();
+            ScissorStack.PushEmpty(GraphicsDevice);
+            EnableScissorTest(true);
+        }
+
         public void ClipEnd()
         {
             EnableScissorTest(false);

@@ -46,6 +46,20 @@ namespace ClassicUO.Renderer
             return true;
         }
 
+        /// <summary>
+        ///     Pushes a zero-size scissor rectangle at the current clip bounds, suppressing drawing
+        ///     until the matching <see cref="PopScissors" />.
+        /// </summary>
+        /// <param name="device">Device whose scissor rectangle is replaced.</param>
+        public static void PushEmpty(GraphicsDevice device)
+        {
+            Rectangle bounds = _scissors.Count > 0 ? _scissors.Peek() : device.Viewport.Bounds;
+            var empty = new Rectangle(bounds.X, bounds.Y, 0, 0);
+
+            _scissors.Push(empty);
+            device.ScissorRectangle = empty;
+        }
+
         public static Rectangle PopScissors(GraphicsDevice device)
         {
             Rectangle scissors = _scissors.Pop();
