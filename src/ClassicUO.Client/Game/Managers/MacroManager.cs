@@ -2,6 +2,7 @@
 using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Managers.EnhancedMap;
 using ClassicUO.Game.Managers.Hotkeys;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Gumps;
@@ -2579,6 +2580,10 @@ namespace ClassicUO.Game.Managers
 
                 case MacroType.ToggleAutoWalk:
                     GameScene.Instance.ToggleAutoWalk(null);
+                    break;
+
+                case MacroType.ToggleSelfPanic:
+                    EnhancedMapManager.Instance.ToggleSelfPanic();
                     break;
 
                 case MacroType.ToggleBandageAgent:

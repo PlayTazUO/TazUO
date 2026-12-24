@@ -245,14 +245,6 @@ namespace ClassicUO.Game.GameObjects
             byte animIndex = AnimIndex;
 
             Item mount = Mount;
-            if (mount != null)
-            {
-                // Validate mount still exists - don't modify state during rendering
-                if (World.Items.Get(mount.Serial) == null)
-                {
-                    mount = null;
-                }
-            }
 
             sbyte mountOffsetY = 0;
 

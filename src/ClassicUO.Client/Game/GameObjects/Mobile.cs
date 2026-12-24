@@ -101,13 +101,15 @@ namespace ClassicUO.Game.GameObjects
 
         /// <summary>
         /// Finds the item equipped on <paramref name="layer"/>. While the death animation plays, an empty
-        /// layer falls back to the corpse's equipment.
+        /// layer other than <see cref="Layer.Mount"/> falls back to the corpse's equipment.
         /// </summary>
         /// <param name="layer">Layer to look up.</param>
         /// <returns>The equipped item, or <c>null</c> when the layer is empty.</returns>
         /// <remarks>
         /// Servers move the equipment into the corpse before sending the death packet, so the dying mobile would
         /// otherwise animate naked while the corpse, which holds the clothes, stays hidden until the animation ends.
+        /// The mount layer is excluded: a corpse's mount is not equipped on the dying mobile and must not make it
+        /// appear mounted.
         /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override Item FindItemByLayer(Layer layer)
@@ -120,7 +122,7 @@ namespace ClassicUO.Game.GameObjects
                 if (cached != null && !cached.IsDestroyed)
                     return cached;
 
-                return IsDying ? GetDeathCorpse()?.FindItemByLayer(layer) : null;
+                return IsDying && layer != Layer.Mount ? GetDeathCorpse()?.FindItemByLayer(layer) : null;
             }
             return null;
         }
@@ -288,7 +290,8 @@ namespace ClassicUO.Game.GameObjects
             set { }
         }
 
-        public Item Mount { get; set; }
+        /// <summary>The mount item equipped on this mobile, or <c>null</c> when unmounted.</summary>
+        public Item Mount => FindItemByLayer(Layer.Mount);
         public bool IsHuman { get; private set; }
         public bool IsGargoyle { get; private set; }
         /// <summary>

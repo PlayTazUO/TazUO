@@ -68,6 +68,7 @@ public class WorldMapGump : ResizableGump
     public static readonly Dictionary<string, string> _markerIconPaths = new Dictionary<string, string>();
     private static readonly float[] _zooms = new float[11] { 0.125f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 4f, 6f, 8f, 10f };
     private static readonly Color _semiTransparentWhiteForGrid = new Color(255, 255, 255, 56);
+    private const float PanicFlashMaxAlpha = 110f / 255f;
     private static Point _last_position = new Point(100, 100);
     private static Texture2D _mapTexture;
     private static string _mapPngFilePath;
@@ -2692,6 +2693,18 @@ public class WorldMapGump : ResizableGump
                     0
                 );
 
+                float panicFlash = EnhancedMapManager.Instance.PanicFlashIntensity;
+
+                if (panicFlash > 0f)
+                {
+                    batcher.Draw
+                    (
+                        SolidColorTextureCache.GetTexture(Color.Red),
+                        new Rectangle(gX, gY, gWidth, gHeight),
+                        ShaderHueTranslator.GetHueVector(0, false, panicFlash * PanicFlashMaxAlpha)
+                    );
+                }
+
                 DrawAll
                 (
                     batcher,
@@ -3970,6 +3983,29 @@ public class WorldMapGump : ResizableGump
             AdjustPosition(rot.X, rot.Y, width - 4, height - 4, out rot.X, out rot.Y);
             rot.X += x + width;
             rot.Y += y + height;
+
+            if (user.Panic && user.Map == World.MapIndex && _map.Index == World.MapIndex && World.Player != null)
+            {
+                Point playerRot = RotatePoint(
+                    World.Player.X - _center.X,
+                    World.Player.Y - _center.Y,
+                    zoom,
+                    1,
+                    _flipMap ? 45f : 0f
+                );
+                playerRot.X += x + width;
+                playerRot.Y += y + height;
+
+                batcher.DrawLine
+                (
+                    SolidColorTextureCache.GetTexture(Color.Red),
+                    new Vector2(playerRot.X, playerRot.Y),
+                    new Vector2(rot.X, rot.Y),
+                    ShaderHueTranslator.GetHueVector(0),
+                    1,
+                    0f
+                );
+            }
 
             Color color = user.Map != _map.Index ? Color.DarkGray
                 : user.IsDead ? Color.Gray

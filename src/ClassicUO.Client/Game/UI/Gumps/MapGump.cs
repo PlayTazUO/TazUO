@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using ClassicUO.Configuration;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Input;
@@ -128,10 +129,10 @@ namespace ClassicUO.Game.UI.Gumps
                         if (World.MapIndex != mapFacet)
                             GameActions.Print(World, "You're on the wrong facet!", 32);
                         else
-                            World.Player.Pathfinder.WalkTo(mapX, mapY, 0, 1);
+                            World.Player.Pathfinder.WalkTo(mapX, mapY, 0, 1, ProfileManager.CurrentProfile.AlwaysRun);
                     }
                     else
-                        World.Player.Pathfinder.WalkTo(mapX, mapY, 0, 1);
+                        World.Player.Pathfinder.WalkTo(mapX, mapY, 0, 1, ProfileManager.CurrentProfile.AlwaysRun);
                 }
             }));
             menu.ContextMenu.Add(new ContextMenuItemEntry("Close", () => { Dispose(); }));

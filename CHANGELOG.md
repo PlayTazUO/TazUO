@@ -3,6 +3,11 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/24/26
+* ***Fix:*** Mount state is now derived from the item equipped on the mount layer instead of a separately stored reference, so deleting, replacing, or moving a mount can no longer leave a stale mount drawn or reported as equipped; dying mobiles no longer treat a corpse's mount as their own
+* ***Feature:*** EnhancedMap remote panic alerts now flash the world map red for one second when a player enters panic mode and draw a red line from you to that player while on the same map; a new `Toggle Self Panic` macro action broadcasts your own panic state to other players
+* ***Fix:*** Pathfinding now follows your always run setting
+
 ## 12/23/26
 * ***Fix:*** House customization placement and support validation now handle teleporters under walls, lowered and short roofs, story-specific stair collisions, and floors on the entrance step row; committing a design with unsupported pieces names the first flagged piece while still asking the server to confirm - [P.R 1957](https://github.com/ClassicUO/ClassicUO/pull/1957) ([tr1age](https://github.com/tr1age))
 * ***Fix:*** House customization perimeter guides now only show on the active story along edges the selected wall can use, while remaining clickable - [P.R 1957](https://github.com/ClassicUO/ClassicUO/pull/1957) ([tr1age](https://github.com/tr1age))
