@@ -1047,7 +1047,7 @@ namespace ClassicUO.Game.Scenes
                 {
                     if (obj is Static || obj is Multi || obj is Item)
                     {
-                        if (_world.Player.Pathfinder.WalkTo(obj.X, obj.Y, obj.Z, 0))
+                        if (_world.Player.Pathfinder.WalkTo(obj.X, obj.Y, obj.Z, 0, ProfileManager.CurrentProfile.AlwaysRun))
                         {
                             _world.Player.AddMessage
                             (
@@ -1062,7 +1062,7 @@ namespace ClassicUO.Game.Scenes
                             return true;
                         }
                     }
-                    else if (obj is Land && _world.Player.Pathfinder.WalkTo(obj.X, obj.Y, obj.Z, 0))
+                    else if (obj is Land && _world.Player.Pathfinder.WalkTo(obj.X, obj.Y, obj.Z, 0, ProfileManager.CurrentProfile.AlwaysRun))
                     {
                         _world.Player.AddMessage
                         (
@@ -1107,7 +1107,7 @@ namespace ClassicUO.Game.Scenes
                 {
                     if (obj is Static || obj is Multi || obj is Item)
                     {
-                        if (_world.Player.Pathfinder.WalkTo(obj.X, obj.Y, obj.Z, 0))
+                        if (_world.Player.Pathfinder.WalkTo(obj.X, obj.Y, obj.Z, 0, ProfileManager.CurrentProfile.AlwaysRun))
                         {
                             _world.Player.AddMessage(
                                 MessageType.Label,
@@ -1125,7 +1125,7 @@ namespace ClassicUO.Game.Scenes
                             return true;
                         }
                     }
-                    else if (obj is Land && _world.Player.Pathfinder.WalkTo(obj.X, obj.Y, obj.Z, 0))
+                    else if (obj is Land && _world.Player.Pathfinder.WalkTo(obj.X, obj.Y, obj.Z, 0, ProfileManager.CurrentProfile.AlwaysRun))
                     {
                         _world.Player.AddMessage(
                             MessageType.Label,

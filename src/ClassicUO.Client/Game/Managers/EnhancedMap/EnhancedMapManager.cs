@@ -27,6 +27,7 @@ internal sealed class EnhancedMapManager
     private const long SettingsPromptDelayMs = 2000;
     private const long AlertLifetimeMs = 8000;
     private const long UserTimeoutMs = 6000;
+    private const long PanicFlashDurationMs = 1000;
 
     private const int MaxChatHistory = 200;
     private const int MaxChatMessageLength = 200;
@@ -46,6 +47,7 @@ internal sealed class EnhancedMapManager
     private long _lastSend;
     private long _lastConnect;
     private long _lastSweep;
+    private long _panicFlashUntil;
     private long _settingsPromptQueuedAt;
     private bool _settingsPromptQueued;
 
@@ -94,6 +96,22 @@ internal sealed class EnhancedMapManager
 
     /// <summary>True when a chat message can actually be delivered right now.</summary>
     public bool CanSendChat => IsConnected;
+
+    /// <summary>
+    /// Remaining intensity (1 fading to 0) of the world map red flash after a remote user entered
+    /// panic mode. Read on the game thread by the map renderer.
+    /// </summary>
+    public float PanicFlashIntensity
+    {
+        get
+        {
+            long remaining = _panicFlashUntil - Environment.TickCount64;
+            return remaining <= 0 ? 0f : Math.Clamp(remaining / (float)PanicFlashDurationMs, 0f, 1f);
+        }
+    }
+
+    /// <summary>Whether this client is broadcasting itself as panicking.</summary>
+    public bool SelfPanic { get; private set; }
 
     /// <summary>
     /// The name attached to the most recently sent alert, kept so the UI can offer it for quick
@@ -163,6 +181,25 @@ internal sealed class EnhancedMapManager
         return true;
     }
 
+    /// <summary>
+    /// Toggles this client's panic flag and broadcasts a fresh player update when connected.
+    /// </summary>
+    public void ToggleSelfPanic()
+    {
+        SelfPanic = !SelfPanic;
+
+        GameActions.Print(
+            TazLang.Get(SelfPanic ? "enhancedmap_self_panic_on" : "enhancedmap_self_panic_off"),
+            SelfPanic ? Constants.HUE_ERROR : Constants.HUE_SUCCESS
+        );
+
+        if (_client.IsAccepted && Config is { SendLocation: true })
+        {
+            _lastSend = Environment.TickCount64;
+            SendLocalPlayer();
+        }
+    }
+
     /// <summary>Empties the chat log without touching the connection.</summary>
     public void ClearChat()
     {
@@ -200,6 +237,7 @@ internal sealed class EnhancedMapManager
     {
         _started = false;
         _settingsPromptQueued = false;
+        SelfPanic = false;
         _client.Disconnect();
         ClearState();
         ClearChat();
@@ -472,6 +510,9 @@ internal sealed class EnhancedMapManager
             _users[name] = user;
         }
 
+        if (panic && !user.Panic)
+            _panicFlashUntil = Environment.TickCount64 + PanicFlashDurationMs;
+
         user.X = x;
         user.Y = y;
         user.Map = map;
@@ -631,7 +672,7 @@ internal sealed class EnhancedMapManager
             player.Hits, player.Stamina, player.Mana,
             player.HitsMax, player.StaminaMax, player.ManaMax,
             flag,
-            false,
+            SelfPanic,
             0xFFFFFFFF,
             "Segoe UI",
             12f,
@@ -764,6 +805,7 @@ internal sealed class EnhancedMapManager
         _users.Clear();
         _alerts.Clear();
         _labels.Clear();
+        _panicFlashUntil = 0;
     }
 
     #endregion

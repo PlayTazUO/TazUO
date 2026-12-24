@@ -121,5 +121,6 @@ public enum MacroType
     PrivateSay,
     ToggleScavenging,
     Pretarget,
-    ClearPretarget
+    ClearPretarget,
+    ToggleSelfPanic
 }
