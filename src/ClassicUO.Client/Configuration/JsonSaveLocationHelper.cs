@@ -7,11 +7,7 @@ using ClassicUO.Utility;
 namespace ClassicUO.Configuration
 {
     /// <summary>
-    /// Resolves the on-disk directory used for a given <see cref="SettingsScope"/>.
-    ///
-    /// The scopes intentionally mirror the ones used by the SQL settings system
-    /// (<see cref="SettingsScope"/>) so both storage backends refer to the same conceptual
-    /// buckets, but here each scope maps to a folder rather than a database scope key:
+    /// Resolves the on-disk directory used for a given <see cref="SettingsScope"/>:
     ///
     /// <list type="bullet">
     /// <item><description><see cref="SettingsScope.Global"/> - the shared <c>Data</c> folder. Files here can be

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ClassicUO.Configuration;
 using ClassicUO.Utility;
 using Myra.Graphics2D.UI;
 

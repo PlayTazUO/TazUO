@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
-using System;
 using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Game
@@ -114,47 +113,5 @@ namespace ClassicUO.Game
 
         /// <summary>Warning accent color (e.g. the counter bar hotkey-press flash).</summary>
         public static readonly Color Warn = Color.Orange;
-
-        public static class SqlSettings
-        {
-            public const string SCALE_PETS_ENABLED = "scale_pets_enabled";
-            public const string WEB_MAP_PORT = "web_map_port";
-            public const string WEB_MAP_AUTO_START = "web_map_auto_start";
-            public const string WEB_MAP_JOURNAL_WIDTH = "webmap_journal_width";
-            public const string WEB_MAP_JOURNAL_HEIGHT = "webmap_journal_height";
-            public const string WEB_MAP_JOURNAL_MINIMIZED = "webmap_journal_minimized";
-            public const string WEB_MAP_CONTROLS_MINIMIZED = "webmap_controls_minimized";
-            public const string MIN_GUMP_MOVE_DIST = "min_gump_move_dist";
-            [Obsolete("Remove >= 10/26/26")]
-            public const string GAME_SCALE = "game_scale";
-            public const string AUTO_UNEQUIP_FOR_ACTIONS = "auto_unequip_for_actions";
-            public const string SOUND_FILTER_IDS = "sound_filter_ids";
-            public const string MUSIC_FILTER_IDS = "music_filter_ids";
-            public const string DISABLE_WEATHER = "disable_weather";
-            public const string SEASON_FILTER = "season_filter";
-            public const string QUEUE_MANUAL_ITEM_MOVES = "queue_manual_item_moves";
-            public const string QUEUE_MANUAL_ITEM_USES = "queue_manual_item_uses";
-            public const string HUE_CORPSE_AFTER_AUTOLOOT = "hue_corpse_after_autoloot";
-            public const string OUTLINE_NOTORIETIES = "outline_notorieties";
-            public const string PATH_Z_LEVEL = "path_z_level";
-            public const string PATHFINDING_MAX_NODES = "pathfinding_max_nodes";
-            public const string PATHFINDING_MULTI_BUFFER = "pathfinding_multi_buffer";
-            public const string WORLDMAP_PATH_MAX_NODES = "worldmap_path_max_nodes";
-            public const string WORLDMAP_PATH_MAX_RETRIES = "worldmap_path_max_retries";
-            public const string WORLDMAP_PATH_TIMEOUT = "worldmap_path_timeout";
-            public const string SINGLE_CLICK_SET_LAST_TARG = "single_click_set_last_targ";
-            public const string AUTOLOOT_RETRY_DELAY = "autoloot_retry_delay";
-            public const string OVERHEAD_MESSAGE_TYPES_HIDDEN = "overhead_message_types_shown";
-            public const string CAMPFIRE_CHAR_SELECT = "campfire_char_select";
-            public const string UI_LANGUAGE = "ui_language";
-            public const string AUTO_STAT_LOCK = "auto_stat_lock";
-            public const string DISABLE_AUTOLOOT_RETRY_CORPSE = "disable_authloot_retry";
-            public const string AUTO_OPEN_DOORS_HIDDEN = "auto_open_doors_hidden";
-            public const string BANDAGE_JOURNAL_TRIGGER = "bandage_journal_trigger";
-            public const string BANDAGE_JOURNAL_MESSAGES = "bandage_journal_messages";
-            public const string VOTED_POLLS = "voted_polls";
-            public const string OVERHEADS_SCALE_WITH_ZOOM = "overheads_scale_with_zoom";
-            public const string TREE_TO_STUMPS_WITHIN_RADIUS = "tree_to_stumps_within_radius";
-        }
     }
 }

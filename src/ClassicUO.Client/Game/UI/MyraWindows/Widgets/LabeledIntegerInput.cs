@@ -1,6 +1,7 @@
 using Myra.Events;
 using System;
 using ClassicUO.Common;
+using ClassicUO.Configuration;
 using Myra.Graphics2D;
 using Myra.Graphics2D.UI;
 
