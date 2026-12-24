@@ -40,9 +40,6 @@ internal static class EquipItem
 
         entity?.PushToBack(item);
 
-        if (item.Layer == Layer.Mount && entity is Mobile mob)
-            mob.Mount = item;
-
         if (item.Layer >= Layer.ShopBuyRestock && item.Layer <= Layer.ShopSell)
         {
             //item.Clear();

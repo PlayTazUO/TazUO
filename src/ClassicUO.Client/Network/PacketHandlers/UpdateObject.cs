@@ -97,9 +97,6 @@ internal static class UpdateObject
             item.Container = serial;
             item.Layer = (Layer)layer;
 
-            if (item.Layer == Layer.Mount && obj is Mobile parMob)
-                parMob.Mount = item;
-
             item.CheckGraphicChange();
 
             obj.PushToBack(item);
