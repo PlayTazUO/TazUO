@@ -383,6 +383,16 @@ namespace ClassicUO
 
                             break;
 
+                        case "resetglobalscale":
+                        case "reset_global_scale":
+                            if (ProfileManager.GlobalSettings != null)
+                            {
+                                ProfileManager.GlobalSettings.GlobalScale = 1f;
+                                ProfileManager.GlobalSettings.Save();
+                            }
+
+                            break;
+
                         case "plugins":
                             Settings.GlobalSettings.Plugins = string.IsNullOrEmpty(value) ? new string[0] : value.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
 
