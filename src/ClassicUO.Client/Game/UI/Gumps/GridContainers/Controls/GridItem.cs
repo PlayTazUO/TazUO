@@ -734,11 +734,8 @@ public class GridItem : Control
         _toolTipitem1 = new CustomToolTip(_world, compItem, _toolTipThis.X + _toolTipThis.Width + 10, _toolTipThis.Y, this, "<basefont color=\"orange\">Equipped Item<br>");
         toolTipList.Add(_toolTipitem1);
 
-        if (CUOEnviroment.Debug)
+        if (CUOEnviroment.Debug && _item.Properties is ItemPropertiesData i1 && compItem.Properties is ItemPropertiesData i2)
         {
-            var i1 = new ItemPropertiesData(_world, _item);
-            var i2 = new ItemPropertiesData(_world, compItem);
-
             if (i1.GenerateComparisonTooltip(i2, out string compileToolTip))
                 GameActions.Print(_world, compileToolTip);
         }

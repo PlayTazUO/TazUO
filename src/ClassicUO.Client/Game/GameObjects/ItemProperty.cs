@@ -2,6 +2,7 @@
 
 using System;
 using ClassicUO.Game.Data;
+using ClassicUO.Game.Managers;
 
 namespace ClassicUO.Game.GameObjects
 {
@@ -33,6 +34,9 @@ namespace ClassicUO.Game.GameObjects
 
         /// <summary>Weight in stones; null when the server sent none</summary>
         public double? Weight;
+
+        /// <summary>Parsed tooltip lines used by overrides and grid highlighting; built when the list arrives</summary>
+        public ItemPropertiesData? Parsed;
 
         /// <summary>
         /// Checks whether this property list contains the given <see cref="ClilocValues"/>.

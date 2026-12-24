@@ -43,13 +43,16 @@ internal static class MegaCliLoc
         BackgroundWorkerQueue.EnqueueAction(() =>
         {
             OplResult result = null;
+            ItemPropertiesData properties = null;
 
             try
             {
                 result = OplProcessor.Process(request, clilocs.Translate);
+                properties = new ItemPropertiesData(result.Name, result.Data);
             }
             catch (Exception e)
             {
+                result = null;
                 Log.Error($"Failed to process the property list of 0x{serial:X8}: {e}");
             }
 
@@ -57,12 +60,12 @@ internal static class MegaCliLoc
             MainThreadQueue.EnqueueAction(() =>
             {
                 if (world.OPL.TryCompleteUpdate(serial, updateID) && result != null)
-                    Apply(world, serial, revision, result);
+                    Apply(world, serial, revision, result, properties);
             });
         });
     }
 
-    private static void Apply(World world, uint serial, uint revision, OplResult result)
+    private static void Apply(World world, uint serial, uint revision, OplResult result, ItemPropertiesData properties)
     {
         Entity entity = world.Mobiles.Get(serial);
 
@@ -82,7 +85,7 @@ internal static class MegaCliLoc
             nameCliloc = result.NameCliloc;
         }
 
-        world.OPL.Add(serial, revision, result.Name, result.Data, nameCliloc, result.Clilocs, result.Weight);
+        world.OPL.Add(serial, revision, result.Name, result.Data, nameCliloc, result.Clilocs, result.Weight, properties);
 
         UIManager.GetGump<SpellbookGump>(serial)?.RequestUpdateContents();
 

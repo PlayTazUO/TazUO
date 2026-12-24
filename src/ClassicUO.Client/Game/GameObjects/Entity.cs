@@ -191,6 +191,10 @@ namespace ClassicUO.Game.GameObjects
 
             AnimIndex = 0;
             LastAnimationChangeTime = 0;
+
+            if (OPL?.Parsed != null)
+                OPL.Parsed.item = null;
+
             OPL = null;
         }
 

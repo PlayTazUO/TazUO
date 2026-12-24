@@ -199,14 +199,27 @@ namespace ClassicUO.Game.Managers
         /// <summary>Formats item properties and appends the matching rule legend when enabled.</summary>
         /// <param name="itemPropertiesData">The properties to display.</param>
         /// <param name="borderHue">Receives the first border hue supplied by a tooltip override, or -1.</param>
-        /// <param name="compareTo">Item serial used for comparison, or <see cref="uint.MinValue"/> for none.</param>
+        /// <param name="compare">Whether comparison formatting is active.</param>
+        /// <param name="compareTo">The properties to compare values against, or null when unavailable.</param>
         /// <returns>The formatted tooltip, or null when property data is unavailable.</returns>
-        private static string BuildTooltip(ItemPropertiesData itemPropertiesData, out int borderHue, uint compareTo = uint.MinValue)
+        private static string BuildTooltip(
+            ItemPropertiesData itemPropertiesData,
+            out int borderHue,
+            bool compare = false,
+            ItemPropertiesData compareTo = null)
         {
             borderHue = -1;
 
-            if (!itemPropertiesData.HasData)
+            if (itemPropertiesData == null || !itemPropertiesData.HasData)
                 return null;
+
+            Dictionary<string, ItemPropertiesData.SinglePropertyData> compareLookup = null;
+            if (compareTo != null)
+            {
+                compareLookup = new Dictionary<string, ItemPropertiesData.SinglePropertyData>(StringComparer.InvariantCultureIgnoreCase);
+                foreach (ItemPropertiesData.SinglePropertyData comparedProperty in compareTo.singlePropertyData)
+                    compareLookup.TryAdd(comparedProperty.Name, comparedProperty);
+            }
 
             var sb = new StringBuilder();
             ToolTipOverrideData[] toolTipOverrides = GetAllToolTipOverrides();
@@ -272,6 +285,18 @@ namespace ClassicUO.Game.Managers
 
             foreach (ItemPropertiesData.SinglePropertyData property in itemPropertiesData.singlePropertyData)
             {
+                double firstDiff = 0;
+                double secondDiff = 0;
+
+                if (compareLookup != null && compareLookup.TryGetValue(property.Name, out ItemPropertiesData.SinglePropertyData comparedProperty))
+                {
+                    if (property.FirstValue.HasValue && comparedProperty.FirstValue.HasValue)
+                        firstDiff = property.FirstValue.Value - comparedProperty.FirstValue.Value;
+
+                    if (property.SecondValue.HasValue && comparedProperty.SecondValue.HasValue)
+                        secondDiff = property.SecondValue.Value - comparedProperty.SecondValue.Value;
+                }
+
                 // Find if this property is highlighted
                 bool isHighlighted = highlightProperties && bestGridHighlightData != null && bestGridHighlightData.DoesPropertyMatch(property);
 
@@ -305,7 +330,7 @@ namespace ClassicUO.Game.Managers
                 {
                     try
                     {
-                        if (compareTo != uint.MinValue)
+                        if (compare)
                         {
                             finalLine = string.Format(
                                 matchedOverride.FormattedText,
@@ -313,8 +338,8 @@ namespace ClassicUO.Game.Managers
                                 property.FirstValue.ToString(),
                                 property.SecondValue.ToString(),
                                 property.OriginalString,
-                                property.FirstDiff != 0 ? $"({property.FirstDiff})" : "",
-                                property.SecondDiff != 0 ? $"({property.SecondDiff})" : ""
+                                firstDiff != 0 ? $"({firstDiff})" : "",
+                                secondDiff != 0 ? $"({secondDiff})" : ""
                             );
                         }
                         else
@@ -390,12 +415,11 @@ namespace ClassicUO.Game.Managers
         /// </summary>
         public static string ProcessTooltipText(World world, uint serial, out int borderHue, uint compareTo = uint.MinValue)
         {
-            ItemPropertiesData itemPropertiesData =
-                compareTo != uint.MinValue
-                ? new ItemPropertiesData(world, world.Items.Get(serial), world.Items.Get(compareTo))
-                : new ItemPropertiesData(world, world.Items.Get(serial));
+            ItemPropertiesData itemPropertiesData = world.Items.Get(serial)?.Properties;
+            bool compare = compareTo != uint.MinValue;
+            ItemPropertiesData compareData = compare ? world.Items.Get(compareTo)?.Properties : null;
 
-            return BuildTooltip(itemPropertiesData, out borderHue, compareTo);
+            return BuildTooltip(itemPropertiesData, out borderHue, compare, compareData);
         }
 
         public static string ProcessTooltipText(string text)
