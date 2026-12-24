@@ -730,6 +730,19 @@ namespace ClassicUO.Game.GameObjects
         //}
         // #############################################
 
+        /// <inheritdoc />
+        public override bool WalkedRecently =>
+            base.WalkedRecently
+            || Walker.StepsCount > Walker.CurrentWalkSequence
+            || Walker.UnacceptedPacketsCount != 0;
+
+        /// <inheritdoc />
+        public override void MoveWithBoat(int deltaX, int deltaY, int deltaZ)
+        {
+            Walker.MoveSteps(deltaX, deltaY, deltaZ);
+            base.MoveWithBoat(deltaX, deltaY, deltaZ);
+        }
+
         public bool Walk(Direction direction, bool run)
         {
             if (!ProfileManager.CurrentProfile.AutoAvoidObstacules

@@ -6,6 +6,11 @@ namespace ClassicUO.Network.PacketHandlers.Helpers;
 
 internal static class PlayerHelpers
 {
+    /// <summary>
+    /// Applies a server player update. When <paramref name="preserveStepQueue" /> is true, pending
+    /// movement is left alone so a boat step can translate it without cancelling the walk.
+    /// </summary>
+    /// <param name="preserveStepQueue">Skip clearing the walk queue and overwriting the player position.</param>
     public static void UpdatePlayer(
         World world,
         uint serial,
@@ -17,7 +22,8 @@ internal static class PlayerHelpers
         ushort y,
         sbyte z,
         ushort serverID,
-        Direction direction
+        Direction direction,
+        bool preserveStepQueue = false
     )
     {
         if (serial == world.Player)
@@ -34,7 +40,11 @@ internal static class PlayerHelpers
             world.Player.Direction = direction & Direction.Mask;
             world.Player.FixHue(hue);
             world.Player.Flags = flags;
-            world.Player.Walker.DenyWalk(0xFF, -1, -1, -1);
+
+            if (!preserveStepQueue)
+            {
+                world.Player.Walker.DenyWalk(0xFF, -1, -1, -1);
+            }
 
             GameScene gs = Client.Game.GetScene<GameScene>();
 
@@ -63,7 +73,12 @@ internal static class PlayerHelpers
 
             world.Player.Walker.ResendPacketResync = false;
             world.Player.CloseRangedGumps();
-            world.Player.SetInWorldTile(x, y, z);
+
+            if (!preserveStepQueue)
+            {
+                world.Player.SetInWorldTile(x, y, z);
+            }
+
             world.Player.UpdateAbilities();
         }
     }
