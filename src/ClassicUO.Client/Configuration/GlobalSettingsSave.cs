@@ -124,9 +124,5 @@ namespace ClassicUO.Configuration
         /// Global rather than per-profile because a crash can happen before any profile is loaded.
         /// </summary>
         public bool SendCrashReports { get; set => SetProperty(ref field, value); } = true;
-
-
-        
-        public int MigrationVersion { get; set => SetProperty(ref field, value); } = 0;
     }
 }
