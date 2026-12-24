@@ -162,6 +162,7 @@ namespace ClassicUO.Game.Managers
                 WalkingFailed = true;
                 StepsCount = 0;
                 CurrentWalkSequence = 0;
+                _player?.ClearSteps();
             }
         }
 

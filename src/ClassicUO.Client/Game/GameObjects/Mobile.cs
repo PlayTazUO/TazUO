@@ -1377,6 +1377,7 @@ namespace ClassicUO.Game.GameObjects
             uint serial = Serial & 0x3FFFFFFF;
 
             ClearSteps();
+            World?.BoatMovingManager?.RemoveEntity(serial);
             Array.Clear(_equippedLayers, 0, _equippedLayers.Length);
             _deathCorpse = null;
 

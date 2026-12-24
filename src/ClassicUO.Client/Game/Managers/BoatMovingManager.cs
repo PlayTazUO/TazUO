@@ -21,6 +21,7 @@ namespace ClassicUO.Game.Managers
         private readonly List<uint> _toRemove = new List<uint>();
         private readonly Dictionary<uint, FastList<ItemInside>> _items = new Dictionary<uint, FastList<ItemInside>>();
         private readonly Dictionary<uint, uint> _boatByEntity = new Dictionary<uint, uint>();
+        private readonly Dictionary<uint, BoatTarget> _lastSnapshotTarget = new Dictionary<uint, BoatTarget>();
 
         private uint _timePacket;
         private readonly World _world;
@@ -76,6 +77,20 @@ namespace ClassicUO.Game.Managers
                 deque = new Deque<BoatStep>();
                 _steps[serial] = deque;
             }
+
+            BoatTarget previousTarget;
+
+            if (deque.Count == 0)
+            {
+                previousTarget = new BoatTarget { X = item.X, Y = item.Y, Z = item.Z };
+            }
+            else
+            {
+                ref BoatStep previous = ref deque.Back();
+                previousTarget = new BoatTarget { X = previous.X, Y = previous.Y, Z = previous.Z };
+            }
+
+            _lastSnapshotTarget[serial] = previousTarget;
 
             bool empty = deque.Count == 0;
 
@@ -140,13 +155,14 @@ namespace ClassicUO.Game.Managers
                     for (int i = 0; i < list.Length; i++)
                     {
                         ref ItemInside it = ref list.Buffer[i];
-                        DetachEntity(it.Serial, serial, _world.Get(it.Serial));
+                        DetachEntity(it.Serial, serial, _world.Get(it.Serial), true);
                     }
 
                     list.Clear();
                 }
 
                 deque.Clear();
+                _lastSnapshotTarget.Remove(serial);
             }
         }
 
@@ -164,8 +180,24 @@ namespace ClassicUO.Game.Managers
             for (int i = 0; i < list.Length; i++)
             {
                 ref ItemInside it = ref list.Buffer[i];
-                DetachEntity(it.Serial, serial, _world.Get(it.Serial));
+                DetachEntity(it.Serial, serial, _world.Get(it.Serial), true);
             }
+
+            _lastSnapshotTarget.Remove(serial);
+        }
+
+        /// <summary>
+        /// Removes an entity's boat association when it leaves the world.
+        /// </summary>
+        /// <param name="serial">Entity serial to detach.</param>
+        public void RemoveEntity(uint serial)
+        {
+            if (!_boatByEntity.Remove(serial, out uint boatSerial))
+            {
+                return;
+            }
+
+            RemoveEntityFromList(boatSerial, serial);
         }
 
         /// <summary>
@@ -213,7 +245,7 @@ namespace ClassicUO.Game.Managers
                 }
                 else
                 {
-                    DetachEntity(it.Serial, serial, _world.Get(it.Serial));
+                    DetachEntity(it.Serial, serial, _world.Get(it.Serial), true);
                 }
             }
 
@@ -324,6 +356,12 @@ namespace ClassicUO.Game.Managers
 
         public void PushItemToList(uint serial, uint objSerial, int x, int y, int z)
         {
+            if (_boatByEntity.TryGetValue(objSerial, out uint previousBoat) && previousBoat != serial)
+            {
+                DetachEntity(objSerial, previousBoat, _world.Get(objSerial), true);
+                RemoveEntityFromList(previousBoat, objSerial);
+            }
+
             if (!_items.TryGetValue(serial, out FastList<ItemInside> list))
             {
                 list = new FastList<ItemInside>();
@@ -490,6 +528,7 @@ namespace ClassicUO.Game.Managers
                 for (int i = 0; i < _toRemove.Count; i++)
                 {
                     _steps.Remove(_toRemove[i]);
+                    _lastSnapshotTarget.Remove(_toRemove[i]);
                     ClearEntities(_toRemove[i]);
                 }
 
@@ -520,6 +559,11 @@ namespace ClassicUO.Game.Managers
 
                     //if (!SerialHelper.IsValid(it.Serial))
                     //    break;
+
+                    if (!_boatByEntity.TryGetValue(it.Serial, out uint mappedBoat) || mappedBoat != serial)
+                    {
+                        continue;
+                    }
 
                     Entity entity = _world.Get(it.Serial);
 
@@ -579,7 +623,7 @@ namespace ClassicUO.Game.Managers
             }
         }
 
-        private void DetachEntity(uint entitySerial, uint boatSerial, Entity entity)
+        private void DetachEntity(uint entitySerial, uint boatSerial, Entity entity, bool convertFrame = false)
         {
             if (_boatByEntity.TryGetValue(entitySerial, out uint mappedBoat) && mappedBoat != boatSerial)
             {
@@ -593,13 +637,66 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            int deltaX = 0;
+            int deltaY = 0;
+            int deltaZ = 0;
+
+            if (
+                convertFrame
+                && _world.Items.Get(boatSerial) is Item boat
+                && _lastSnapshotTarget.TryGetValue(boatSerial, out BoatTarget frame)
+            )
+            {
+                deltaX = frame.X - boat.X;
+                deltaY = frame.Y - boat.Y;
+                deltaZ = frame.Z - boat.Z;
+            }
+
             if (entity is Mobile mobile)
             {
-                mobile.SetBoatOffset(Vector3.Zero);
+                if (deltaX != 0 || deltaY != 0 || deltaZ != 0)
+                {
+                    mobile.MoveWithBoat(deltaX, deltaY, deltaZ);
+                }
+                else
+                {
+                    mobile.SetBoatOffset(Vector3.Zero);
+                }
             }
             else
             {
+                if (deltaX != 0 || deltaY != 0 || deltaZ != 0)
+                {
+                    entity.X = (ushort)(entity.X + deltaX);
+                    entity.Y = (ushort)(entity.Y + deltaY);
+                    entity.Z = (sbyte)(entity.Z + deltaZ);
+                    entity.UpdateScreenPosition();
+
+                    if (entity.TPrevious != null || entity.TNext != null)
+                    {
+                        entity.AddToTile();
+                    }
+                }
+
                 entity.Offset = Vector3.Zero;
+            }
+        }
+
+        private void RemoveEntityFromList(uint boatSerial, uint entitySerial)
+        {
+            if (!_items.TryGetValue(boatSerial, out FastList<ItemInside> list))
+            {
+                return;
+            }
+
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (list.Buffer[i].Serial == entitySerial)
+                {
+                    list.RemoveAtWithSwap(i);
+
+                    return;
+                }
             }
         }
 
@@ -646,6 +743,12 @@ namespace ClassicUO.Game.Managers
             public uint Serial;
             public int X, Y, Z;
             public bool Seen;
+        }
+
+        private struct BoatTarget
+        {
+            public ushort X, Y;
+            public sbyte Z;
         }
     }
 }

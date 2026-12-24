@@ -1,3 +1,5 @@
+#nullable enable
+
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
@@ -81,7 +83,7 @@ namespace ClassicUO.UnitTests.Game
         [Fact]
         public void WalkerMoveSteps_ShiftsOnlyPendingSteps()
         {
-            var walker = new WalkerManager(null)
+            var walker = new WalkerManager(null!)
             {
                 StepsCount = 2
             };
@@ -132,6 +134,104 @@ namespace ClassicUO.UnitTests.Game
                 boats.ToPositionOnScreen(mobileSerial, ref x, ref y, ref z);
 
                 Assert.Equal(8, x);
+                Assert.Equal(10, y);
+                Assert.Equal(0, z);
+            }
+            finally
+            {
+                world.Items.Clear();
+                world.Clear();
+            }
+        }
+
+        [Fact]
+        public void EndEntityUpdate_ConvertsDetachedPassengerOutOfBoatFrame()
+        {
+            var world = new World();
+
+            try
+            {
+                const uint boatSerial = 0x40000001;
+                const uint mobileSerial = 0x02;
+
+                world.Items[boatSerial] = new Item(world)
+                {
+                    Serial = boatSerial,
+                    X = 100,
+                    Y = 100,
+                    Z = 0
+                };
+
+                var mobile = new Mobile(world, mobileSerial)
+                {
+                    X = 103,
+                    Y = 100,
+                    Z = 0
+                };
+                world.Mobiles[mobileSerial] = mobile;
+                mobile.Steps.AddToBack
+                (
+                    new Mobile.Step
+                    {
+                        X = 104,
+                        Y = 100,
+                        Z = 0,
+                        Direction = (byte)Direction.East
+                    }
+                );
+
+                BoatMovingManager boats = world.BoatMovingManager;
+                boats.AddStep(boatSerial, 3, Direction.East, Direction.East, 101, 100, 0);
+                boats.BeginEntityUpdate(boatSerial);
+                boats.PushItemToList(boatSerial, mobileSerial, 2, 0, 0);
+                boats.EndEntityUpdate(boatSerial);
+
+                boats.AddStep(boatSerial, 3, Direction.East, Direction.East, 101, 100, 0);
+                boats.BeginEntityUpdate(boatSerial);
+                boats.EndEntityUpdate(boatSerial);
+
+                Assert.Equal(104, mobile.X);
+                Assert.Equal(105, mobile.Steps[0].X);
+                Assert.Equal(Vector3.Zero, mobile.BoatOffset);
+            }
+            finally
+            {
+                world.Mobiles.Clear();
+                world.Items.Clear();
+                world.Clear();
+            }
+        }
+
+        [Fact]
+        public void RemoveEntity_StopsStaleBoatConversion()
+        {
+            var world = new World();
+
+            try
+            {
+                const uint boatSerial = 0x40000001;
+                const uint mobileSerial = 0x02;
+
+                world.Items[boatSerial] = new Item(world)
+                {
+                    Serial = boatSerial,
+                    X = 10,
+                    Y = 10,
+                    Z = 0
+                };
+
+                BoatMovingManager boats = world.BoatMovingManager;
+                boats.AddStep(boatSerial, 3, Direction.East, Direction.East, 11, 10, 0);
+                boats.PushItemToList(boatSerial, mobileSerial, 2, 0, 0);
+                boats.RemoveEntity(mobileSerial);
+
+                ushort x = 9;
+                ushort y = 10;
+                sbyte z = 0;
+
+                boats.ToPositionOnScreen(mobileSerial, ref x, ref y, ref z);
+
+                Assert.Equal(9, x);
                 Assert.Equal(10, y);
                 Assert.Equal(0, z);
             }

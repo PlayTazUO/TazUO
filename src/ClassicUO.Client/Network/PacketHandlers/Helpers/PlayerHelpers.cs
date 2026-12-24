@@ -1,5 +1,6 @@
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 
 namespace ClassicUO.Network.PacketHandlers.Helpers;
@@ -8,9 +9,12 @@ internal static class PlayerHelpers
 {
     /// <summary>
     /// Applies a server player update. When <paramref name="preserveStepQueue" /> is true, pending
-    /// movement is left alone so a boat step can translate it without cancelling the walk.
+    /// movement is left alone so a boat step can translate it without cancelling the walk, unless
+    /// the walker needs recovery from a failed or unconfirmed walk.
     /// </summary>
-    /// <param name="preserveStepQueue">Skip clearing the walk queue and overwriting the player position.</param>
+    /// <param name="preserveStepQueue">
+    /// Preserve pending movement unless the walker needs recovery from a failed or unconfirmed walk.
+    /// </param>
     public static void UpdatePlayer(
         World world,
         uint serial,
@@ -34,16 +38,23 @@ internal static class PlayerHelpers
             bool olddead = world.Player.IsDead;
             ushort old_graphic = world.Player.Graphic;
 
+            WalkerManager walker = world.Player.Walker;
+
+            bool preserveQueue =
+                preserveStepQueue
+                && !walker.WalkingFailed
+                && !walker.ResendPacketResync;
+
             world.Player.CloseBank();
-            world.Player.Walker.WalkingFailed = false;
+            walker.WalkingFailed = false;
             world.Player.Graphic = graphic;
             world.Player.Direction = direction & Direction.Mask;
             world.Player.FixHue(hue);
             world.Player.Flags = flags;
 
-            if (!preserveStepQueue)
+            if (!preserveQueue)
             {
-                world.Player.Walker.DenyWalk(0xFF, -1, -1, -1);
+                walker.DenyWalk(0xFF, -1, -1, -1);
             }
 
             GameScene gs = Client.Game.GetScene<GameScene>();
@@ -71,10 +82,10 @@ internal static class PlayerHelpers
                     world.ChangeSeason(world.OldSeason, world.OldMusicIndex);
             }
 
-            world.Player.Walker.ResendPacketResync = false;
+            walker.ResendPacketResync = false;
             world.Player.CloseRangedGumps();
 
-            if (!preserveStepQueue)
+            if (!preserveQueue)
             {
                 world.Player.SetInWorldTile(x, y, z);
             }
