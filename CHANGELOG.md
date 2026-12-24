@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/24/26
+* ***Fix:*** Walking on a moving boat now carries you and your pending steps along smoothly instead of making your character jump back and forth or cutting off steps; other players, pets, and monsters on board stay in their deck positions with smooth boat movement on and off - [P.R 1330](https://github.com/PlayTazUO/TazUO/pull/1330) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Mount state is now derived from the item equipped on the mount layer instead of a separately stored reference, so deleting, replacing, or moving a mount can no longer leave a stale mount drawn or reported as equipped; dying mobiles no longer treat a corpse's mount as their own
 * ***Feature:*** EnhancedMap remote panic alerts now flash the world map red for one second when a player enters panic mode and draw a red line from you to that player while on the same map; a new `Toggle Self Panic` macro action broadcasts your own panic state to other players
 * ***Fix:*** Pathfinding now follows your always run setting
