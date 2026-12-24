@@ -31,6 +31,7 @@ public sealed class EnhancedMapChatWindow : MyraControl
     private const int DEFAULT_HEIGHT = 420;
     private const uint UPDATE_INTERVAL = 250;
     private const int ScrollEdgeTolerance = 4;
+    private const int MaxInputLines = 5;
 
     private const string TimeFormat = "HH:mm";
 
@@ -42,6 +43,8 @@ public sealed class EnhancedMapChatWindow : MyraControl
 
     private uint _lastUpdate;
     private long _lastRevision = -1;
+    private string? _lastInputText;
+    private int _lastInputWidth = -1;
 
     /// <summary>Opens the chat window, focusing an existing instance instead of stacking duplicates.</summary>
     public static void Show()
@@ -99,10 +102,13 @@ public sealed class EnhancedMapChatWindow : MyraControl
         header.Widgets.Add(_statusLabel);
         header.Widgets.Add(new MyraButton(TazLang.Get("enhancedmap_chat_clear", "Clear"), Clear));
 
+        // Wrap renders long text across lines; Multiline stays false so Enter sends instead of
+        // inserting a newline. UpdateInputLayout sizes the box to the wrapped line count.
         _input = new MyraInputBox
         {
             HintText = TazLang.Get("enhancedmap_chat_hint", "Type a message and press Enter"),
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Wrap = true
         };
         _input.KeyDown += (_, e) =>
         {
@@ -147,7 +153,12 @@ public sealed class EnhancedMapChatWindow : MyraControl
     {
         base.Update();
 
-        if (IsDisposed || Time.Ticks - _lastUpdate < UPDATE_INTERVAL)
+        if (IsDisposed)
+            return;
+
+        UpdateInputLayout();
+
+        if (Time.Ticks - _lastUpdate < UPDATE_INTERVAL)
             return;
 
         _lastUpdate = Time.Ticks;
@@ -181,6 +192,7 @@ public sealed class EnhancedMapChatWindow : MyraControl
             return;
 
         _input.Text = string.Empty;
+        UpdateInputLayout();
 
         RenderLog();
         ScrollToBottom();
@@ -190,6 +202,33 @@ public sealed class EnhancedMapChatWindow : MyraControl
     {
         EnhancedMapManager.Instance.ClearChat();
         RenderLog();
+    }
+
+    /// <summary>
+    /// Resizes the input to its wrapped line count, capped at <see cref="MaxInputLines"/>.
+    /// </summary>
+    /// <remarks>
+    /// A Grid measures fill columns with the grid's full width, not the width left beside the Send
+    /// button, so the box cannot rely on its own wrapped measurement; it has to size against its
+    /// arranged width. Past the cap the text box scrolls vertically on its own.
+    /// </remarks>
+    private void UpdateInputLayout()
+    {
+        int width = _input.Bounds.Width;
+        string text = _input.Text ?? string.Empty;
+
+        if (width <= 0 ||
+            (width == _lastInputWidth && ReferenceEquals(text, _lastInputText)))
+            return;
+
+        _lastInputWidth = width;
+        _lastInputText = text;
+
+        // Clear the fixed height so Measure reports the new wrapped content height.
+        _input.Height = null;
+        int measured = _input.Measure(new Point(width, int.MaxValue)).Y;
+        int maxHeight = _input.Font.LineHeight * MaxInputLines + _input.MBPHeight;
+        _input.Height = Math.Min(measured, maxHeight);
     }
 
     private void UpdateStatus()
