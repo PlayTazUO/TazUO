@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/24/26
+* ***Fix:*** Lights no longer drift away from their source towards the edges of the game window when the screen shake effect is enabled, and they now move with the world while it shakes - [P.R 1332](https://github.com/PlayTazUO/TazUO/pull/1332) ([DavideRei](https://github.com/DavideRei))
 * ***Fix:*** Mount state is now derived from the item equipped on the mount layer instead of a separately stored reference, so deleting, replacing, or moving a mount can no longer leave a stale mount drawn or reported as equipped; dying mobiles no longer treat a corpse's mount as their own
 * ***Feature:*** EnhancedMap remote panic alerts now flash the world map red for one second when a player enters panic mode and draw a red line from you to that player while on the same map; a new `Toggle Self Panic` macro action broadcasts your own panic state to other players
 * ***Fix:*** Pathfinding now follows your always run setting
