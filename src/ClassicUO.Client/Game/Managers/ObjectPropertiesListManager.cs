@@ -48,6 +48,13 @@ namespace ClassicUO.Game.Managers
             ItemPropertiesData properties = null)
         {
             Entity entity = _world.Get(serial);
+            Item itemEntity = entity as Item;
+
+            // Enrichment happens before publishing the raw list and never aborts it
+            ItemPropertiesData parsed = properties;
+            if (parsed == null && itemEntity != null)
+                parsed = ItemPropertiesData.TryCreate(name, data);
+
             ItemProperty prop = entity != null ? GetOrAttachProperty(entity, serial) : GetOrCreateDetachedProperty(serial);
 
             _pendingUpdates.Remove(serial);
@@ -59,20 +66,17 @@ namespace ClassicUO.Game.Managers
             prop.NameCliloc = namecliloc;
             prop.Clilocs = clilocs;
             prop.Weight = weight;
-            prop.Parsed = properties;
+            prop.Parsed = parsed;
 
-            if (entity is Item itemEntity)
-            {
-                prop.Parsed ??= new ItemPropertiesData(name, data);
-                prop.Parsed.item = itemEntity;
-            }
+            if (parsed != null && itemEntity != null)
+                parsed.item = itemEntity;
 
             EventSink.InvokeOPLOnReceive(null, new OPLEventArgs(serial, name, data));
 
             entity?.OPLUpdated(prop);
 
-            if (entity is Item item)
-                ItemDatabaseManager.Instance.AddOrUpdateItem(item, _world);
+            if (itemEntity != null)
+                ItemDatabaseManager.Instance.AddOrUpdateItem(itemEntity, _world);
         }
 
         /// <summary>
@@ -210,16 +214,19 @@ namespace ClassicUO.Game.Managers
             if (entity == null || entity.OPL != null)
                 return;
 
-            if (_detachedProperties.Remove(entity.Serial, out ItemProperty prop))
-            {
-                entity.OPL = prop;
+            if (!_detachedProperties.TryGetValue(entity.Serial, out ItemProperty prop))
+                return;
 
-                if (entity is Item item)
-                {
-                    prop.Parsed ??= new ItemPropertiesData(prop.Name, prop.Data);
+            if (entity is Item item)
+            {
+                prop.Parsed ??= ItemPropertiesData.TryCreate(prop.Name, prop.Data);
+
+                if (prop.Parsed != null)
                     prop.Parsed.item = item;
-                }
             }
+
+            _detachedProperties.Remove(entity.Serial);
+            entity.OPL = prop;
         }
 
         /// <summary>

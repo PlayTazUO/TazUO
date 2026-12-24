@@ -2,10 +2,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Utility;
+using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Game.Managers
 {
@@ -59,6 +61,26 @@ namespace ClassicUO.Game.Managers
 
             HasData = true;
             processData();
+        }
+
+        /// <summary>
+        /// Parses a property list name and body, returning null instead of throwing when parsing fails.
+        /// Safe to call off the main thread.
+        /// </summary>
+        /// <param name="name">The first line of the property list</param>
+        /// <param name="rawData">The remaining lines, newline separated</param>
+        /// <returns>The parsed data, or null if parsing failed</returns>
+        internal static ItemPropertiesData? TryCreate(string? name, string? rawData)
+        {
+            try
+            {
+                return new ItemPropertiesData(name ?? string.Empty, rawData ?? string.Empty);
+            }
+            catch (Exception e)
+            {
+                Log.Error($"Failed to parse item tooltip properties: {e}");
+                return null;
+            }
         }
 
         private void processData()
@@ -157,10 +179,10 @@ namespace ClassicUO.Game.Managers
 
                 if (matches.Count > 0)
                 {
-                    if (double.TryParse(matches[0].Value, out double firstValue))
+                    if (double.TryParse(matches[0].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double firstValue))
                         FirstValue = firstValue;
 
-                    if (matches.Count > 1 && double.TryParse(matches[1].Value, out double secondValue))
+                    if (matches.Count > 1 && double.TryParse(matches[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double secondValue))
                         SecondValue = secondValue;
                 }
 

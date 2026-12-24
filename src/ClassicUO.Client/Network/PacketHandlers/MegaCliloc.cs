@@ -43,18 +43,20 @@ internal static class MegaCliLoc
         BackgroundWorkerQueue.EnqueueAction(() =>
         {
             OplResult result = null;
-            ItemPropertiesData properties = null;
 
             try
             {
                 result = OplProcessor.Process(request, clilocs.Translate);
-                properties = new ItemPropertiesData(result.Name, result.Data);
             }
             catch (Exception e)
             {
-                result = null;
                 Log.Error($"Failed to process the property list of 0x{serial:X8}: {e}");
             }
+
+            // The tooltip cache is optional; failing to build it must not discard the decoded list
+            ItemPropertiesData properties = result != null
+                ? ItemPropertiesData.TryCreate(result.Name, result.Data)
+                : null;
 
             // Also on failure, or the object would count as pending forever and never be requested again
             MainThreadQueue.EnqueueAction(() =>

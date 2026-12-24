@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Globalization;
 using ClassicUO;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
@@ -155,5 +156,23 @@ public class ObjectPropertiesListManagerPendingTests
 
         item.Properties.Should().BeSameAs(parsed);
         parsed.item.Should().BeSameAs(item);
+    }
+
+    [Fact]
+    public void ParsesDecimalPropertiesWithInvariantCulture()
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            var properties = new ItemPropertiesData("Sword", "Hit Lightning 1.5%\nDamage Increase 2.5%");
+
+            properties.singlePropertyData[0].FirstValue.Should().Be(1.5);
+            properties.singlePropertyData[1].FirstValue.Should().Be(2.5);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }
