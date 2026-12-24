@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/24/26
+* ***Feature:*** Long EnhancedMap chat messages now wrap in the input box instead of scrolling horizontally, and the input grows up to five lines before scrolling vertically - [P.R 1336](https://github.com/PlayTazUO/TazUO/pull/1336) ([bittiez](https://github.com/bittiez))
 * ***Misc:*** Removed the legacy SQL settings database and its remaining one-time migrations now that all settings are stored in JSON - any existing `settings.db` file is left untouched and no longer used - [P.R 1335](https://github.com/PlayTazUO/TazUO/pull/1335) ([bittiez](https://github.com/bittiez))
 * ***Feature:*** The login screen's Edit settings window now has a Global scale slider you can adjust without logging in, and launching with `-resetglobalscale` resets the scale to 100% if the login screen becomes unusable - [P.R 1334](https://github.com/PlayTazUO/TazUO/pull/1334) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Lights no longer drift away from their source towards the edges of the game window when the screen shake effect is enabled, and they now move with the world while it shakes - [P.R 1332](https://github.com/PlayTazUO/TazUO/pull/1332) ([DavideRei](https://github.com/DavideRei))
