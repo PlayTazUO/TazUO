@@ -53,16 +53,21 @@ internal static class MegaCliLoc
                 Log.Error($"Failed to process the property list of 0x{serial:X8}: {e}");
             }
 
+            // The tooltip cache is optional; failing to build it must not discard the decoded list
+            ItemPropertiesData properties = result != null
+                ? ItemPropertiesData.TryCreate(result.Name, result.Data)
+                : null;
+
             // Also on failure, or the object would count as pending forever and never be requested again
             MainThreadQueue.EnqueueAction(() =>
             {
                 if (world.OPL.TryCompleteUpdate(serial, updateID) && result != null)
-                    Apply(world, serial, revision, result);
+                    Apply(world, serial, revision, result, properties);
             });
         });
     }
 
-    private static void Apply(World world, uint serial, uint revision, OplResult result)
+    private static void Apply(World world, uint serial, uint revision, OplResult result, ItemPropertiesData properties)
     {
         Entity entity = world.Mobiles.Get(serial);
 
@@ -82,7 +87,7 @@ internal static class MegaCliLoc
             nameCliloc = result.NameCliloc;
         }
 
-        world.OPL.Add(serial, revision, result.Name, result.Data, nameCliloc, result.Clilocs, result.Weight);
+        world.OPL.Add(serial, revision, result.Name, result.Data, nameCliloc, result.Clilocs, result.Weight, properties);
 
         UIManager.GetGump<SpellbookGump>(serial)?.RequestUpdateContents();
 

@@ -1,11 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using ClassicUO.Configuration;
 using ClassicUO.Game.GameObjects;
-using ClassicUO.Game.UI.Controls;
 using ClassicUO.Network.PacketHandlers.Helpers;
-using ClassicUO.Utility;
 
 namespace ClassicUO.Game.Managers
 {
@@ -36,9 +33,28 @@ namespace ClassicUO.Game.Managers
         /// <param name="namecliloc">Cliloc of the name line, or 0</param>
         /// <param name="clilocs">Cliloc of every line, or <see langword="null"/></param>
         /// <param name="weight">Weight in stones, or <see langword="null"/></param>
-        public void Add(uint serial, uint revision, string name, string data, int namecliloc, int[] clilocs = null, double? weight = null)
+        /// <param name="properties">
+        /// Pre-parsed tooltip lines, or <see langword="null"/> to parse them here. Callers that already processed
+        /// the list off the main thread pass their result to avoid reparsing on it.
+        /// </param>
+        public void Add(
+            uint serial,
+            uint revision,
+            string name,
+            string data,
+            int namecliloc,
+            int[] clilocs = null,
+            double? weight = null,
+            ItemPropertiesData properties = null)
         {
             Entity entity = _world.Get(serial);
+            Item itemEntity = entity as Item;
+
+            // Enrichment happens before publishing the raw list and never aborts it
+            ItemPropertiesData parsed = properties;
+            if (parsed == null && itemEntity != null)
+                parsed = ItemPropertiesData.TryCreate(name, data);
+
             ItemProperty prop = entity != null ? GetOrAttachProperty(entity, serial) : GetOrCreateDetachedProperty(serial);
 
             _pendingUpdates.Remove(serial);
@@ -50,13 +66,17 @@ namespace ClassicUO.Game.Managers
             prop.NameCliloc = namecliloc;
             prop.Clilocs = clilocs;
             prop.Weight = weight;
+            prop.Parsed = parsed;
+
+            if (parsed != null && itemEntity != null)
+                parsed.item = itemEntity;
 
             EventSink.InvokeOPLOnReceive(null, new OPLEventArgs(serial, name, data));
 
             entity?.OPLUpdated(prop);
 
-            if (entity is Item item)
-                ItemDatabaseManager.Instance.AddOrUpdateItem(item, _world);
+            if (itemEntity != null)
+                ItemDatabaseManager.Instance.AddOrUpdateItem(itemEntity, _world);
         }
 
         /// <summary>
@@ -194,8 +214,19 @@ namespace ClassicUO.Game.Managers
             if (entity == null || entity.OPL != null)
                 return;
 
-            if (_detachedProperties.Remove(entity.Serial, out ItemProperty prop))
-                entity.OPL = prop;
+            if (!_detachedProperties.TryGetValue(entity.Serial, out ItemProperty prop))
+                return;
+
+            if (entity is Item item)
+            {
+                prop.Parsed ??= ItemPropertiesData.TryCreate(prop.Name, prop.Data);
+
+                if (prop.Parsed != null)
+                    prop.Parsed.item = item;
+            }
+
+            _detachedProperties.Remove(entity.Serial);
+            entity.OPL = prop;
         }
 
         /// <summary>
@@ -212,6 +243,10 @@ namespace ClassicUO.Game.Managers
 
             ItemProperty prop = entity.OPL;
             prop.Serial = serial;
+
+            if (prop.Parsed != null)
+                prop.Parsed.item = null;
+
             _detachedProperties[serial] = prop;
             entity.OPL = null;
         }
@@ -267,217 +302,5 @@ namespace ClassicUO.Game.Managers
         }
 
         private readonly record struct PendingUpdate(int ID, uint Revision);
-    }
-
-    public class ItemPropertiesData
-    {
-        public readonly bool HasData = false;
-        public string Name = "";
-        public readonly string RawData = "";
-        public readonly uint serial;
-        public string[] RawLines;
-        public readonly Item item, itemComparedTo;
-        public List<SinglePropertyData> singlePropertyData = new List<SinglePropertyData>();
-
-        private World world;
-
-        public ItemPropertiesData(World world, Item item, Item compareTo = null)
-        {
-            if (item == null)
-                return;
-            this.world = world;
-            this.item = item;
-            itemComparedTo = compareTo;
-
-            serial = item.Serial;
-            ItemProperty property = item.OPL;
-
-            if (property != null)
-            {
-                Name = (property.Name ?? string.Empty).Trim();
-                RawData = property.Data ?? string.Empty;
-                HasData = true;
-                processData();
-            }
-        }
-
-        public ItemPropertiesData(string tooltip)
-        {
-            if (string.IsNullOrEmpty(tooltip))
-                return;
-            if (tooltip.Contains("\n"))
-            {
-                Name = tooltip.Substring(0, tooltip.IndexOf("\n"));
-                RawData = tooltip.Substring(tooltip.IndexOf("\n") + 1);
-            }
-            else
-            {
-                Name = tooltip;
-            }
-            HasData = true;
-            processData();
-        }
-
-        private void processData()
-        {
-            string formattedData = TextBox.ConvertHtmlToFontStashSharpCommand(RawData);
-
-            RawLines = formattedData.Split(new string[] { "\n", "<br>" }, StringSplitOptions.None);
-
-            foreach (string line in RawLines)
-            {
-                singlePropertyData.Add(new SinglePropertyData(line));
-            }
-
-            if (itemComparedTo != null)
-            {
-                GenComparisonData();
-            }
-        }
-
-        private void GenComparisonData()
-        {
-            if (itemComparedTo == null) return;
-
-            var itemPropertiesData = new ItemPropertiesData(world, itemComparedTo);
-            if (itemPropertiesData.HasData)
-            {
-                foreach (SinglePropertyData thisItem in singlePropertyData)
-                {
-                    foreach (SinglePropertyData secondItem in itemPropertiesData.singlePropertyData)
-                    {
-                        if (String.Equals(thisItem.Name, secondItem.Name, StringComparison.InvariantCultureIgnoreCase))
-                        {
-                            if (thisItem.FirstValue.HasValue && secondItem.FirstValue.HasValue)
-                            {
-                                thisItem.FirstDiff = thisItem.FirstValue.Value - secondItem.FirstValue.Value;
-                            }
-
-                            if (thisItem.SecondValue.HasValue && secondItem.SecondValue.HasValue)
-                            {
-                                thisItem.SecondDiff = thisItem.SecondValue.Value - secondItem.SecondValue.Value;
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        public bool GenerateComparisonTooltip(ItemPropertiesData comparedTo, out string compiledToolTip)
-        {
-            if (!HasData)
-            {
-                compiledToolTip = null;
-                return false;
-            }
-
-            string finalTooltip = Name + "\n";
-
-            foreach (SinglePropertyData thisItem in singlePropertyData)
-            {
-                bool foundMatch = false;
-                foreach (SinglePropertyData secondItem in comparedTo.singlePropertyData)
-                {
-                    if (string.Equals(thisItem.Name, secondItem.Name, StringComparison.InvariantCultureIgnoreCase))
-                    {
-                        foundMatch = true;
-                        finalTooltip += thisItem.Name;
-
-                        if (thisItem.FirstValue.HasValue && secondItem.FirstValue.HasValue)
-                        {
-                            double diff = thisItem.FirstValue.Value - secondItem.FirstValue.Value;
-                            finalTooltip += $" {thisItem.FirstValue.Value}";
-                            if (diff != 0)
-                            {
-                                finalTooltip += $"({(diff >= 0 ? "/c[green]+" : "/c[red]")} {diff}/cd)";
-                            }
-                        }
-
-                        if (thisItem.SecondValue.HasValue && secondItem.SecondValue.HasValue)
-                        {
-                            double diff = thisItem.SecondValue.Value - secondItem.SecondValue.Value;
-                            finalTooltip += $" {thisItem.SecondValue.Value}";
-                            if (diff != 0)
-                            {
-                                finalTooltip += $"({(diff >= 0 ? "/c[green]+" : "/c[red]")}{diff}/cd)";
-                            }
-                        }
-
-                        finalTooltip += "\n";
-                        break;
-                    }
-                }
-                if (!foundMatch)
-                    finalTooltip += thisItem.ToString() + "\n";
-            }
-
-            compiledToolTip = finalTooltip;
-            return true;
-        }
-
-        public string CompileTooltip()
-        {
-            string result = "";
-
-            result += Name + "\n";
-            foreach (SinglePropertyData data in singlePropertyData)
-                result += $"{data.Name} [{data.FirstValue}] [{data.SecondValue}]\n";
-
-            return result;
-        }
-
-        public class SinglePropertyData
-        {
-            public string OriginalString;
-            public string Name = "";
-            public double? FirstValue = null;
-            public double? SecondValue = null;
-            public double FirstDiff = 0;
-            public double SecondDiff = 0;
-
-            public SinglePropertyData(string line)
-            {
-                OriginalString = line;
-
-                // Remove any color tags like /c[#...]
-                string cleaned = RegexHelper.GetRegex(@"/c\[[#a-zA-Z0-9]+\]", RegexOptions.IgnoreCase).Replace(line, "").Replace("/cd", "").Trim();
-
-                // Extract numbers
-                MatchCollection matches = RegexHelper.GetRegex(@"-?\d+(\.\d+)?").Matches(cleaned);
-
-                if (matches.Count > 0)
-                {
-                    if (double.TryParse(matches[0].Value, out double firstValue))
-                        FirstValue = firstValue;
-
-                    if (matches.Count > 1 && double.TryParse(matches[1].Value, out double secondValue))
-                        SecondValue = secondValue;
-                }
-
-                // Remove all numbers and symbols from the cleaned string to isolate the name
-                Name = RegexHelper.GetRegex(@"[-+]?\d+(\.\d+)?[%]?([- ]*\d+)?", RegexOptions.IgnoreCase).Replace(cleaned, "").Trim();
-
-                // Fallback if something went wrong
-                if (string.IsNullOrWhiteSpace(Name))
-                    Name = line;
-            }
-
-            public override string ToString()
-            {
-                string output = "";
-
-                if (Name != null)
-                    output += Name;
-
-                if (FirstValue.HasValue)
-                    output += $" {FirstValue.Value}";
-
-                if (SecondValue.HasValue)
-                    output += $" {SecondValue.Value}";
-
-                return output;
-            }
-        }
     }
 }

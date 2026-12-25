@@ -32,6 +32,9 @@ namespace ClassicUO.Game.GameObjects
 
         public bool IsCoin => Graphic == 0x0EEA || Graphic == 0x0EED || Graphic == 0x0EF0;
 
+        /// <summary>Parsed tooltip lines for the current OPL, or null until a property list arrives</summary>
+        public ItemPropertiesData Properties => OPL?.Parsed;
+
         public bool MatchesHighlightData;
         public Color HighlightColor = Color.White;
         /// <summary>Colors of all matching grid highlight rules in configured order.</summary>

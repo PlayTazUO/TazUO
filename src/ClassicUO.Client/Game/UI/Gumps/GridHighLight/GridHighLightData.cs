@@ -287,17 +287,17 @@ namespace ClassicUO.Game.UI.Gumps.GridHighLight
                     continue;
                 }
 
-                // Check if OPL data exists
-                if (item.OPL == null)
+                // Check if the parsed OPL data exists
+                if (item.Properties == null)
                 {
                     // OPL data not available yet, requeue for later processing
                     _reusableRequeueItems.Add(ser);
                     continue;
                 }
 
-                // OPL data exists, remove from hashset and create ItemPropertiesData
+                // OPL data exists, remove from hashset and use its parsed property list
                 _queuedItems.Remove(ser);
-                _reusableItemData.Add(new ItemPropertiesData(World, item));
+                _reusableItemData.Add(item.Properties);
             }
 
             // Process items with OPL data

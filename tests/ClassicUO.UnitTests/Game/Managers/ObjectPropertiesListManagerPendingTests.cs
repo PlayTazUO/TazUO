@@ -1,5 +1,7 @@
 #nullable enable
 
+using System.Globalization;
+using ClassicUO;
 using ClassicUO.Game;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
@@ -119,5 +121,58 @@ public class ObjectPropertiesListManagerPendingTests
 
         world.OPL.Add(SERIAL, 2, "Sword", string.Empty, 0);
         item.OPL.Weight.Should().BeNull();
+    }
+
+    [Fact]
+    public void Add_CachesParsedPropertiesOnItem()
+    {
+        Client.UnitTestingActive = true;
+        var world = new World();
+        world.DurabilityManager.Dispose();
+
+        var item = new Item(world) { Serial = SERIAL };
+        world.Items.Add(item);
+
+        world.OPL.Add(SERIAL, 1, "Sword", "Damage Increase 10%\nWeight: 7.5 stones", 0);
+
+        item.Properties.Should().NotBeNull();
+        item.Properties.item.Should().BeSameAs(item);
+        item.Properties.Name.Should().Be("Sword");
+        item.Properties.singlePropertyData.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Add_WithPreparsedProperties_ReusesThem()
+    {
+        Client.UnitTestingActive = true;
+        var world = new World();
+        world.DurabilityManager.Dispose();
+
+        var item = new Item(world) { Serial = SERIAL };
+        world.Items.Add(item);
+        var parsed = new ItemPropertiesData("Sword", "Blessed");
+
+        world.OPL.Add(SERIAL, 1, "Sword", "Blessed", 0, properties: parsed);
+
+        item.Properties.Should().BeSameAs(parsed);
+        parsed.item.Should().BeSameAs(item);
+    }
+
+    [Fact]
+    public void ParsesDecimalPropertiesWithInvariantCulture()
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            var properties = new ItemPropertiesData("Sword", "Hit Lightning 1.5%\nDamage Increase 2.5%");
+
+            properties.singlePropertyData[0].FirstValue.Should().Be(1.5);
+            properties.singlePropertyData[1].FirstValue.Should().Be(2.5);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }
