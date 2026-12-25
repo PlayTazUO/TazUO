@@ -1,0 +1,331 @@
+#nullable enable
+
+using ClassicUO.Game;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Managers;
+using ClassicUO.Game.Managers.Structs;
+using ClassicUO.UnitTests.Fixtures;
+using FluentAssertions;
+using Xunit;
+
+namespace ClassicUO.UnitTests.Game.Managers;
+
+[Collection(WorldStateCollection.Name)]
+public class ItemMoveManagerTest
+{
+    private const uint FirstItem = 0x40000001;
+    private const uint SecondItem = 0x40000002;
+
+    public ItemMoveManagerTest()
+    {
+        Client.UnitTestingActive = true;
+    }
+
+    [Fact]
+    public void OldestMoveIsReturnedFirst_SoNewerPickupIsNotMistakenForOldDrop()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            manager.RecordPickup(first.Serial, Source(first));
+            manager.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            manager.RecordPickup(second.Serial, Source(second));
+
+            PendingItemMove? oldest = manager.TakeOldest();
+            oldest.Should().NotBeNull();
+            oldest!.Serial.Should().Be(FirstItem);
+            oldest.Stage.Should().Be(PendingMoveStage.Drop);
+            oldest.Source!.Value.Container.Should().Be(0x40000010);
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+            manager.HasPendingMove(SecondItem).Should().BeTrue();
+
+            PendingItemMove? next = manager.TakeOldest();
+            next.Should().NotBeNull();
+            next!.Serial.Should().Be(SecondItem);
+            next.Stage.Should().Be(PendingMoveStage.Pickup);
+            manager.HasPendingMove(SecondItem).Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void RecordStage_AfterDropAddsNewEntryForFollowUpEquip()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop);
+            manager.RecordStage(item.Serial, Source(item), PendingMoveStage.Equip);
+
+            manager.HasPending.Should().BeTrue();
+
+            PendingItemMove? first = manager.TakeOldest();
+            first!.Serial.Should().Be(FirstItem);
+            first.Stage.Should().Be(PendingMoveStage.Drop);
+
+            PendingItemMove? second = manager.TakeOldest();
+            second!.Serial.Should().Be(FirstItem);
+            second.Stage.Should().Be(PendingMoveStage.Equip);
+
+            manager.HasPending.Should().BeFalse();
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void RecordStage_KeepsPickupSourceWhenDropSourceIsMissing()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop);
+
+            PendingItemMove? move = manager.TakeOldest();
+            move.Should().NotBeNull();
+            move!.Source.Should().NotBeNull();
+            move.Source!.Value.Container.Should().Be(0x40000010);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmOldestDrop_SkipsNewerPickup()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            manager.RecordPickup(first.Serial, Source(first));
+            manager.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            manager.RecordPickup(second.Serial, Source(second));
+
+            manager.ConfirmOldestDrop().Should().Be(FirstItem);
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+
+            PendingItemMove? remaining = manager.TakeOldest();
+            remaining.Should().NotBeNull();
+            remaining!.Serial.Should().Be(SecondItem);
+            remaining.Stage.Should().Be(PendingMoveStage.Pickup);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void TakeOldestPickup_RestoresPreviouslyHeldSerialForRecovery()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            manager.RecordPickup(first.Serial, Source(first));
+            manager.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            manager.RecordPickup(second.Serial, Source(second));
+
+            manager.TakeOldest()!.Serial.Should().Be(FirstItem);
+
+            PendingItemMove? rejected = manager.TakeOldest();
+            rejected.Should().NotBeNull();
+            rejected!.Stage.Should().Be(PendingMoveStage.Pickup);
+            manager.LastHeldSerial.Should().Be(FirstItem);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmPlacement_PrefersPlacementEntryOverLaterEquipForSameItem()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop);
+            manager.RecordStage(item.Serial, Source(item), PendingMoveStage.Equip);
+
+            manager.ConfirmPlacement(FirstItem).Should().Be(PendingMoveStage.Drop);
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+
+            PendingItemMove? remaining = manager.TakeOldest();
+            remaining.Should().NotBeNull();
+            remaining!.Stage.Should().Be(PendingMoveStage.Equip);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmOldestDrop_ConsumesPlacementTombstoneBeforeLaterDrop()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            manager.RecordPickup(first.Serial, Source(first));
+            manager.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            manager.RecordPickup(second.Serial, Source(second));
+            manager.RecordStage(second.Serial, null, PendingMoveStage.Drop);
+
+            manager.ConfirmPlacement(FirstItem).Should().Be(PendingMoveStage.Drop);
+            manager.ConfirmOldestDrop().Should().Be(FirstItem);
+
+            PendingItemMove? remaining = manager.TakeOldest();
+            remaining.Should().NotBeNull();
+            remaining!.Serial.Should().Be(SecondItem);
+            remaining.Stage.Should().Be(PendingMoveStage.Drop);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void RecordStageWithoutSource_ParticipatesInOrder()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+            manager.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            manager.RecordPickup(second.Serial, Source(second));
+
+            PendingItemMove? oldest = manager.TakeOldest();
+            oldest.Should().NotBeNull();
+            oldest!.Serial.Should().Be(FirstItem);
+            oldest.Stage.Should().Be(PendingMoveStage.Drop);
+            oldest.Source.Should().BeNull();
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+
+            PendingItemMove? remaining = manager.TakeOldest();
+            remaining.Should().NotBeNull();
+            remaining!.Serial.Should().Be(SecondItem);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void Confirm_RemovesOnlyMatchingSerialAndClearsLastHeldSerial()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            manager.RecordPickup(first.Serial, Source(first));
+            manager.RecordPickup(second.Serial, Source(second));
+
+            manager.Confirm(SecondItem);
+
+            manager.LastHeldSerial.Should().Be(0);
+            manager.HasPending.Should().BeTrue();
+            manager.HasPendingMove(SecondItem).Should().BeFalse();
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+            manager.TakeOldest()!.Serial.Should().Be(FirstItem);
+            manager.HasPending.Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void Reset_ClearsPendingMovesAndLastHeldSerial()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+
+            manager.Reset();
+
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+            manager.HasPending.Should().BeFalse();
+            manager.LastHeldSerial.Should().Be(0);
+            manager.TakeOldest().Should().BeNull();
+            manager.Hold.Enabled.Should().BeFalse();
+            manager.IsHoldPickupSent.Should().BeFalse();
+            manager.IsHoldDropped.Should().BeFalse();
+            manager.HoldUpdatedInWorld.Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    private static Item CreateItem(uint serial, uint container = 0x40000010) =>
+        new(null!)
+        {
+            Serial = serial,
+            Container = container,
+            Graphic = 0x0E21,
+            Amount = 1,
+            X = 10,
+            Y = 20,
+            Z = 0
+        };
+
+    private static ItemMoveSource Source(Item item) => ItemMoveSource.Capture(item);
+}

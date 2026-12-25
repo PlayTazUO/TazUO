@@ -13,8 +13,6 @@ public class ObjectActionQueue : ConcurrentPriorityQueue<ObjectActionQueueItem, 
 
     public int GetCurrentQueuedCount => _queue.Count;
 
-    private ItemMoveSource? _pendingMove;
-
     private ObjectActionQueue() { }
 
     /// <summary>
@@ -44,40 +42,6 @@ public class ObjectActionQueue : ConcurrentPriorityQueue<ObjectActionQueueItem, 
         // Removed items never reach Update(), so run their completion callbacks now.
         foreach (ObjectActionQueueItem item in canceled)
             item.AfterInvoked?.Invoke(item);
-    }
-
-    /// <summary>
-    /// The location of the most recent item move sent to the server that has not been confirmed yet.
-    /// </summary>
-    /// <remarks>
-    /// Queued moves send the pickup/drop packets without populating <see cref="ItemHold"/> (unlike a
-    /// manual drag), so this snapshot is what lets the deny handler put a rejected item back.
-    /// </remarks>
-    public bool TryGetPendingMove(out ItemMoveSource source)
-    {
-        if (_pendingMove.HasValue)
-        {
-            source = _pendingMove.Value;
-            return true;
-        }
-
-        source = default;
-        return false;
-    }
-
-    /// <summary>
-    /// Forget the pending move. When <paramref name="serial"/> is non-zero the pending move is only
-    /// cleared if it belongs to that item.
-    /// </summary>
-    public void ClearPendingMove(uint serial = 0)
-    {
-        if (_pendingMove.HasValue && (serial == 0 || _pendingMove.Value.Serial == serial))
-            _pendingMove = null;
-    }
-
-    internal void OnMoveStarted(MoveRequest moveRequest, ItemMoveSource? source)
-    {
-        _pendingMove = source;
     }
 
     public void Update()

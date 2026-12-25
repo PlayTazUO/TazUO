@@ -1,0 +1,530 @@
+#nullable enable
+
+using System.Collections.Generic;
+using ClassicUO.Game.Data;
+using ClassicUO.Game.GameObjects;
+using ClassicUO.Game.Managers.Structs;
+using ClassicUO.Network;
+using ClassicUO.Utility;
+using Microsoft.Xna.Framework;
+
+namespace ClassicUO.Game.Managers;
+
+/// <summary>Stage of an item move sent to the server.</summary>
+internal enum PendingMoveStage
+{
+    /// <summary>Pickup request sent; item is on the server's cursor.</summary>
+    Pickup,
+
+    /// <summary>Drop request sent; awaiting confirmation or rejection.</summary>
+    Drop,
+
+    /// <summary>Equip request sent; awaiting confirmation or rejection.</summary>
+    Equip
+}
+
+/// <summary>A sent item move awaiting a confirm or reject response.</summary>
+internal sealed class PendingItemMove
+{
+    /// <summary>Create a pending move entry.</summary>
+    /// <param name="serial">Serial of the moved item.</param>
+    /// <param name="stage">Stage the move is currently in.</param>
+    /// <param name="source">Snapshot before the move, when known.</param>
+    /// <param name="previousHeldSerial">Server-held serial before a pickup, restored if rejected.</param>
+    public PendingItemMove(
+        uint serial,
+        PendingMoveStage stage,
+        ItemMoveSource? source,
+        uint previousHeldSerial = 0
+    )
+    {
+        Serial = serial;
+        Stage = stage;
+        Source = source;
+        PreviousHeldSerial = previousHeldSerial;
+    }
+
+    /// <summary>Serial of the moved item.</summary>
+    public uint Serial { get; }
+
+    /// <summary>Stage the move is currently in.</summary>
+    public PendingMoveStage Stage { get; set; }
+
+    /// <summary>Snapshot before the move, when known.</summary>
+    public ItemMoveSource? Source { get; set; }
+
+    /// <summary>Server-held serial before this pickup was sent, restored if the pickup is rejected.</summary>
+    public uint PreviousHeldSerial { get; }
+}
+
+/// <summary>
+/// Owns the cursor item and the ordered ledger of item moves sent to the server.
+/// </summary>
+/// <remarks>
+/// Several moves can be in flight: a drop can await a response while another item is already on
+/// the cursor. Rejections (packet 0x27) carry no serial and drop acknowledgements are serial-less,
+/// so they resolve against this ledger oldest-first. All hold, pickup, drop and equip transitions
+/// go through this manager.
+/// </remarks>
+internal sealed class ItemMoveManager
+{
+    public static ItemMoveManager Instance { get; } = new();
+
+    // Bounds tombstones for servers that resolve drops through item updates and never send 0x29.
+    private const int MAX_CONFIRMED_DROPS = 32;
+
+    private readonly List<PendingItemMove> _moves = new();
+
+    // A placement update can resolve a drop before its serial-less 0x29 arrives; keep the serial
+    // briefly so that acknowledgement does not consume the next pending drop instead.
+    private readonly Queue<uint> _confirmedDrops = new();
+    private uint _lastHeldSerial;
+
+    private ItemMoveManager() { }
+
+    /// <summary>Item currently shown on the cursor, including its pre-move snapshot.</summary>
+    public ItemHold Hold { get; } = new();
+
+    /// <summary>Whether the current hold's pickup packet was sent to the server.</summary>
+    public bool IsHoldPickupSent { get; private set; }
+
+    /// <summary>Whether the current hold's drop or equip packet is awaiting a response.</summary>
+    public bool IsHoldDropped { get; private set; }
+
+    /// <summary>Whether an item update for the current hold has arrived since pickup.</summary>
+    public bool HoldUpdatedInWorld { get; private set; }
+
+    /// <summary>Whether any sent move is still awaiting a confirm or reject response.</summary>
+    public bool HasPending => _moves.Count > 0;
+
+    /// <summary>
+    /// Most recent serial sent to the server's cursor, used to recover an item left held server-side
+    /// when the client has already cleared its local hold.
+    /// </summary>
+    public uint LastHeldSerial => _lastHeldSerial;
+
+    /// <summary>Whether <paramref name="serial"/> is the item currently on the cursor.</summary>
+    /// <param name="serial">Item serial to check.</param>
+    /// <returns>True when the enabled hold is for <paramref name="serial"/>.</returns>
+    public bool IsHolding(uint serial) => Hold.Enabled && Hold.Serial == serial;
+
+    /// <summary>Whether <paramref name="serial"/> has an unconfirmed move.</summary>
+    /// <param name="serial">Item serial to check.</param>
+    /// <returns>True when at least one pending move targets <paramref name="serial"/>.</returns>
+    public bool HasPendingMove(uint serial)
+    {
+        for (int i = 0; i < _moves.Count; i++)
+            if (_moves[i].Serial == serial)
+                return true;
+
+        return false;
+    }
+
+    /// <summary>Put an item on the cursor without sending a pickup.</summary>
+    /// <param name="item">Item to display on the cursor.</param>
+    /// <param name="amount">Stack amount being held.</param>
+    /// <param name="offset">Mouse offset within the item graphic.</param>
+    /// <param name="isGump">Whether the displayed graphic comes from the gump atlas.</param>
+    public void HoldItem(Item item, ushort amount, Point? offset = null, bool isGump = false)
+    {
+        Hold.Clear();
+        Hold.Set(item, amount, offset);
+        Hold.IsGumpTexture = isGump;
+
+        IsHoldPickupSent = false;
+        IsHoldDropped = false;
+        HoldUpdatedInWorld = false;
+    }
+
+    /// <summary>Clear the cursor item and its move state.</summary>
+    public void ClearHold()
+    {
+        Hold.Clear();
+
+        IsHoldPickupSent = false;
+        IsHoldDropped = false;
+        HoldUpdatedInWorld = false;
+    }
+
+    /// <summary>Clear the cursor item and every pending move, such as when the world unloads.</summary>
+    public void Reset()
+    {
+        _moves.Clear();
+        _confirmedDrops.Clear();
+        _lastHeldSerial = 0;
+        ClearHold();
+    }
+
+    /// <summary>Snapshot the current hold's pre-move location.</summary>
+    /// <returns>Snapshot suitable for restoring the item if the server rejects the move.</returns>
+    public ItemMoveSource HoldSource() => Hold.ToMoveSource();
+
+    /// <summary>Send a pickup request and record it when the packet is queued.</summary>
+    /// <param name="serial">Item serial to lift.</param>
+    /// <param name="amount">Stack amount to lift.</param>
+    /// <param name="source">Snapshot before pickup, when known.</param>
+    /// <returns>True when the packet was queued for sending.</returns>
+    public bool SendPickup(uint serial, ushort amount, ItemMoveSource? source = null)
+    {
+        if (!AsyncNetClient.Socket.Send_PickUpRequest(serial, amount))
+            return false;
+
+        if (IsHolding(serial))
+            IsHoldPickupSent = true;
+
+        RecordPickup(serial, source);
+        return true;
+    }
+
+    /// <summary>Send a drop request, mark the held item dropped, and record the move when sent.</summary>
+    /// <param name="serial">Item serial being dropped.</param>
+    /// <param name="x">Target X coordinate.</param>
+    /// <param name="y">Target Y coordinate.</param>
+    /// <param name="z">Target Z coordinate.</param>
+    /// <param name="container">Target container or ground tile serial.</param>
+    /// <param name="source">Snapshot before the move, when known.</param>
+    /// <returns>True when the packet was queued for sending.</returns>
+    public bool SendDrop(uint serial, int x, int y, int z, uint container, ItemMoveSource? source = null)
+    {
+        bool sent =
+            Client.Game.UO.Version >= ClientVersion.CV_6017
+                ? AsyncNetClient.Socket.Send_DropRequest(
+                    serial,
+                    (ushort)x,
+                    (ushort)y,
+                    (sbyte)z,
+                    0,
+                    container
+                )
+                : AsyncNetClient.Socket.Send_DropRequest_Old(
+                    serial,
+                    (ushort)x,
+                    (ushort)y,
+                    (sbyte)z,
+                    container
+                );
+
+        if (!sent)
+            return false;
+
+        MarkHoldDropped(serial);
+        RecordStage(serial, source, PendingMoveStage.Drop);
+        return true;
+    }
+
+    /// <summary>Send an equip request, mark the held item dropped, and record the move when sent.</summary>
+    /// <param name="serial">Item serial to equip.</param>
+    /// <param name="layer">Equipment layer to occupy.</param>
+    /// <param name="container">Mobile or container serial to equip onto.</param>
+    /// <param name="source">Snapshot before the move, when known.</param>
+    /// <returns>True when the packet was queued for sending.</returns>
+    public bool SendEquip(uint serial, Layer layer, uint container, ItemMoveSource? source = null)
+    {
+        if (!AsyncNetClient.Socket.Send_EquipRequest(serial, layer, container))
+            return false;
+
+        MarkHoldDropped(serial);
+        RecordStage(serial, source, PendingMoveStage.Equip);
+        return true;
+    }
+
+    /// <summary>Record a pickup request sent to the server.</summary>
+    /// <param name="serial">Serial of the picked up item.</param>
+    /// <param name="source">Snapshot of the item before the pickup, when known.</param>
+    public void RecordPickup(uint serial, ItemMoveSource? source)
+    {
+        if (!SerialHelper.IsValid(serial))
+            return;
+
+        uint previousHeldSerial = _lastHeldSerial;
+        _lastHeldSerial = serial;
+
+        for (int i = _moves.Count - 1; i >= 0; i--)
+        {
+            PendingItemMove existing = _moves[i];
+
+            if (existing.Serial == serial && existing.Stage == PendingMoveStage.Pickup)
+            {
+                existing.Source = source;
+                return;
+            }
+        }
+
+        _moves.Add(new PendingItemMove(serial, PendingMoveStage.Pickup, source, previousHeldSerial));
+    }
+
+    /// <summary>
+    /// Mark the pending move for <paramref name="serial"/> as a drop or equip, or add a new entry
+    /// when no compatible earlier stage exists for the serial.
+    /// </summary>
+    /// <param name="serial">Serial of the moved item.</param>
+    /// <param name="source">Snapshot of the item, when known.</param>
+    /// <param name="stage">Stage the item is now in.</param>
+    public void RecordStage(uint serial, ItemMoveSource? source, PendingMoveStage stage)
+    {
+        if (!SerialHelper.IsValid(serial) || stage == PendingMoveStage.Pickup)
+            return;
+
+        _lastHeldSerial = serial;
+
+        for (int i = _moves.Count - 1; i >= 0; i--)
+        {
+            PendingItemMove existing = _moves[i];
+
+            if (existing.Serial == serial && (existing.Stage == stage || existing.Stage == PendingMoveStage.Pickup))
+            {
+                existing.Stage = stage;
+
+                if (existing.Source is null && source is not null)
+                    existing.Source = source;
+
+                return;
+            }
+        }
+
+        _moves.Add(new PendingItemMove(serial, stage, source));
+    }
+
+    /// <summary>Remove and return the oldest outstanding move.</summary>
+    /// <returns>The oldest move, or null when no moves are pending.</returns>
+    public PendingItemMove? TakeOldest()
+    {
+        if (_moves.Count == 0)
+            return null;
+
+        PendingItemMove move = _moves[0];
+        _moves.RemoveAt(0);
+
+        if (move.Stage == PendingMoveStage.Pickup)
+            _lastHeldSerial = move.PreviousHeldSerial;
+
+        return move;
+    }
+
+    /// <summary>Confirm an item placement observed through an inventory or world update.</summary>
+    /// <param name="serial">Serial of the item that reached its observed location.</param>
+    /// <returns>The stage of the pending move that was confirmed, or null if none matched.</returns>
+    public PendingMoveStage? ConfirmPlacement(uint serial)
+    {
+        if (!SerialHelper.IsValid(serial))
+            return null;
+
+        int index = FindPlacementIndex(serial);
+
+        if (index < 0)
+        {
+            if (_lastHeldSerial == serial)
+                _lastHeldSerial = 0;
+
+            return null;
+        }
+
+        PendingItemMove confirmed = _moves[index];
+        _moves.RemoveAt(index);
+
+        if (confirmed.Stage == PendingMoveStage.Drop)
+            RememberConfirmedDrop(serial);
+
+        if (_lastHeldSerial == serial)
+            _lastHeldSerial = 0;
+
+        return confirmed.Stage;
+    }
+
+    /// <summary>
+    /// Confirm the oldest pending move for <paramref name="serial"/> at <paramref name="stage"/>.
+    /// </summary>
+    /// <param name="serial">Serial of the moved item.</param>
+    /// <param name="stage">Stage the confirm packet refers to.</param>
+    /// <returns>True when a matching move was removed.</returns>
+    public bool ConfirmStage(uint serial, PendingMoveStage stage)
+    {
+        if (!SerialHelper.IsValid(serial))
+            return false;
+
+        for (int i = 0; i < _moves.Count; i++)
+        {
+            if (_moves[i].Serial != serial || _moves[i].Stage != stage)
+                continue;
+
+            _moves.RemoveAt(i);
+
+            if (stage == PendingMoveStage.Drop)
+                RememberConfirmedDrop(serial);
+
+            if (_lastHeldSerial == serial)
+                _lastHeldSerial = 0;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Confirm every pending move for <paramref name="serial"/>.</summary>
+    /// <param name="serial">Serial of the item that was resolved.</param>
+    public void Confirm(uint serial)
+    {
+        if (!SerialHelper.IsValid(serial))
+            return;
+
+        bool removedDrop = false;
+
+        for (int i = _moves.Count - 1; i >= 0; i--)
+        {
+            if (_moves[i].Serial != serial)
+                continue;
+
+            if (_moves[i].Stage == PendingMoveStage.Drop)
+                removedDrop = true;
+
+            _moves.RemoveAt(i);
+        }
+
+        if (removedDrop)
+            RememberConfirmedDrop(serial);
+
+        if (_lastHeldSerial == serial)
+            _lastHeldSerial = 0;
+    }
+
+    /// <summary>Consume the response to a serial-less drop acknowledgement (packet 0x29).</summary>
+    /// <returns>Serial of the acknowledged drop, or zero when no drop was pending.</returns>
+    public uint ConfirmOldestDrop()
+    {
+        if (_confirmedDrops.Count > 0)
+        {
+            uint placedSerial = _confirmedDrops.Dequeue();
+
+            if (_lastHeldSerial == placedSerial)
+                _lastHeldSerial = 0;
+
+            return placedSerial;
+        }
+
+        for (int i = 0; i < _moves.Count; i++)
+        {
+            if (_moves[i].Stage != PendingMoveStage.Drop)
+                continue;
+
+            uint serial = _moves[i].Serial;
+            _moves.RemoveAt(i);
+
+            if (_lastHeldSerial == serial)
+                _lastHeldSerial = 0;
+
+            return serial;
+        }
+
+        return 0;
+    }
+
+    /// <summary>Resolve the cursor hold state for a received drop acknowledgement.</summary>
+    public void HandleDropAccepted()
+    {
+        uint confirmedSerial = ConfirmOldestDrop();
+
+        if (confirmedSerial != 0)
+        {
+            if (IsHoldDropped && Hold.Serial == confirmedSerial)
+                CompleteHoldDrop();
+        }
+        else if (IsHoldDropped)
+        {
+            CompleteHoldDrop();
+        }
+    }
+
+    /// <summary>Confirm the server ended a drag and clear the matching hold state.</summary>
+    /// <param name="serial">Serial named by the end-drag packet.</param>
+    public void HandleEndDrag(uint serial)
+    {
+        Confirm(serial);
+
+        if (Hold.Serial == serial && (Hold.Enabled || IsHoldDropped))
+            CompleteHoldDrop();
+    }
+
+    /// <summary>Confirm an equip response and clear the matching dropped hold state.</summary>
+    /// <param name="serial">Serial named by the equip reply.</param>
+    public void HandleEquipConfirmed(uint serial)
+    {
+        ConfirmStage(serial, PendingMoveStage.Equip);
+
+        if (Hold.Serial == serial && IsHoldDropped)
+            CompleteHoldDrop();
+    }
+
+    /// <summary>Clear the cursor hold when the server deletes the held item.</summary>
+    /// <param name="serial">Serial of the deleted item.</param>
+    public void HandleHeldItemDeleted(uint serial)
+    {
+        if (Hold.Serial != serial)
+            return;
+
+        ClearHold();
+        Confirm(serial);
+    }
+
+    /// <summary>Reconcile the cursor hold and ledger when an item is placed into a container.</summary>
+    /// <param name="serial">Serial of the placed item.</param>
+    public void HandleItemAddedToContainer(uint serial)
+    {
+        if (Hold.Serial == serial && IsHoldDropped)
+            ClearHold();
+
+        if (!IsHolding(serial))
+            ConfirmPlacement(serial);
+    }
+
+    /// <summary>Record that an item update arrived for the item on the cursor.</summary>
+    public void MarkHoldUpdatedInWorld() => HoldUpdatedInWorld = true;
+
+    /// <summary>Clear the dropped state once the item update resolves it.</summary>
+    /// <param name="serial">Serial of the updated item.</param>
+    public void CompleteDroppedHold(uint serial)
+    {
+        if (IsHoldDropped && Hold.Serial == serial)
+            CompleteHoldDrop();
+    }
+
+    private void MarkHoldDropped(uint serial)
+    {
+        if (!IsHolding(serial))
+            return;
+
+        Hold.Enabled = false;
+        IsHoldDropped = true;
+    }
+
+    private void CompleteHoldDrop()
+    {
+        Hold.Enabled = false;
+        IsHoldDropped = false;
+    }
+
+    private int FindPlacementIndex(uint serial)
+    {
+        for (int i = 0; i < _moves.Count; i++)
+        {
+            if (_moves[i].Serial == serial && _moves[i].Stage != PendingMoveStage.Equip)
+                return i;
+        }
+
+        for (int i = 0; i < _moves.Count; i++)
+        {
+            if (_moves[i].Serial == serial && _moves[i].Stage == PendingMoveStage.Equip)
+                return i;
+        }
+
+        return -1;
+    }
+
+    private void RememberConfirmedDrop(uint serial)
+    {
+        if (_confirmedDrops.Count >= MAX_CONFIRMED_DROPS)
+            _confirmedDrops.Dequeue();
+
+        _confirmedDrops.Enqueue(serial);
+    }
+}

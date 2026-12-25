@@ -13,15 +13,6 @@ internal static class EndDraggingItem
 
         uint serial = p.ReadUInt32BE();
 
-        PendingItemMoveTracker.Instance.Confirm(serial);
-        ObjectActionQueue.Instance.ClearPendingMove(serial);
-
-        ItemHold itemHold = Client.Game.UO.GameCursor.ItemHold;
-
-        if (itemHold.Serial == serial && (itemHold.Enabled || itemHold.Dropped))
-        {
-            itemHold.Enabled = false;
-            itemHold.Dropped = false;
-        }
+        ItemMoveManager.Instance.HandleEndDrag(serial);
     }
 }

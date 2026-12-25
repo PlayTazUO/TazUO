@@ -54,19 +54,7 @@ namespace ClassicUO.Game
             }
         }
 
-        public bool Dropped { get; set; }
-
-        /// <summary>
-        /// Whether the pickup for the held item was sent to the server (the manual-move queue can hold
-        /// an item locally without lifting it server-side).
-        /// </summary>
-        public bool PickupSent { get; set; }
-
-        public bool UpdatedInWorld { get; set; }
         public ref StaticTiles ItemData => ref Client.Game.UO.FileManager.TileData.GetStaticTile(Graphic);
-
-        /// <summary>Item this hold was copied from, kept for per-item move tracking</summary>
-        internal Item SourceItem { get; private set; }
 
         /// <summary>
         /// Snapshot the original item location for server-side move reconciliation.
@@ -84,14 +72,12 @@ namespace ClassicUO.Game
                 Layer = Layer,
                 X = X,
                 Y = Y,
-                Z = Z,
-                Item = SourceItem
+                Z = Z
             };
 
         public void Set(Item item, ushort amount, Point? offset = null)
         {
             Enabled = true;
-            SourceItem = item;
             Serial = item.Serial;
             Graphic = item.Graphic;
             DisplayedGraphic = item.IsCoin && amount == 1 ? item.Graphic : item.DisplayedGraphic;
@@ -115,12 +101,10 @@ namespace ClassicUO.Game
             FixedY = 0;
             IgnoreFixedPosition = false;
             IsGumpTexture = false;
-            PickupSent = false;
         }
 
         public void Clear()
         {
-            SourceItem = null;
             Serial = 0;
             X = 0xFFFF;
             Y = 0xFFFF;
@@ -135,10 +119,7 @@ namespace ClassicUO.Game
             Flags = Flags.None;
             MouseOffset = Point.Zero;
 
-            Dropped = false;
-            PickupSent = false;
             Enabled = false;
-            UpdatedInWorld = false;
             IsFixedPosition = false;
             FixedX = 0;
             FixedY = 0;

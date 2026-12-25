@@ -22,18 +22,7 @@ internal static class ItemHelpers
         uint containerSerial
     )
     {
-        ItemHold itemHold = Client.Game.UO.GameCursor.ItemHold;
-
-        if (itemHold.Serial == serial && itemHold.Dropped)
-            itemHold.Clear();
-
-        if (!(itemHold.Enabled && itemHold.Serial == serial))
-        {
-            PendingMoveStage? confirmedStage = PendingItemMoveTracker.Instance.ConfirmPlacement(serial);
-
-            if (confirmedStage == PendingMoveStage.Drop)
-                ObjectActionQueue.Instance.ClearPendingMove(serial);
-        }
+        ItemMoveManager.Instance.HandleItemAddedToContainer(serial);
 
         Entity container = world.Get(containerSerial);
 

@@ -575,10 +575,11 @@ namespace ClassicUO.Game.UI.Gumps
                                     (Layer)Client.Game.UO.GameCursor.ItemHold.ItemData.Layer
                                 );
                                 ItemHold itemHold = Client.Game.UO.GameCursor.ItemHold;
+                                ItemMoveManager moveManager = ItemMoveManager.Instance;
 
                                 if (equipment == null)
                                 {
-                                    if (ProfileManager.CurrentProfile.QueueManualItemMoves && !itemHold.PickupSent)
+                                    if (ProfileManager.CurrentProfile.QueueManualItemMoves && !moveManager.IsHoldPickupSent)
                                     {
                                         var mr = new MoveRequest(
                                             itemHold.Serial,
@@ -588,7 +589,7 @@ namespace ClassicUO.Game.UI.Gumps
                                             source: itemHold.ToMoveSource()
                                         );
                                         ObjectActionQueue.Instance.Enqueue(mr.ToObjectActionQueueItem(), ActionPriority.EquipItem);
-                                        itemHold.Clear();
+                                        moveManager.ClearHold();
                                     }
                                     else
                                         GameActions.Equip(World, LocalSerial != World.Player ? container : World.Player);

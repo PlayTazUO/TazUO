@@ -2,7 +2,6 @@
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.UI.Gumps;
-using ClassicUO.Network;
 
 namespace ClassicUO.Game.Managers.Structs;
 
@@ -80,25 +79,14 @@ public readonly struct MoveRequest
     public void Execute()
     {
         ItemMoveSource? source = Source ?? CaptureSource();
+        ItemMoveManager moveManager = ItemMoveManager.Instance;
 
-        ObjectActionQueue.Instance.OnMoveStarted(this, source);
-
-        bool pickupSent = AsyncNetClient.Socket.Send_PickUpRequest(Serial, Amount);
-
-        if (pickupSent)
-            PendingItemMoveTracker.Instance.RecordPickup(Serial, source);
+        moveManager.SendPickup(Serial, Amount, source);
 
         if (_moveType == MoveType.Move)
-        {
-            GameActions.DropItem(Serial, X, Y, Z, Destination, true);
-        }
+            GameActions.DropItem(Serial, X, Y, Z, Destination, true, source);
         else
-        {
-            bool equipSent = AsyncNetClient.Socket.Send_EquipRequest(Serial, Layer, Destination);
-
-            if (pickupSent && equipSent)
-                PendingItemMoveTracker.Instance.RecordStage(Serial, source, PendingMoveStage.Equip);
-        }
+            moveManager.SendEquip(Serial, Layer, Destination, source);
     }
 
     private ItemMoveSource? CaptureSource()
@@ -163,9 +151,6 @@ public readonly struct ItemMoveSource
     public ushort Y { get; init; }
     public sbyte Z { get; init; }
 
-    /// <summary>Item the snapshot was taken from, so pending move state stays on the item</summary>
-    internal Item Item { get; init; }
-
     public static ItemMoveSource Capture(Item item) =>
         new()
         {
@@ -178,8 +163,7 @@ public readonly struct ItemMoveSource
             Layer = item.Layer,
             X = item.X,
             Y = item.Y,
-            Z = item.Z,
-            Item = item
+            Z = item.Z
         };
 
     /// <summary>

@@ -42,8 +42,9 @@ internal static class DenyMoveItem
         if (!world.InGame)
             return;
 
-        ItemHold itemHold = Client.Game.UO.GameCursor.ItemHold;
-        ItemPendingMove pending = PendingItemMoveTracker.Instance.TakeOldest();
+        ItemMoveManager moveManager = ItemMoveManager.Instance;
+        ItemHold itemHold = moveManager.Hold;
+        PendingItemMove pending = moveManager.TakeOldest();
 
         uint deniedSerial = 0;
         bool deniedCurrentHold = false;
@@ -54,7 +55,7 @@ internal static class DenyMoveItem
         {
             deniedSerial = pending.Serial;
             deniedCurrentHold =
-                itemHold.Serial == deniedSerial && (itemHold.Enabled || itemHold.Dropped);
+                itemHold.Serial == deniedSerial && (itemHold.Enabled || moveManager.IsHoldDropped);
 
             if (!deniedCurrentHold && pending.Source.HasValue)
             {
@@ -67,17 +68,12 @@ internal static class DenyMoveItem
             Item firstItem = world.Items.Get(itemHold.Serial);
             bool itemHoldDenial =
                 itemHold.Enabled
-                || (itemHold.Dropped && (firstItem == null || !firstItem.AllowedToDraw));
+                || (moveManager.IsHoldDropped && (firstItem == null || !firstItem.AllowedToDraw));
 
             if (itemHoldDenial)
             {
                 deniedSerial = itemHold.Serial;
                 deniedCurrentHold = true;
-            }
-            else if (ObjectActionQueue.Instance.TryGetPendingMove(out pendingMove))
-            {
-                deniedSerial = pendingMove.Serial;
-                hasPendingMove = true;
             }
         }
 
@@ -87,7 +83,7 @@ internal static class DenyMoveItem
 
         if (deniedCurrentHold)
         {
-            RestoreHeldItem(world, itemHold, deniedSerial);
+            RestoreHeldItem(world, moveManager, deniedSerial);
         }
         else if (hasPendingMove)
         {
@@ -104,8 +100,6 @@ internal static class DenyMoveItem
         if (SerialHelper.IsValid(deniedSerial))
             UIManager.GetGump<SplitMenuGump>(deniedSerial)?.Dispose();
 
-        ObjectActionQueue.Instance.ClearPendingMove(deniedSerial);
-
         // Actually RejectMoveItemReason
         byte rejectReason = p.ReadUInt8();
 
@@ -120,17 +114,19 @@ internal static class DenyMoveItem
                 TextType.SYSTEM
             );
 
-        TryRecoverStuckCursor(world, itemHold, rejectReason);
+        TryRecoverStuckCursor(world, moveManager, rejectReason);
     }
 
-    private static void RestoreHeldItem(World world, ItemHold itemHold, uint deniedSerial)
+    private static void RestoreHeldItem(World world, ItemMoveManager moveManager, uint deniedSerial)
     {
+        ItemHold itemHold = moveManager.Hold;
+
         if (world.ObjectToRemove == deniedSerial)
             world.ObjectToRemove = 0;
 
         if (SerialHelper.IsValid(itemHold.Serial) && itemHold.Graphic != 0xFFFF)
         {
-            if (!itemHold.UpdatedInWorld)
+            if (!moveManager.HoldUpdatedInWorld)
             {
                 if (itemHold.Layer == Layer.Invalid && SerialHelper.IsValid(itemHold.Container))
                 {
@@ -200,18 +196,18 @@ internal static class DenyMoveItem
         else
             Log.Error($"Wrong data: serial = {itemHold.Serial:X8}  -  graphic = {itemHold.Graphic:X4}");
 
-        itemHold.Clear();
+        moveManager.ClearHold();
     }
 
-    private static void TryRecoverStuckCursor(World world, ItemHold itemHold, byte rejectReason)
+    private static void TryRecoverStuckCursor(World world, ItemMoveManager moveManager, byte rejectReason)
     {
         if (rejectReason != (byte)RejectMoveItemReason.AlreadyHoldingSomething)
             return;
 
-        if (itemHold.Enabled || itemHold.Dropped || PendingItemMoveTracker.Instance.HasPending)
+        if (moveManager.Hold.Enabled || moveManager.IsHoldDropped || moveManager.HasPending)
             return;
 
-        uint heldSerial = PendingItemMoveTracker.Instance.LastHeldSerial;
+        uint heldSerial = moveManager.LastHeldSerial;
         Item backpack = world.Player?.Backpack;
 
         if (heldSerial == 0 || backpack == null)
