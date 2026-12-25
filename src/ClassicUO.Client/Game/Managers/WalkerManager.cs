@@ -162,6 +162,24 @@ namespace ClassicUO.Game.Managers
                 WalkingFailed = true;
                 StepsCount = 0;
                 CurrentWalkSequence = 0;
+                _player?.ClearSteps();
+            }
+        }
+
+        /// <summary>
+        /// Shifts every pending step by a world delta so the queue stays aligned with a moving boat.
+        /// </summary>
+        /// <param name="deltaX">Horizontal world delta.</param>
+        /// <param name="deltaY">Vertical world delta.</param>
+        /// <param name="deltaZ">Elevation delta.</param>
+        public void MoveSteps(int deltaX, int deltaY, int deltaZ)
+        {
+            for (int i = 0; i < StepsCount; i++)
+            {
+                ref StepInfo info = ref StepInfos[i];
+                info.X = (ushort)(info.X + deltaX);
+                info.Y = (ushort)(info.Y + deltaY);
+                info.Z = (sbyte)(info.Z + deltaZ);
             }
         }
 
