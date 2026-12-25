@@ -234,10 +234,12 @@ public class SettingPropagatorTests : IDisposable
         workspace.AddCharacter("acctA", "server1", "char2", true);
         string targetPath = Path.Combine(_root, "acctA", "server1", "char2", "profile.json");
 
-        using (ProfileSessionLock? owned = ProfileSessionLock.TryAcquire(targetPath))
-        {
-            owned.Should().NotBeNull();
+        ProfileSessionLock.TryAcquire(targetPath, out ProfileSessionLock? owned)
+            .Should().Be(ProfileSessionLockOutcome.Acquired);
+        owned.Should().NotBeNull();
 
+        using (owned)
+        {
             PropagationResult blocked = SettingPropagator.Apply(
                 workspace.Current,
                 _root,
@@ -287,6 +289,80 @@ public class SettingPropagatorTests : IDisposable
         document["always_run"]!.GetValue<bool>().Should().BeFalse();
         document["speech_delay"]!.GetValue<int>().Should().Be(100);
         document["window_client_bounds"]!["X"]!.GetValue<int>().Should().Be(600);
+    }
+
+    [Fact]
+    public void Backup_Loading_Recovers_A_Rotated_Default_Template()
+    {
+        string defaultPath = Path.Combine(_root, "default.json");
+        string backupDir = Path.Combine(_root, Constants.BACKUP_FOLDER);
+        Directory.CreateDirectory(backupDir);
+        File.WriteAllText(Path.Combine(backupDir, "default.json.1"), """{"always_run":false}""");
+
+        JsonSave<Profile>.TryLoadFromBackups(defaultPath, out Profile? recovered).Should().BeTrue();
+
+        recovered.Should().NotBeNull();
+        recovered!.AlwaysRun.Should().BeFalse();
+    }
+
+
+
+    [Fact]
+    public void Missing_Main_Profile_Recovers_Newest_Backup_And_Patches_It()
+    {
+        var workspace = new Workspace(_root);
+        string target = workspace.CreateFolder("acctA", "server1", "char2");
+        string backupDir = Path.Combine(target, Constants.BACKUP_FOLDER);
+        Directory.CreateDirectory(backupDir);
+        File.WriteAllText(
+            Path.Combine(backupDir, "profile.json.1"),
+            """{"always_run":true,"speech_delay":77,"unknown_keep":"kept"}"""
+        );
+        File.WriteAllText(Path.Combine(backupDir, "profile.json.2"), """{"always_run":true,"speech_delay":11}""");
+
+        PropagationResult result = SettingPropagator.Apply(
+            workspace.Current,
+            _root,
+            workspace.CurrentFolder,
+            Setting(nameof(Profile.AlwaysRun)),
+            false,
+            ProfileApplyTarget.Account
+        );
+
+        result.Applied.Should().Be(1);
+        JsonObject document = JsonNode.Parse(File.ReadAllText(Path.Combine(target, "profile.json")))!.AsObject();
+        document["always_run"]!.GetValue<bool>().Should().BeFalse();
+        document["speech_delay"]!.GetValue<int>().Should().Be(77);
+        document["unknown_keep"]!.GetValue<string>().Should().Be("kept");
+    }
+
+    [Fact]
+    public void Missing_Default_Main_Recovers_Rotated_Template_Before_Creating_A_Fresh_One()
+    {
+        var workspace = new Workspace(_root);
+        string defaultPath = Path.Combine(_root, "default.json");
+        string backupDir = Path.Combine(_root, Constants.BACKUP_FOLDER);
+        Directory.CreateDirectory(backupDir);
+        File.WriteAllText(
+            Path.Combine(backupDir, "default.json.1"),
+            """{"always_run":true,"speech_delay":42,"future_field":{"keep":true}}"""
+        );
+
+        PropagationResult result = SettingPropagator.Apply(
+            workspace.Current,
+            _root,
+            workspace.CurrentFolder,
+            Setting(nameof(Profile.AlwaysRun)),
+            false,
+            ProfileApplyTarget.Default
+        );
+
+        result.Applied.Should().Be(1);
+        JsonObject document = JsonNode.Parse(File.ReadAllText(defaultPath))!.AsObject();
+        document["always_run"]!.GetValue<bool>().Should().BeFalse();
+        document["speech_delay"]!.GetValue<int>().Should().Be(42);
+        document["future_field"]!["keep"]!.GetValue<bool>().Should().BeTrue();
+        document.Count.Should().Be(3);
     }
 
     [Fact]

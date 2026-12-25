@@ -97,7 +97,10 @@ internal static class SettingPropagator
             return result;
         }
 
-        foreach (ProfileFolder folder in ProfileLocations.Enumerate(rootPath))
+        ProfileEnumeration enumeration = ProfileLocations.Enumerate(rootPath);
+        result.SkippedFailed += enumeration.FailedDirectoryCount;
+
+        foreach (ProfileFolder folder in enumeration.Folders)
         {
             if (ProfileLocations.IsCurrent(folder, currentProfile, currentProfileFolder))
                 continue;
@@ -114,18 +117,35 @@ internal static class SettingPropagator
                 continue;
 
             string profilePath = Path.Combine(folder.Path, ProfileLocations.ProfileFileName);
+            ProfileFileState fileState = ProbeProfileFile(profilePath);
 
-            if (!File.Exists(profilePath))
+            if (fileState == ProfileFileState.Unreadable)
+            {
+                result.SkippedFailed++;
+                continue;
+            }
+
+            if (fileState == ProfileFileState.Missing && !JsonSave<Profile>.HasSavedCopy(profilePath))
             {
                 result.SkippedMissing++;
                 continue;
             }
 
-            ProfileSessionLock? ownership = ProfileSessionLock.TryAcquire(profilePath);
+            ProfileSessionLockOutcome lockOutcome = ProfileSessionLock.TryAcquire(
+                profilePath,
+                out ProfileSessionLock? ownership
+            );
 
-            if (ownership == null)
+            if (lockOutcome == ProfileSessionLockOutcome.InUse)
             {
                 result.SkippedInUse++;
+                continue;
+            }
+
+            if (lockOutcome != ProfileSessionLockOutcome.Acquired || ownership == null)
+            {
+                Log.Warn($"Skipping propagation to '{profilePath}': could not lock the profile.");
+                result.SkippedFailed++;
                 continue;
             }
 
@@ -179,6 +199,30 @@ internal static class SettingPropagator
         RecordOutcome(outcome, result, defaultPath);
     }
 
+    private static ProfileFileState ProbeProfileFile(string profilePath)
+    {
+        try
+        {
+            FileAttributes attributes = File.GetAttributes(profilePath);
+            return (attributes & FileAttributes.Directory) != 0
+                ? ProfileFileState.Unreadable
+                : ProfileFileState.Present;
+        }
+        catch (FileNotFoundException)
+        {
+            return ProfileFileState.Missing;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return ProfileFileState.Missing;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Skipping propagation to '{profilePath}': could not read the profile file - {e.Message}");
+            return ProfileFileState.Unreadable;
+        }
+    }
+
     private static void RecordOutcome(
         JsonSave<Profile>.JsonPatchOutcome outcome,
         PropagationResult result,
@@ -203,6 +247,13 @@ internal static class SettingPropagator
                 result.SkippedFailed++;
                 break;
         }
+    }
+
+    private enum ProfileFileState
+    {
+        Missing,
+        Present,
+        Unreadable
     }
 
     private static void PrintResult(PropagationResult result)

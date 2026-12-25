@@ -2,9 +2,23 @@
 
 using System;
 using System.IO;
+using System.Threading;
 using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Configuration;
+
+/// <summary>Outcome of trying to take ownership of a character profile.</summary>
+internal enum ProfileSessionLockOutcome
+{
+    /// <summary>The caller now owns the profile.</summary>
+    Acquired,
+
+    /// <summary>Another client owns the profile.</summary>
+    InUse,
+
+    /// <summary>The lock file could not be opened for reasons other than contention.</summary>
+    Failed
+}
 
 /// <summary>
 /// Exclusive ownership hold for a character's <c>profile.json</c> while a client has it loaded.
@@ -17,6 +31,14 @@ internal sealed class ProfileSessionLock : IDisposable
 {
     private const string LockFileName = "profile.lock";
 
+    /// <summary>Win32 sharing/lock violation HRESULTs that mean another owner holds the file.</summary>
+    private const int ERROR_SHARING_VIOLATION = unchecked((int)0x80070020);
+    private const int ERROR_LOCK_VIOLATION = unchecked((int)0x80070021);
+
+    /// <summary>Linux/BSD EAGAIN/EWOULDBLOCK returned by <see cref="FileStream"/> on a held share lock.</summary>
+    private const int EAGAIN_LINUX = 11;
+    private const int EWOULDBLOCK_BSD = 35;
+
     private FileStream? _handle;
 
     /// <summary>Returns the path of the lock file guarding <paramref name="profileFilePath"/>.</summary>
@@ -26,12 +48,16 @@ internal sealed class ProfileSessionLock : IDisposable
 
     /// <summary>
     /// Attempts to take ownership of the profile at <paramref name="profileFilePath"/> without waiting.
-    /// Returns <see langword="null"/> when another client already owns it or the lock cannot be opened.
     /// </summary>
     /// <param name="profileFilePath">The path of the profile JSON file.</param>
-    /// <returns>The ownership handle, or <see langword="null"/> when the profile is unavailable.</returns>
-    public static ProfileSessionLock? TryAcquire(string profileFilePath)
+    /// <param name="ownership">The ownership handle when the outcome is <see cref="ProfileSessionLockOutcome.Acquired"/>.</param>
+    /// <returns>Whether the profile was acquired, is owned by another client, or could not be opened.</returns>
+    public static ProfileSessionLockOutcome TryAcquire(
+        string profileFilePath,
+        out ProfileSessionLock? ownership
+    )
     {
+        ownership = null;
         string lockPath = GetLockPath(profileFilePath);
 
         try
@@ -42,11 +68,44 @@ internal sealed class ProfileSessionLock : IDisposable
                 Directory.CreateDirectory(directory);
 
             var handle = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            return new ProfileSessionLock(handle);
+            ownership = new ProfileSessionLock(handle);
+            return ProfileSessionLockOutcome.Acquired;
+        }
+        catch (IOException e) when (IsContention(e))
+        {
+            return ProfileSessionLockOutcome.InUse;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return null;
+            Log.Warn($"Could not open profile session lock '{lockPath}': {e.Message}");
+            return ProfileSessionLockOutcome.Failed;
+        }
+    }
+
+    /// <summary>
+    /// Tries to take ownership, retrying briefly while another operation (such as a targeted patch) holds
+    /// the profile. A real second client still leaves the profile in use at the deadline.
+    /// </summary>
+    /// <param name="profileFilePath">The path of the profile JSON file.</param>
+    /// <param name="timeout">How long to wait for a transient holder to release the lock.</param>
+    /// <param name="ownership">The ownership handle when the outcome is <see cref="ProfileSessionLockOutcome.Acquired"/>.</param>
+    /// <returns>The final acquisition outcome.</returns>
+    public static ProfileSessionLockOutcome Acquire(
+        string profileFilePath,
+        TimeSpan timeout,
+        out ProfileSessionLock? ownership
+    )
+    {
+        long deadline = Environment.TickCount64 + (long)Math.Max(0, timeout.TotalMilliseconds);
+
+        while (true)
+        {
+            ProfileSessionLockOutcome outcome = TryAcquire(profileFilePath, out ownership);
+
+            if (outcome != ProfileSessionLockOutcome.InUse || Environment.TickCount64 >= deadline)
+                return outcome;
+
+            Thread.Sleep(25);
         }
     }
 
@@ -61,15 +120,15 @@ internal sealed class ProfileSessionLock : IDisposable
         if (!File.Exists(lockPath))
             return false;
 
-        try
+        ProfileSessionLockOutcome outcome = TryAcquire(profileFilePath, out ProfileSessionLock? ownership);
+
+        if (outcome == ProfileSessionLockOutcome.Acquired)
         {
-            using var handle = new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            ownership?.Dispose();
             return false;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return true;
-        }
+
+        return outcome == ProfileSessionLockOutcome.InUse;
     }
 
     /// <summary>Releases ownership of the profile.</summary>
@@ -92,4 +151,12 @@ internal sealed class ProfileSessionLock : IDisposable
     {
         _handle = handle;
     }
+
+    private static bool IsContention(IOException e) =>
+        e.HResult switch
+        {
+            ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION => true,
+            EAGAIN_LINUX or EWOULDBLOCK_BSD => true,
+            _ => false
+        };
 }

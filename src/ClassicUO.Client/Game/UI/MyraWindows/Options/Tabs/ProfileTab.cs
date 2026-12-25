@@ -55,7 +55,7 @@ public static class ProfileTab
         var all = new List<string>();
         var sameServer = new List<string>();
 
-        foreach (ProfileFolder folder in ProfileLocations.Enumerate(ProfileManager.RootPath))
+        foreach (ProfileFolder folder in ProfileLocations.Enumerate(ProfileManager.RootPath).Folders)
         {
             all.Add(folder.Path);
 

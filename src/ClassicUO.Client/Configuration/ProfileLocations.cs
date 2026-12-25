@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using ClassicUO.IO;
 using ClassicUO.Utility;
+using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Configuration;
 
@@ -14,6 +15,11 @@ namespace ClassicUO.Configuration;
 /// <param name="ServerName">The server folder name.</param>
 /// <param name="CharacterName">The character folder name.</param>
 internal readonly record struct ProfileFolder(string Path, string AccountName, string ServerName, string CharacterName);
+
+/// <summary>The readable character folders found under the profiles root, plus how many folders failed to enumerate.</summary>
+/// <param name="Folders">The character folders that could be enumerated.</param>
+/// <param name="FailedDirectoryCount">Number of directories that could not be enumerated.</param>
+internal readonly record struct ProfileEnumeration(List<ProfileFolder> Folders, int FailedDirectoryCount);
 
 /// <summary>
 /// Enumerates and matches the <c>&lt;account&gt;/&lt;server&gt;/&lt;character&gt;</c> folders under
@@ -27,44 +33,37 @@ internal static class ProfileLocations
     /// <summary>File name of the default profile template.</summary>
     public const string DefaultFileName = "default.json";
 
-    /// <summary>Enumerates every character folder under <paramref name="rootPath"/> in stable order.</summary>
+    /// <summary>Enumerates every readable character folder under <paramref name="rootPath"/> in stable order.</summary>
     /// <param name="rootPath">The profiles root folder.</param>
-    /// <returns>All character folders, empty when the root does not exist.</returns>
-    public static List<ProfileFolder> Enumerate(string rootPath)
+    /// <returns>The readable folders and the count of directories that could not be read.</returns>
+    public static ProfileEnumeration Enumerate(string rootPath)
     {
         var folders = new List<ProfileFolder>();
 
-        if (string.IsNullOrWhiteSpace(rootPath) || !Directory.Exists(rootPath))
-            return folders;
+        if (string.IsNullOrWhiteSpace(rootPath))
+            return new ProfileEnumeration(folders, 0);
 
-        string[] accounts = Directory.GetDirectories(rootPath);
-        Array.Sort(accounts, StringComparer.Ordinal);
+        int failedDirectories = 0;
+        string[] accounts = GetDirectories(rootPath, ref failedDirectories);
+
+        if (accounts.Length == 0 && failedDirectories == 0)
+            return new ProfileEnumeration(folders, 0);
 
         foreach (string account in accounts)
+        foreach (string server in GetDirectories(account, ref failedDirectories))
+        foreach (string character in GetDirectories(server, ref failedDirectories))
         {
-            string[] servers = Directory.GetDirectories(account);
-            Array.Sort(servers, StringComparer.Ordinal);
-
-            foreach (string server in servers)
-            {
-                string[] characters = Directory.GetDirectories(server);
-                Array.Sort(characters, StringComparer.Ordinal);
-
-                foreach (string character in characters)
-                {
-                    folders.Add(
-                        new ProfileFolder(
-                            character,
-                            Path.GetFileName(account),
-                            Path.GetFileName(server),
-                            Path.GetFileName(character)
-                        )
-                    );
-                }
-            }
+            folders.Add(
+                new ProfileFolder(
+                    character,
+                    Path.GetFileName(account),
+                    Path.GetFileName(server),
+                    Path.GetFileName(character)
+                )
+            );
         }
 
-        return folders;
+        return new ProfileEnumeration(folders, failedDirectories);
     }
 
     /// <summary>Whether a profile folder edge equals a raw profile name after the same sanitization Load applies.</summary>
@@ -110,6 +109,26 @@ internal static class ProfileLocations
         return SegmentMatches(folder.AccountName, currentProfile.Username)
             && SegmentMatches(folder.ServerName, currentProfile.ServerName)
             && SegmentMatches(folder.CharacterName, currentProfile.CharacterName);
+    }
+
+    private static string[] GetDirectories(string path, ref int failedDirectories)
+    {
+        try
+        {
+            string[] directories = Directory.GetDirectories(path);
+            Array.Sort(directories, StringComparer.Ordinal);
+            return directories;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return Array.Empty<string>();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Could not enumerate profile folder '{path}': {e.Message}");
+            failedDirectories++;
+            return Array.Empty<string>();
+        }
     }
 
     private static bool PathEquals(string left, string right)

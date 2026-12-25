@@ -7,6 +7,7 @@ using ClassicUO.Game;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Gumps.GridHighLight;
 using ClassicUO.Utility;
+using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Configuration
@@ -26,6 +27,7 @@ namespace ClassicUO.Configuration
 
         private static readonly SharedSettingsWatcher _sharedSettingsWatcher = new();
         private static ProfileSessionLock _profileSessionLock;
+        private static string _profileSessionLockPath;
 
         static ProfileManager()
         {
@@ -44,20 +46,13 @@ namespace ClassicUO.Configuration
                 if (field != null)
                     field.PropertyChanged -= OnCurrentProfilePropertyChanged;
 
-                ReleaseProfileSessionLock();
-
                 field = value;
 
                 // Register the event on the new value
                 if (field != null)
-                {
                     field.PropertyChanged += OnCurrentProfilePropertyChanged;
 
-                    if (!string.IsNullOrEmpty(ProfilePath))
-                        _profileSessionLock = ProfileSessionLock.TryAcquire(Path.Combine(ProfilePath, "profile.json"));
-                }
-
-                // Notify that the profile itself has changed (as opposed to a profile 'setting'
+                // Notify that the profile itself has changed (as opposed to a profile 'setting')
                 CurrentProfileChanged?.Invoke(null, EventArgs.Empty);
             }
         }
@@ -66,6 +61,7 @@ namespace ClassicUO.Configuration
         {
             _profileSessionLock?.Dispose();
             _profileSessionLock = null;
+            _profileSessionLockPath = null;
         }
 
         public static string ProfilePath { get; private set; }
@@ -178,10 +174,11 @@ namespace ClassicUO.Configuration
             string fileToLoad = Path.Combine(path, "profile.json");
 
             ProfilePath = path;
+            AcquireProfileSessionLock(fileToLoad);
 
             // Load through JsonSave (which recovers from the rotating backups), falling back to the
             // default.json template when the character has no saved profile yet.
-            CurrentProfile = File.Exists(fileToLoad) ? Profile.Load() : NewFromDefault();
+            CurrentProfile = JsonSave<Profile>.HasSavedCopy(fileToLoad) ? Profile.Load() : NewFromDefault();
 
             CurrentProfile.Username = username;
             CurrentProfile.ServerName = servername;
@@ -216,7 +213,46 @@ namespace ClassicUO.Configuration
 
         public static void SetProfileAsDefault(Profile profile) => profile.SaveAs(RootPath, "default.json");
 
-        public static Profile NewFromDefault() => ConfigurationResolver.Load<Profile>(Path.Combine(RootPath, "default.json"), ProfileJsonContext.DefaultToUse.Profile) ?? new Profile();
+        public static Profile NewFromDefault()
+        {
+            string defaultPath = Path.Combine(RootPath, "default.json");
+            Profile loaded = ConfigurationResolver.Load<Profile>(defaultPath, ProfileJsonContext.DefaultToUse.Profile);
+
+            if (loaded != null)
+                return loaded;
+
+            return JsonSave<Profile>.TryLoadFromBackups(defaultPath, out Profile recovered) ? recovered : new Profile();
+        }
+
+        private static void AcquireProfileSessionLock(string fileToLoad)
+        {
+            StringComparison comparison = CUOEnviroment.IsUnix
+                ? StringComparison.Ordinal
+                : StringComparison.OrdinalIgnoreCase;
+            string fullPath = Path.GetFullPath(fileToLoad);
+
+            if (_profileSessionLock != null && string.Equals(_profileSessionLockPath, fullPath, comparison))
+                return;
+
+            ProfileSessionLockOutcome outcome = ProfileSessionLock.Acquire(
+                fileToLoad,
+                TimeSpan.FromSeconds(2),
+                out ProfileSessionLock ownership
+            );
+
+            if (outcome != ProfileSessionLockOutcome.Acquired || ownership == null)
+            {
+                string message = outcome == ProfileSessionLockOutcome.InUse
+                    ? $"Profile '{fileToLoad}' is already in use by another client."
+                    : $"Could not acquire ownership of profile '{fileToLoad}'.";
+                Log.Error(message);
+                throw new IOException(message);
+            }
+
+            _profileSessionLock?.Dispose();
+            _profileSessionLock = ownership;
+            _profileSessionLockPath = fullPath;
+        }
 
         private static bool ReloadGlobalSettings()
         {
