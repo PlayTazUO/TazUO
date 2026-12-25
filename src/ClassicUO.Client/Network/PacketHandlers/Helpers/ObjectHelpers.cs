@@ -207,7 +207,7 @@ public static class ObjectHelpers
                 EventSink.InvokeOnItemUpdated(item);
 
             // Update item database
-            ItemDatabaseManager.Instance.AddOrUpdateItem(item, world);
+            item.UpdateDatabase();
         }
         else
         {
