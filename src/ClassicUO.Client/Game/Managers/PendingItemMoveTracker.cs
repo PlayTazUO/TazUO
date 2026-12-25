@@ -1,46 +1,11 @@
 #nullable enable
 
 using System.Collections.Generic;
+using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers.Structs;
 using ClassicUO.Utility;
 
 namespace ClassicUO.Game.Managers;
-
-/// <summary>
-/// Stage of an item move sent to the server.
-/// </summary>
-internal enum PendingMoveStage
-{
-    Pickup,
-    Drop,
-    Equip
-}
-
-/// <summary>
-/// A move that has been sent to the server and is still waiting for a confirm or reject response.
-/// </summary>
-internal sealed class PendingItemMove
-{
-    public PendingItemMove(
-        uint serial,
-        ItemMoveSource? source,
-        PendingMoveStage stage,
-        uint previousHeldSerial = 0
-    )
-    {
-        Serial = serial;
-        Source = source;
-        Stage = stage;
-        PreviousHeldSerial = previousHeldSerial;
-    }
-
-    public uint Serial { get; }
-    public ItemMoveSource? Source { get; }
-    public PendingMoveStage Stage { get; set; }
-
-    /// <summary>Server-held serial before this pickup was sent, restored if the pickup is rejected.</summary>
-    public uint PreviousHeldSerial { get; }
-}
 
 /// <summary>
 /// Ordered ledger of item moves sent to the server that have not been confirmed or rejected.
@@ -49,7 +14,8 @@ internal sealed class PendingItemMove
 /// <see cref="ItemHold"/> only describes the item currently on the cursor, but several moves can
 /// be in flight: a drop can be awaiting a response while the player already picked up another item.
 /// Reject responses (packet 0x27) carry no serial, so they are matched to the oldest outstanding move
-/// here instead of mutating whatever <see cref="ItemHold"/> currently displays.
+/// here instead of mutating whatever <see cref="ItemHold"/> currently displays. Per-item state lives
+/// on <see cref="Item"/>; this ledger only keeps the ordering, drop tombstones, and last held serial.
 /// </remarks>
 internal sealed class PendingItemMoveTracker
 {
@@ -58,7 +24,7 @@ internal sealed class PendingItemMoveTracker
     // Bounds tombstones for servers that resolve drops through item updates and never send 0x29.
     private const int MAX_CONFIRMED_DROPS = 32;
 
-    private readonly List<PendingItemMove> _moves = new();
+    private readonly List<ItemPendingMove> _moves = new();
 
     // A placement update can resolve a drop before its serial-less 0x29 arrives; keep the serial
     // briefly so that acknowledgement does not consume the next pending drop instead.
@@ -105,24 +71,22 @@ internal sealed class PendingItemMoveTracker
 
         lock (_sync)
         {
+            Item item = ResolveItem(serial, source);
             uint previousHeldSerial = _lastHeldSerial;
             _lastHeldSerial = serial;
 
-            for (int i = _moves.Count - 1; i >= 0; i--)
+            for (int i = item.PendingMoves.Count - 1; i >= 0; i--)
             {
-                if (_moves[i].Serial == serial && _moves[i].Stage == PendingMoveStage.Pickup)
+                ItemPendingMove existing = item.PendingMoves[i];
+
+                if (existing.Stage == PendingMoveStage.Pickup)
                 {
-                    _moves[i] = new PendingItemMove(
-                        serial,
-                        source,
-                        PendingMoveStage.Pickup,
-                        _moves[i].PreviousHeldSerial
-                    );
+                    existing.Source = source;
                     return;
                 }
             }
 
-            _moves.Add(new PendingItemMove(serial, source, PendingMoveStage.Pickup, previousHeldSerial));
+            _moves.Add(item.AddPendingMove(PendingMoveStage.Pickup, source, previousHeldSerial));
         }
     }
 
@@ -140,16 +104,21 @@ internal sealed class PendingItemMoveTracker
 
         lock (_sync)
         {
+            Item item = ResolveItem(serial, source);
             _lastHeldSerial = serial;
 
-            int existing = FindLastIndex(serial);
-            if (existing >= 0 && (_moves[existing].Stage == stage || _moves[existing].Stage == PendingMoveStage.Pickup))
+            for (int i = item.PendingMoves.Count - 1; i >= 0; i--)
             {
-                _moves[existing].Stage = stage;
-                return;
+                ItemPendingMove existing = item.PendingMoves[i];
+
+                if (existing.Stage == stage || existing.Stage == PendingMoveStage.Pickup)
+                {
+                    existing.Stage = stage;
+                    return;
+                }
             }
 
-            _moves.Add(new PendingItemMove(serial, source, stage));
+            _moves.Add(item.AddPendingMove(stage, source));
         }
     }
 
@@ -164,24 +133,37 @@ internal sealed class PendingItemMoveTracker
 
         lock (_sync)
         {
-            _lastHeldSerial = serial;
-            _moves.Add(new PendingItemMove(serial, null, PendingMoveStage.Drop));
+            Item item = ResolveItem(serial, null);
+            AddRecoveryDrop(item);
         }
+    }
+
+    /// <summary>
+    /// Record an automatic recovery drop for a specific item.
+    /// </summary>
+    /// <param name="item">Item the server still holds on its cursor.</param>
+    public void RecordRecoveryDrop(Item item)
+    {
+        if (item == null || !SerialHelper.IsValid(item.Serial))
+            return;
+
+        lock (_sync)
+            AddRecoveryDrop(item);
     }
 
     /// <summary>
     /// Remove and return the oldest outstanding move.
     /// </summary>
     /// <returns>The oldest move, or null when no moves are pending.</returns>
-    public PendingItemMove? TakeOldest()
+    public ItemPendingMove? TakeOldest()
     {
         lock (_sync)
         {
             if (_moves.Count == 0)
                 return null;
 
-            PendingItemMove move = _moves[0];
-            _moves.RemoveAt(0);
+            ItemPendingMove move = _moves[0];
+            RemoveMoveAt(0);
 
             if (move.Stage == PendingMoveStage.Pickup)
                 _lastHeldSerial = move.PreviousHeldSerial;
@@ -202,28 +184,7 @@ internal sealed class PendingItemMoveTracker
 
         lock (_sync)
         {
-            int index = -1;
-
-            for (int i = 0; i < _moves.Count; i++)
-            {
-                if (_moves[i].Serial == serial && _moves[i].Stage != PendingMoveStage.Equip)
-                {
-                    index = i;
-                    break;
-                }
-            }
-
-            if (index < 0)
-            {
-                for (int i = 0; i < _moves.Count; i++)
-                {
-                    if (_moves[i].Serial == serial && _moves[i].Stage == PendingMoveStage.Equip)
-                    {
-                        index = i;
-                        break;
-                    }
-                }
-            }
+            int index = FindPlacementIndex(serial);
 
             if (index < 0)
             {
@@ -233,8 +194,8 @@ internal sealed class PendingItemMoveTracker
                 return null;
             }
 
-            PendingItemMove confirmed = _moves[index];
-            _moves.RemoveAt(index);
+            ItemPendingMove confirmed = _moves[index];
+            RemoveMoveAt(index);
 
             if (confirmed.Stage == PendingMoveStage.Drop)
                 RememberConfirmedDrop(serial);
@@ -264,9 +225,11 @@ internal sealed class PendingItemMoveTracker
                 if (_moves[i].Serial != serial || _moves[i].Stage != stage)
                     continue;
 
-                _moves.RemoveAt(i);
+                RemoveMoveAt(i);
+
                 if (stage == PendingMoveStage.Drop)
                     RememberConfirmedDrop(serial);
+
                 if (_lastHeldSerial == serial)
                     _lastHeldSerial = 0;
 
@@ -298,7 +261,7 @@ internal sealed class PendingItemMoveTracker
                 if (_moves[i].Stage == PendingMoveStage.Drop)
                     removedDrop = true;
 
-                _moves.RemoveAt(i);
+                RemoveMoveAt(i);
             }
 
             if (removedDrop)
@@ -320,6 +283,7 @@ internal sealed class PendingItemMoveTracker
             if (_confirmedDrops.Count > 0)
             {
                 uint placedSerial = _confirmedDrops.Dequeue();
+
                 if (_lastHeldSerial == placedSerial)
                     _lastHeldSerial = 0;
 
@@ -332,7 +296,8 @@ internal sealed class PendingItemMoveTracker
                     continue;
 
                 uint serial = _moves[i].Serial;
-                _moves.RemoveAt(i);
+                RemoveMoveAt(i);
+
                 if (_lastHeldSerial == serial)
                     _lastHeldSerial = 0;
 
@@ -350,10 +315,58 @@ internal sealed class PendingItemMoveTracker
     {
         lock (_sync)
         {
+            for (int i = 0; i < _moves.Count; i++)
+                _moves[i].Item.ClearPendingMoves();
+
             _moves.Clear();
             _confirmedDrops.Clear();
             _lastHeldSerial = 0;
         }
+    }
+
+    private Item ResolveItem(uint serial, ItemMoveSource? source)
+    {
+        if (source is { Item: { } sourceItem } && sourceItem.Serial == serial)
+            return sourceItem;
+
+        for (int i = _moves.Count - 1; i >= 0; i--)
+            if (_moves[i].Serial == serial)
+                return _moves[i].Item;
+
+        World world = World.Instance;
+        Item? item = world != null ? world.Items.Get(serial) : null;
+
+        return item ?? new Item(world) { Serial = serial };
+    }
+
+    private int FindPlacementIndex(uint serial)
+    {
+        for (int i = 0; i < _moves.Count; i++)
+        {
+            if (_moves[i].Serial == serial && _moves[i].Stage != PendingMoveStage.Equip)
+                return i;
+        }
+
+        for (int i = 0; i < _moves.Count; i++)
+        {
+            if (_moves[i].Serial == serial && _moves[i].Stage == PendingMoveStage.Equip)
+                return i;
+        }
+
+        return -1;
+    }
+
+    private void RemoveMoveAt(int index)
+    {
+        ItemPendingMove move = _moves[index];
+        _moves.RemoveAt(index);
+        move.Item.RemovePendingMove(move);
+    }
+
+    private void AddRecoveryDrop(Item item)
+    {
+        _lastHeldSerial = item.Serial;
+        _moves.Add(item.AddPendingMove(PendingMoveStage.Drop, null));
     }
 
     private void RememberConfirmedDrop(uint serial)
@@ -362,14 +375,5 @@ internal sealed class PendingItemMoveTracker
             _confirmedDrops.Dequeue();
 
         _confirmedDrops.Enqueue(serial);
-    }
-
-    private int FindLastIndex(uint serial)
-    {
-        for (int i = _moves.Count - 1; i >= 0; i--)
-            if (_moves[i].Serial == serial)
-                return i;
-
-        return -1;
     }
 }

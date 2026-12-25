@@ -163,6 +163,9 @@ public readonly struct ItemMoveSource
     public ushort Y { get; init; }
     public sbyte Z { get; init; }
 
+    /// <summary>Item the snapshot was taken from, so pending move state stays on the item</summary>
+    internal Item Item { get; init; }
+
     public static ItemMoveSource Capture(Item item) =>
         new()
         {
@@ -175,7 +178,8 @@ public readonly struct ItemMoveSource
             Layer = item.Layer,
             X = item.X,
             Y = item.Y,
-            Z = item.Z
+            Z = item.Z,
+            Item = item
         };
 
     /// <summary>

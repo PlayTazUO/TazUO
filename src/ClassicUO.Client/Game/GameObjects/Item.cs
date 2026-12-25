@@ -1,10 +1,12 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading.Tasks;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
+using ClassicUO.Game.Managers.Structs;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI;
 using ClassicUO.Game.UI.Gumps;
@@ -19,6 +21,7 @@ namespace ClassicUO.Game.GameObjects
     public partial class Item : Entity
     {
         private ushort? _displayedGraphic;
+        private List<ItemPendingMove> _pendingMoves;
 
         /// <summary>
         /// Use this constructor for internal usage only, otherwise use the static Create method.
@@ -29,6 +32,48 @@ namespace ClassicUO.Game.GameObjects
             if(!Client.UnitTestingActive)
                 _isLight = ItemData.IsLight;
         }
+
+        /// <summary>Whether this item has a server move awaiting confirmation or rejection</summary>
+        public bool HasPendingMove => _pendingMoves is { Count: > 0 };
+
+        /// <summary>Server moves for this item awaiting confirmation or rejection, oldest first</summary>
+        internal IReadOnlyList<ItemPendingMove> PendingMoves =>
+            (IReadOnlyList<ItemPendingMove>)_pendingMoves ?? Array.Empty<ItemPendingMove>();
+
+        /// <summary>Add a pending server move owned by this item.</summary>
+        /// <param name="stage">Stage the move is currently in.</param>
+        /// <param name="source">Snapshot captured before the move, or null when unavailable.</param>
+        /// <param name="previousHeldSerial">Server-held serial to restore if a pickup is rejected.</param>
+        /// <returns>The new pending move entry.</returns>
+        internal ItemPendingMove AddPendingMove(
+            PendingMoveStage stage,
+            ItemMoveSource? source,
+            uint previousHeldSerial = 0
+        )
+        {
+            _pendingMoves ??= new List<ItemPendingMove>(2);
+
+            var move = new ItemPendingMove(this, stage, source, previousHeldSerial);
+            _pendingMoves.Add(move);
+
+            return move;
+        }
+
+        /// <summary>Remove a pending move owned by this item.</summary>
+        /// <param name="move">Entry previously returned by <see cref="AddPendingMove"/>.</param>
+        internal void RemovePendingMove(ItemPendingMove move)
+        {
+            if (_pendingMoves == null)
+                return;
+
+            _pendingMoves.Remove(move);
+
+            if (_pendingMoves.Count == 0)
+                _pendingMoves = null;
+        }
+
+        /// <summary>Forget every pending move on this item</summary>
+        internal void ClearPendingMoves() => _pendingMoves = null;
 
         public bool IsCoin => Graphic == 0x0EEA || Graphic == 0x0EED || Graphic == 0x0EF0;
 

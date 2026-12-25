@@ -1,9 +1,10 @@
 #nullable enable
 
 using ClassicUO.Game;
-using ClassicUO.UnitTests.Fixtures;
+using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Managers.Structs;
+using ClassicUO.UnitTests.Fixtures;
 using FluentAssertions;
 using Xunit;
 
@@ -15,6 +16,11 @@ public class PendingItemMoveTrackerTest
     private const uint FirstItem = 0x40000001;
     private const uint SecondItem = 0x40000002;
 
+    public PendingItemMoveTrackerTest()
+    {
+        Client.UnitTestingActive = true;
+    }
+
     [Fact]
     public void OldestMoveIsReturnedFirst_SoNewerPickupIsNotMistakenForOldDrop()
     {
@@ -23,20 +29,28 @@ public class PendingItemMoveTrackerTest
 
         try
         {
-            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
-            tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
-            tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
 
-            PendingItemMove? oldest = tracker.TakeOldest();
+            tracker.RecordPickup(first.Serial, Source(first));
+            tracker.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            tracker.RecordPickup(second.Serial, Source(second));
+
+            ItemPendingMove? oldest = tracker.TakeOldest();
             oldest.Should().NotBeNull();
-            oldest!.Serial.Should().Be(FirstItem);
+            oldest!.Item.Should().BeSameAs(first);
+            oldest.Serial.Should().Be(FirstItem);
             oldest.Stage.Should().Be(PendingMoveStage.Drop);
             oldest.Source!.Value.Container.Should().Be(0x40000010);
+            first.HasPendingMove.Should().BeFalse();
+            second.HasPendingMove.Should().BeTrue();
 
-            PendingItemMove? next = tracker.TakeOldest();
+            ItemPendingMove? next = tracker.TakeOldest();
             next.Should().NotBeNull();
-            next!.Serial.Should().Be(SecondItem);
+            next!.Item.Should().BeSameAs(second);
+            next.Serial.Should().Be(SecondItem);
             next.Stage.Should().Be(PendingMoveStage.Pickup);
+            second.HasPendingMove.Should().BeFalse();
         }
         finally
         {
@@ -52,21 +66,25 @@ public class PendingItemMoveTrackerTest
 
         try
         {
-            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
-            tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
-            tracker.RecordStage(FirstItem, Source(FirstItem, 0x40000010), PendingMoveStage.Equip);
+            Item item = CreateItem(FirstItem);
+
+            tracker.RecordPickup(item.Serial, Source(item));
+            tracker.RecordStage(item.Serial, null, PendingMoveStage.Drop);
+            tracker.RecordStage(item.Serial, Source(item), PendingMoveStage.Equip);
 
             tracker.HasPending.Should().BeTrue();
+            item.PendingMoves.Should().HaveCount(2);
 
-            PendingItemMove? first = tracker.TakeOldest();
+            ItemPendingMove? first = tracker.TakeOldest();
             first!.Serial.Should().Be(FirstItem);
             first.Stage.Should().Be(PendingMoveStage.Drop);
 
-            PendingItemMove? second = tracker.TakeOldest();
+            ItemPendingMove? second = tracker.TakeOldest();
             second!.Serial.Should().Be(FirstItem);
             second.Stage.Should().Be(PendingMoveStage.Equip);
 
             tracker.HasPending.Should().BeFalse();
+            item.HasPendingMove.Should().BeFalse();
         }
         finally
         {
@@ -82,13 +100,17 @@ public class PendingItemMoveTrackerTest
 
         try
         {
-            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
-            tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
-            tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            tracker.RecordPickup(first.Serial, Source(first));
+            tracker.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            tracker.RecordPickup(second.Serial, Source(second));
 
             tracker.ConfirmOldestDrop().Should().Be(FirstItem);
+            first.HasPendingMove.Should().BeFalse();
 
-            PendingItemMove? remaining = tracker.TakeOldest();
+            ItemPendingMove? remaining = tracker.TakeOldest();
             remaining.Should().NotBeNull();
             remaining!.Serial.Should().Be(SecondItem);
             remaining.Stage.Should().Be(PendingMoveStage.Pickup);
@@ -99,8 +121,6 @@ public class PendingItemMoveTrackerTest
         }
     }
 
-
-
     [Fact]
     public void TakeOldestPickup_RestoresPreviouslyHeldSerialForRecovery()
     {
@@ -109,13 +129,16 @@ public class PendingItemMoveTrackerTest
 
         try
         {
-            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
-            tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
-            tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            tracker.RecordPickup(first.Serial, Source(first));
+            tracker.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            tracker.RecordPickup(second.Serial, Source(second));
 
             tracker.TakeOldest()!.Serial.Should().Be(FirstItem);
 
-            PendingItemMove? rejected = tracker.TakeOldest();
+            ItemPendingMove? rejected = tracker.TakeOldest();
             rejected.Should().NotBeNull();
             rejected!.Stage.Should().Be(PendingMoveStage.Pickup);
             tracker.LastHeldSerial.Should().Be(FirstItem);
@@ -134,13 +157,16 @@ public class PendingItemMoveTrackerTest
 
         try
         {
-            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
-            tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
-            tracker.RecordStage(FirstItem, Source(FirstItem, 0x40000010), PendingMoveStage.Equip);
+            Item item = CreateItem(FirstItem);
+
+            tracker.RecordPickup(item.Serial, Source(item));
+            tracker.RecordStage(item.Serial, null, PendingMoveStage.Drop);
+            tracker.RecordStage(item.Serial, Source(item), PendingMoveStage.Equip);
 
             tracker.ConfirmPlacement(FirstItem).Should().Be(PendingMoveStage.Drop);
+            item.PendingMoves.Should().ContainSingle();
 
-            PendingItemMove? remaining = tracker.TakeOldest();
+            ItemPendingMove? remaining = tracker.TakeOldest();
             remaining.Should().NotBeNull();
             remaining!.Stage.Should().Be(PendingMoveStage.Equip);
         }
@@ -158,15 +184,18 @@ public class PendingItemMoveTrackerTest
 
         try
         {
-            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
-            tracker.RecordStage(FirstItem, null, PendingMoveStage.Drop);
-            tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
-            tracker.RecordStage(SecondItem, null, PendingMoveStage.Drop);
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            tracker.RecordPickup(first.Serial, Source(first));
+            tracker.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            tracker.RecordPickup(second.Serial, Source(second));
+            tracker.RecordStage(second.Serial, null, PendingMoveStage.Drop);
 
             tracker.ConfirmPlacement(FirstItem).Should().Be(PendingMoveStage.Drop);
             tracker.ConfirmOldestDrop().Should().Be(FirstItem);
 
-            PendingItemMove? remaining = tracker.TakeOldest();
+            ItemPendingMove? remaining = tracker.TakeOldest();
             remaining.Should().NotBeNull();
             remaining!.Serial.Should().Be(SecondItem);
             remaining.Stage.Should().Be(PendingMoveStage.Drop);
@@ -185,16 +214,19 @@ public class PendingItemMoveTrackerTest
 
         try
         {
-            tracker.RecordRecoveryDrop(FirstItem);
-            tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+            tracker.RecordRecoveryDrop(first);
+            tracker.RecordPickup(second.Serial, Source(second));
 
-            PendingItemMove? oldest = tracker.TakeOldest();
+            ItemPendingMove? oldest = tracker.TakeOldest();
             oldest.Should().NotBeNull();
             oldest!.Serial.Should().Be(FirstItem);
             oldest.Stage.Should().Be(PendingMoveStage.Drop);
             oldest.Source.Should().BeNull();
+            first.HasPendingMove.Should().BeFalse();
 
-            PendingItemMove? remaining = tracker.TakeOldest();
+            ItemPendingMove? remaining = tracker.TakeOldest();
             remaining.Should().NotBeNull();
             remaining!.Serial.Should().Be(SecondItem);
         }
@@ -212,13 +244,18 @@ public class PendingItemMoveTrackerTest
 
         try
         {
-            tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
-            tracker.RecordPickup(SecondItem, Source(SecondItem, 0x40000020));
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            tracker.RecordPickup(first.Serial, Source(first));
+            tracker.RecordPickup(second.Serial, Source(second));
 
             tracker.Confirm(SecondItem);
 
             tracker.LastHeldSerial.Should().Be(0);
             tracker.HasPending.Should().BeTrue();
+            second.HasPendingMove.Should().BeFalse();
+            first.HasPendingMove.Should().BeTrue();
             tracker.TakeOldest()!.Serial.Should().Be(FirstItem);
             tracker.HasPending.Should().BeFalse();
         }
@@ -234,12 +271,23 @@ public class PendingItemMoveTrackerTest
         PendingItemMoveTracker tracker = PendingItemMoveTracker.Instance;
         tracker.Clear();
 
-        tracker.RecordPickup(FirstItem, Source(FirstItem, 0x40000010));
-        tracker.Clear();
+        try
+        {
+            Item item = CreateItem(FirstItem);
+            tracker.RecordPickup(item.Serial, Source(item));
+            item.HasPendingMove.Should().BeTrue();
 
-        tracker.HasPending.Should().BeFalse();
-        tracker.LastHeldSerial.Should().Be(0);
-        tracker.TakeOldest().Should().BeNull();
+            tracker.Clear();
+
+            item.HasPendingMove.Should().BeFalse();
+            tracker.HasPending.Should().BeFalse();
+            tracker.LastHeldSerial.Should().Be(0);
+            tracker.TakeOldest().Should().BeNull();
+        }
+        finally
+        {
+            tracker.Clear();
+        }
     }
 
     [Fact]
@@ -253,8 +301,8 @@ public class PendingItemMoveTrackerTest
         hold.PickupSent.Should().BeFalse();
     }
 
-    private static ItemMoveSource Source(uint serial, uint container) =>
-        new()
+    private static Item CreateItem(uint serial, uint container = 0x40000010) =>
+        new(null!)
         {
             Serial = serial,
             Container = container,
@@ -264,4 +312,6 @@ public class PendingItemMoveTrackerTest
             Y = 20,
             Z = 0
         };
+
+    private static ItemMoveSource Source(Item item) => ItemMoveSource.Capture(item);
 }

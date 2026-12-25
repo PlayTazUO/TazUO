@@ -43,7 +43,7 @@ internal static class DenyMoveItem
             return;
 
         ItemHold itemHold = Client.Game.UO.GameCursor.ItemHold;
-        PendingItemMove pending = PendingItemMoveTracker.Instance.TakeOldest();
+        ItemPendingMove pending = PendingItemMoveTracker.Instance.TakeOldest();
 
         uint deniedSerial = 0;
         bool deniedCurrentHold = false;

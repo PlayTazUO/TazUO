@@ -65,6 +65,9 @@ namespace ClassicUO.Game
         public bool UpdatedInWorld { get; set; }
         public ref StaticTiles ItemData => ref Client.Game.UO.FileManager.TileData.GetStaticTile(Graphic);
 
+        /// <summary>Item this hold was copied from, kept for per-item move tracking</summary>
+        internal Item SourceItem { get; private set; }
+
         /// <summary>
         /// Snapshot the original item location for server-side move reconciliation.
         /// </summary>
@@ -81,12 +84,14 @@ namespace ClassicUO.Game
                 Layer = Layer,
                 X = X,
                 Y = Y,
-                Z = Z
+                Z = Z,
+                Item = SourceItem
             };
 
         public void Set(Item item, ushort amount, Point? offset = null)
         {
             Enabled = true;
+            SourceItem = item;
             Serial = item.Serial;
             Graphic = item.Graphic;
             DisplayedGraphic = item.IsCoin && amount == 1 ? item.Graphic : item.DisplayedGraphic;
@@ -115,6 +120,7 @@ namespace ClassicUO.Game
 
         public void Clear()
         {
+            SourceItem = null;
             Serial = 0;
             X = 0xFFFF;
             Y = 0xFFFF;
