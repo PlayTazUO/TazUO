@@ -103,16 +103,14 @@ internal static class ItemHelpers
         {
             ItemDatabaseManager.Instance.AddOrUpdateItem(item, world);
 
-            Gump gump = UIManager.GetGump<BulletinBoardGump>(containerSerial);
-
-            if (gump != null)
+            if (BulletinBoardViews.Find(containerSerial) != null)
                 AsyncNetClient.Socket.Send_BulletinBoardRequestMessageSummary(
                     containerSerial,
                     serial
                 );
             else
             {
-                gump = UIManager.GetGump<SpellbookGump>(containerSerial);
+                Gump gump = UIManager.GetGump<SpellbookGump>(containerSerial);
 
                 if (gump == null)
                 {

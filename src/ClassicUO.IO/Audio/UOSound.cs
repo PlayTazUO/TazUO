@@ -90,5 +90,7 @@ namespace ClassicUO.IO.Audio
         }
 
         protected override ArraySegment<byte> GetBuffer() => new ArraySegment<byte>(_waveBuffer);
+
+        protected override bool IsPlaybackActive(uint curTime) => IsLooping || base.IsPlaybackActive(curTime);
     }
 }

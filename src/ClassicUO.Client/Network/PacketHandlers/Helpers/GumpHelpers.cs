@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
+using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI;
@@ -632,6 +633,10 @@ internal static class GumpHelpers
                 }
 
                 gump.Add(textBox, page);
+                if (entry.Equals("textentrylimited", StringComparison.OrdinalIgnoreCase))
+                {
+                    LongTextBox.TryEnable(gump, page, gparams);
+                }
             }
             else if (
                 string.Equals(entry, "tilepichue", StringComparison.OrdinalIgnoreCase)
@@ -726,7 +731,7 @@ internal static class GumpHelpers
 
                     if (
                         uint.TryParse(gparams[1], out uint s)
-                        && (!world.OPL.TryGetRevision(s, out uint rev) || rev == 0)
+                        && (world.OPL.GetProperty(s) is not ItemProperty property || property.Revision == 0)
                     )
                         SharedStore.AddMegaCliLocRequest(s);
                 }

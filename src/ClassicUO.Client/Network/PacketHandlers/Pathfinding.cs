@@ -1,3 +1,4 @@
+using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.IO;
 
@@ -14,6 +15,6 @@ internal static class Pathfinding
         ushort y = p.ReadUInt16BE();
         ushort z = p.ReadUInt16BE();
 
-        world.Player.Pathfinder.WalkTo(x, y, z, 0);
+        world.Player.Pathfinder.WalkTo(x, y, z, 0, ProfileManager.CurrentProfile.AlwaysRun);
     }
 }

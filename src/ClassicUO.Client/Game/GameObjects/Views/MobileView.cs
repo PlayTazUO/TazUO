@@ -245,14 +245,6 @@ namespace ClassicUO.Game.GameObjects
             byte animIndex = AnimIndex;
 
             Item mount = Mount;
-            if (mount != null)
-            {
-                // Validate mount still exists - don't modify state during rendering
-                if (World.Items.Get(mount.Serial) == null)
-                {
-                    mount = null;
-                }
-            }
 
             sbyte mountOffsetY = 0;
 
@@ -602,9 +594,8 @@ namespace ClassicUO.Game.GameObjects
                 {
                     string name = Name;
 
-                    if (World.OPL.TryGetNameAndData(this, out string oplname, out string opldata))
-                        if (oplname.NotNullNotEmpty())
-                            name = oplname;
+                    if (OPL?.Name.NotNullNotEmpty() == true)
+                        name = OPL.Name;
 
                     if(name.NotNullNotEmpty())
                         _nameText = TextBox.GetOne(

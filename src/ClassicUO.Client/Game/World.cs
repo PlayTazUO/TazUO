@@ -426,8 +426,6 @@ namespace ClassicUO.Game
             {
                 string lastChar = LastCharacterManager.GetLastCharacter(LoginScene.Account, ServerName);
                 ProfileManager.Load(ServerName, LoginScene.Account, lastChar, serial);
-                SoundFilterManager.MigrateLegacySqlSettings();
-                SeasonFilter.MigrateLegacySqlSettings();
             }
 
             if (Player != null)
@@ -726,6 +724,7 @@ namespace ClassicUO.Game
 
             created = true;
             slot = Item.Create(this, serial);
+            OPL.AttachDetachedProperty(slot);
 
             if (++_itemsCreatedSinceLastGrow >= ITEM_BURST_GROW_THRESHOLD)
             {
@@ -750,6 +749,7 @@ namespace ClassicUO.Game
 
             created = true;
             slot = Mobile.Create(this, serial);
+            OPL.AttachDetachedProperty(slot);
             return slot;
         }
 

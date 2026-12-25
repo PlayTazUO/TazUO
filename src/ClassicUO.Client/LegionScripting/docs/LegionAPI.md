@@ -14,7 +14,7 @@ All methods, properties, enums, etc need to pre prefaced with `API.` for example
 :::
 
 
-*This was generated on `12/21/26`.*
+*This was generated on `12/24/26`.*
 
 ## Properties
 ### `Events`
@@ -2567,7 +2567,7 @@ API.ReplyGump(1, 0x555, [100], [(0, "text input")])
 | `switches` | `IEnumerable<int>` | ✅ Yes | Optional for some gump responses |
 | `entries` | `IEnumerable<object>` | ✅ Yes | Optional list of (index, text) tuples for text entry fields |
 
-**Return Type:** `bool` - True if gump was found, false if not
+**Return Type:** `bool` - True if gump was found and the reply was sent, false otherwise
 
 ---
 

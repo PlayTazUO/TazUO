@@ -1144,7 +1144,7 @@ namespace ClassicUO.Game.Scenes
                 _timePing = (long)Time.Ticks + 1000;
             }
 
-            if (currentProfile.ForceResyncOnHang && Time.Ticks - AsyncNetClient.Socket.Statistics.LastPingReceived > 5000 && Time.Ticks - _lastResync > 5000)
+            if (currentProfile.ForceResyncOnHang && AsyncNetClient.Socket.IsConnected && Time.Ticks - AsyncNetClient.Socket.Statistics.LastPingReceived > 5000 && Time.Ticks - _lastResync > 5000)
             {
                 AsyncNetClient.Socket.Send_Resync();
                 _lastResync = Time.Ticks;
@@ -1216,7 +1216,7 @@ namespace ClassicUO.Game.Scenes
                     }
                     else if (distance > currentProfile.AutoFollowDistance)
                     {
-                        if (!_world.Player.Pathfinder.WalkTo(follow.X, follow.Y, follow.Z, currentProfile.AutoFollowDistance) && !_world.Player.IsParalyzed)
+                        if (!_world.Player.Pathfinder.WalkTo(follow.X, follow.Y, follow.Z, currentProfile.AutoFollowDistance, currentProfile.AlwaysRun) && !_world.Player.IsParalyzed)
                         {
                             StopFollowing();
                         }
@@ -1416,6 +1416,9 @@ namespace ClassicUO.Game.Scenes
                 batcher.Draw(
                     _lightRenderTarget,
                     new Rectangle(0, 0, Camera.Bounds.Width, Camera.Bounds.Height),
+                    // Same crop as the world: the target is padded for the screen shake, and drawing all
+                    // of it would shrink the lights towards the center of the viewport.
+                    _worldSrcRect,
                     hue
                 );
 

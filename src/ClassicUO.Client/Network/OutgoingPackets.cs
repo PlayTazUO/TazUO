@@ -1266,7 +1266,7 @@ namespace ClassicUO.Network
             writer.Dispose();
         }
 
-        public static void Send_GumpResponse
+        public static bool Send_GumpResponse
         (
             this AsyncNetClient socket,
             World world,
@@ -1285,6 +1285,11 @@ namespace ClassicUO.Network
             // Entries are responses for text inputs, from the user,
             // i.e., a user input some arbitrary string into a gump
             entries ??= [];
+
+            if (!GumpResponseFits(switches, entries))
+            {
+                return false;
+            }
 
             int length = AsyncNetClient.PacketsTable.GetPacketLength(ID);
 
@@ -1308,16 +1313,7 @@ namespace ClassicUO.Network
                 writer.WriteUInt32BE(switches[i]);
             }
 
-            writer.WriteUInt32BE((uint)entries.Length);
-
-            for (int i = 0; i < entries.Length; ++i)
-            {
-                int len = Math.Min(239, entries[i].Item2.Length);
-
-                writer.WriteUInt16BE(entries[i].Item1);
-                writer.WriteUInt16BE((ushort)len);
-                writer.WriteUnicodeBE(entries[i].Item2, len);
-            }
+            WriteGumpEntries(ref writer, entries);
 
             if (length < 0)
             {
@@ -1331,6 +1327,35 @@ namespace ClassicUO.Network
 
             socket.Send(writer.BufferWritten);
             writer.Dispose();
+            return true;
+        }
+
+        // 0xB1 uses a 16-bit byte length, including its header and both counts.
+        internal static bool GumpResponseFits(uint[] switches, Tuple<ushort, string>[] entries)
+        {
+            long length = 23 + (switches?.Length ?? 0) * 4L;
+            if (entries != null)
+            {
+                foreach (var entry in entries)
+                {
+                    length += 4 + (entry?.Item2?.Length ?? 0) * 2L;
+                }
+            }
+            return length <= ushort.MaxValue;
+        }
+
+        internal static void WriteGumpEntries(ref StackDataWriter writer, Tuple<ushort, string>[] entries)
+        {
+            writer.WriteUInt32BE((uint) entries.Length);
+
+            for (int i = 0; i < entries.Length; ++i)
+            {
+                int len = entries[i].Item2.Length;
+
+                writer.WriteUInt16BE(entries[i].Item1);
+                writer.WriteUInt16BE((ushort) len);
+                writer.WriteUnicodeBE(entries[i].Item2, len);
+            }
         }
 
         public static void Send_VirtueGumpResponse(this AsyncNetClient socket, uint serial, uint code)
@@ -3234,7 +3259,18 @@ namespace ClassicUO.Network
             writer.Dispose();
         }
 
-        public static void Send_BookHeaderChanged_Old(this AsyncNetClient socket, uint serial, string title, string author)
+        internal static bool WriteLegacyBookFields(ref StackDataWriter writer, string title, string author)
+        {
+            if (Encoding.UTF8.GetByteCount(title) > 60 || Encoding.UTF8.GetByteCount(author) > 30)
+            {
+                return false;
+            }
+            writer.WriteUTF8(title, 60);
+            writer.WriteUTF8(author, 30);
+            return true;
+        }
+
+        public static bool Send_BookHeaderChanged_Old(this AsyncNetClient socket, uint serial, string title, string author)
         {
             const byte ID = 0x93;
 
@@ -3253,8 +3289,11 @@ namespace ClassicUO.Network
             writer.WriteUInt8(0x00);
             writer.WriteUInt8(0x01);
             writer.WriteUInt16BE(0);
-            writer.WriteUTF8(title, 60);
-            writer.WriteUTF8(author, 30);
+            if (!WriteLegacyBookFields(ref writer, title, author))
+            {
+                writer.Dispose();
+                return false;
+            }
 
             if (length < 0)
             {
@@ -3267,11 +3306,17 @@ namespace ClassicUO.Network
             }
 
 
-            socket.Send(writer.BufferWritten);
-            writer.Dispose();
+            try
+            {
+                return socket.TrySend(writer.BufferWritten);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
         }
 
-        public static void Send_BookHeaderChanged(this AsyncNetClient socket, uint serial, string title, string author)
+        public static bool Send_BookHeaderChanged(this AsyncNetClient socket, uint serial, string title, string author)
         {
             const byte ID = 0xD4;
 
@@ -3308,11 +3353,17 @@ namespace ClassicUO.Network
             }
 
 
-            socket.Send(writer.BufferWritten);
-            writer.Dispose();
+            try
+            {
+                return socket.TrySend(writer.BufferWritten);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
         }
 
-        public static void Send_BookPageData(this AsyncNetClient socket, uint serial, string[] text, int page)
+        public static bool Send_BookPageData(this AsyncNetClient socket, uint serial, string[] lines, int page)
         {
             const byte ID = 0x66;
 
@@ -3328,45 +3379,7 @@ namespace ClassicUO.Network
             }
 
             writer.WriteUInt32BE(serial);
-            writer.WriteUInt16BE(0x01);
-            writer.WriteUInt16BE((ushort)page);
-            writer.WriteUInt16BE((ushort)text.Length);
-
-            for (int i = 0; i < text.Length; ++i)
-            {
-                if (!string.IsNullOrEmpty(text[i]))
-                {
-                    string t = text[i].Replace("\n", "");
-
-                    if (t.Length > 0)
-                    {
-                        // UTF-8 takes up to 3 bytes for a character of t: "t.Length * 2" overflowed with text like "€€€€€€".
-                        byte[] buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(t.Length));
-
-                        try
-                        {
-                            int written = Encoding.UTF8.GetBytes
-                            (
-                                t,
-                                0,
-                                t.Length,
-                                buffer,
-                                0
-                            );
-
-                            writer.Write(buffer.AsSpan(0, written));
-                        }
-                        finally
-                        {
-                            ArrayPool<byte>.Shared.Return(buffer);
-                        }
-                    }
-                }
-
-                writer.WriteUInt8(0x00);
-            }
-
-            writer.WriteUInt8(0x00);
+            WriteBookPage(ref writer, page, lines);
 
             if (length < 0)
             {
@@ -3379,8 +3392,33 @@ namespace ClassicUO.Network
             }
 
 
-            socket.Send(writer.BufferWritten);
-            writer.Dispose();
+            try
+            {
+                return socket.TrySend(writer.BufferWritten);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
+        }
+
+        internal static void WriteBookPage(ref StackDataWriter writer, int page, string[] lines)
+        {
+            writer.WriteUInt16BE(0x01);
+            writer.WriteUInt16BE((ushort) page);
+            writer.WriteUInt16BE((ushort) lines.Length);
+
+            for (int i = 0; i < lines.Length; ++i)
+            {
+                if (!string.IsNullOrEmpty(lines[i]))
+                {
+                    writer.WriteUTF8(lines[i], Encoding.UTF8.GetByteCount(lines[i]));
+                }
+
+                writer.WriteUInt8(0x00);
+            }
+
+            writer.WriteUInt8(0x00);
         }
 
         public static void Send_BookPageDataRequest(this AsyncNetClient socket, uint serial, ushort page)

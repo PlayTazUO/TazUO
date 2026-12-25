@@ -4,6 +4,7 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.IO;
 using ClassicUO.Network.PacketHandlers.Helpers;
+using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Network.PacketHandlers;
 
@@ -31,7 +32,12 @@ internal static class BoatMoving
             ProfileManager.CurrentProfile != null
             && ProfileManager.CurrentProfile.UseSmoothBoatMovement;
 
+        int deltaX = 0;
+        int deltaY = 0;
+        int deltaZ = 0;
+
         if (smooth)
+        {
             world.BoatMovingManager.AddStep(
                 serial,
                 boatSpeed,
@@ -41,8 +47,14 @@ internal static class BoatMoving
                 y,
                 (sbyte)z
             );
+            world.BoatMovingManager.BeginEntityUpdate(serial);
+        }
         else
         {
+            deltaX = x - multi.X;
+            deltaY = y - multi.Y;
+            deltaZ = (sbyte)z - multi.Z;
+
             multi.SetInWorldTile(x, y, (sbyte)z);
 
             if (world.HouseManager.TryGetHouse(serial, out House house))
@@ -66,10 +78,10 @@ internal static class BoatMoving
 
             Entity ent = world.Get(cSerial);
 
-            if (ent == null)
-                continue;
-
             if (smooth)
+            {
+                // Track unknown serials too: the mobile may be created before the next boat packet
+                // and still needs the deck offset to land on the right spot.
                 world.BoatMovingManager.PushItemToList(
                     serial,
                     cSerial,
@@ -77,40 +89,112 @@ internal static class BoatMoving
                     y - cy,
                     (sbyte)(z - cz)
                 );
-            else
-            {
-                if (cSerial == world.Player)
-                    PlayerHelpers.UpdatePlayer(
-                        world,
-                        cSerial,
-                        ent.Graphic,
-                        0,
-                        ent.Hue,
-                        ent.Flags,
-                        cx,
-                        cy,
-                        (sbyte)cz,
-                        0,
-                        world.Player.Direction
-                    );
-                else
-                    ObjectHelpers.UpdateGameObject(
-                        world,
-                        cSerial,
-                        ent.Graphic,
-                        0,
-                        (ushort)(ent.Graphic == 0x2006 ? ((Item)ent).Amount : 0),
-                        cx,
-                        cy,
-                        (sbyte)cz,
-                        SerialHelper.IsMobile(ent) ? ent.Direction : 0,
-                        ent.Hue,
-                        ent.Flags,
-                        0,
-                        0,
-                        1
-                    );
             }
+
+            if (ent == null)
+                continue;
+
+            if (smooth)
+                continue;
+
+            UpdateEntity(world, ent, cSerial, cx, cy, (sbyte)cz, deltaX, deltaY, deltaZ);
         }
+
+        if (smooth)
+            world.BoatMovingManager.EndEntityUpdate(serial);
+    }
+
+    private static void UpdateEntity(
+        World world,
+        Entity ent,
+        uint cSerial,
+        ushort cx,
+        ushort cy,
+        sbyte cz,
+        int deltaX,
+        int deltaY,
+        int deltaZ
+    )
+    {
+        if (ent is Mobile mobile && mobile.WalkedRecently)
+        {
+            mobile.MoveWithBoat(deltaX, deltaY, deltaZ);
+
+            if (cSerial == world.Player)
+            {
+                PlayerHelpers.UpdatePlayer(
+                    world,
+                    cSerial,
+                    ent.Graphic,
+                    0,
+                    ent.Hue,
+                    ent.Flags,
+                    cx,
+                    cy,
+                    cz,
+                    0,
+                    world.Player.Direction,
+                    preserveStepQueue: true
+                );
+            }
+            else if (NeedsPositionSync(mobile, cx, cy, cz))
+            {
+                UpdateGameObject(world, ent, cSerial, cx, cy, cz);
+            }
+
+            return;
+        }
+
+        if (cSerial == world.Player)
+        {
+            PlayerHelpers.UpdatePlayer(
+                world,
+                cSerial,
+                ent.Graphic,
+                0,
+                ent.Hue,
+                ent.Flags,
+                cx,
+                cy,
+                cz,
+                0,
+                world.Player.Direction
+            );
+        }
+        else if (ent is Mobile standing)
+        {
+            standing.SetBoatOffset(Vector3.Zero);
+            standing.SetInWorldTile(cx, cy, cz);
+        }
+        else
+        {
+            UpdateGameObject(world, ent, cSerial, cx, cy, cz);
+        }
+    }
+
+    private static bool NeedsPositionSync(Mobile mobile, ushort x, ushort y, sbyte z)
+    {
+        mobile.GetEndPosition(out int endX, out int endY, out sbyte endZ, out _);
+        return endX != x || endY != y || endZ != z;
+    }
+
+    private static void UpdateGameObject(World world, Entity ent, uint cSerial, ushort cx, ushort cy, sbyte cz)
+    {
+        ObjectHelpers.UpdateGameObject(
+            world,
+            cSerial,
+            ent.Graphic,
+            0,
+            (ushort)(ent.Graphic == 0x2006 ? ((Item)ent).Amount : 0),
+            cx,
+            cy,
+            cz,
+            SerialHelper.IsMobile(ent) ? ent.Direction : 0,
+            ent.Hue,
+            ent.Flags,
+            0,
+            0,
+            1
+        );
     }
 }

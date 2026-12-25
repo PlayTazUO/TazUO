@@ -80,10 +80,15 @@ namespace ClassicUO.Game.UI
 
         public bool Draw(UltimaBatcher2D batcher, int x, int y)
         {
-            if (SerialHelper.IsValid(Serial) && _world.OPL.TryGetRevision(Serial, out uint revision) && _hash != revision)
+            if (SerialHelper.IsValid(Serial))
             {
-                _hash = revision;
-                Text = ReadProperties(Serial, out _textHTML);
+                ItemProperty property = _world.OPL.GetProperty(Serial);
+
+                if (property != null && _hash != property.Revision)
+                {
+                    _hash = property.Revision;
+                    Text = ReadProperties(Serial, property, out _textHTML);
+                }
             }
 
             if (string.IsNullOrEmpty(Text))
@@ -250,13 +255,15 @@ namespace ClassicUO.Game.UI
         {
             if (Serial == 0 || serial != Serial)
             {
-                uint revision2 = 0;
+                ItemProperty currentProperty = _world.OPL.GetProperty(Serial);
+                ItemProperty newProperty = _world.OPL.GetProperty(serial);
+                uint revision2 = newProperty?.Revision ?? 0;
 
-                if (Serial == 0 || Serial != serial || _world.OPL.TryGetRevision(Serial, out uint revision) && _world.OPL.TryGetRevision(serial, out revision2) && revision != revision2)
+                if (Serial == 0 || Serial != serial || currentProperty != null && newProperty != null && currentProperty.Revision != newProperty.Revision)
                 {
                     Serial = serial;
                     _hash = revision2;
-                    Text = ReadProperties(serial, out _textHTML);
+                    Text = ReadProperties(serial, newProperty, out _textHTML);
                     _textBox?.Dispose();
                     _textBox = null;
                     _dirty = true;
@@ -295,15 +302,17 @@ namespace ClassicUO.Game.UI
                 : Math.Clamp(forward, 0, Math.Max(0, screenSize - size));
         }
 
-        private string ReadProperties(uint serial, out string htmltext)
+        private string ReadProperties(uint serial, ItemProperty property, out string htmltext)
         {
             bool hasStartColor = false;
 
             string result = null;
             htmltext = string.Empty;
 
-            if (SerialHelper.IsValid(serial) && _world.OPL.TryGetNameAndData(serial, out string name, out string data))
+            if (SerialHelper.IsValid(serial) && property != null)
             {
+                string name = property.Name;
+                string data = property.Data;
                 var sbHTML = new ValueStringBuilder();
                 var sb = new ValueStringBuilder();
 

@@ -30,7 +30,10 @@ namespace ClassicUO.Game.UI.Controls
         {
             if (DoScissor)
             {
-                batcher.ClipBegin(x, y, Width, Height);
+                if (!batcher.ClipBegin(x, y, Width, Height))
+                {
+                    batcher.ClipBeginEmpty();
+                }
             }
             else
             {

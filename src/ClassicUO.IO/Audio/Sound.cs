@@ -88,7 +88,20 @@ namespace ClassicUO.IO.Audio
             }
         }
 
-        public bool IsPlaying(uint curTime) => SoundInstance != null && SoundInstance.State == SoundState.Playing && DurationTime > curTime;
+        /// <summary>
+        /// Reports whether the sound is still playing at <paramref name="curTime"/>.
+        /// </summary>
+        public bool IsPlaying(uint curTime) =>
+            SoundInstance != null
+            && !SoundInstance.IsDisposed
+            && SoundInstance.State == SoundState.Playing
+            && IsPlaybackActive(curTime);
+
+        /// <summary>
+        /// Whether playback has not yet passed the duration derived from the initial buffer.
+        /// Subclasses override this when playback continues past that buffer, e.g. streaming or looping.
+        /// </summary>
+        protected virtual bool IsPlaybackActive(uint curTime) => DurationTime > curTime;
 
         public int CompareTo(Sound other) => other == null ? -1 : Index.CompareTo(other.Index);
 

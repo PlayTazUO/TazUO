@@ -211,6 +211,7 @@ namespace ClassicUO
 
                 // Exit cleanly so the global unhandled-exception handler does not
                 // generate a crash log/report for what is a missing-files setup issue.
+                BackgroundWorkerQueue.Shutdown();
                 Environment.Exit(0);
             }
 
@@ -227,7 +228,6 @@ namespace ClassicUO
     internal static class Client
     {
         public static GameController Game { get; private set; }
-        public static SQLSettingsManager Settings { get; private set; }
         public static bool UnitTestingActive;
 
         public static void Run(IPluginHost pluginHost)
@@ -236,55 +236,14 @@ namespace ClassicUO
 
             Log.Trace("Running game...");
 
-            // Initialize SQLSettingsManager
-            Settings = new SQLSettingsManager();
-            Log.Trace("SQLSettingsManager initialized");
-
             using (Game = new GameController(pluginHost))
             {
                 // https://github.com/FNA-XNA/FNA/wiki/7:-FNA-Environment-Variables#fna_graphics_enable_highdpi
                 CUOEnviroment.IsHighDPI = Environment.GetEnvironmentVariable("FNA_GRAPHICS_ENABLE_HIGHDPI") == "1";
 
-                #warning Remove migration >= 10/26/26
-                if (ProfileManager.GlobalSettings.MigrationVersion < 1){
-                    ProfileManager.GlobalSettings.GlobalScale = Settings.Get<float>(SettingsScope.Global, Constants.SqlSettings.GAME_SCALE, 1f);
-                    ProfileManager.GlobalSettings.MigrationVersion = 1;
-                }
-
-                #warning Remove migration >= 10/26/26
-                if (ProfileManager.GlobalSettings.MigrationVersion < 2)
-                {
-                    ProfileManager.GlobalSettings.WebMapJournalWidth = Settings.Get(SettingsScope.Global, Constants.SqlSettings.WEB_MAP_JOURNAL_WIDTH, 400);
-                    ProfileManager.GlobalSettings.WebMapJournalHeight = Settings.Get(SettingsScope.Global, Constants.SqlSettings.WEB_MAP_JOURNAL_HEIGHT, 300);
-                    ProfileManager.GlobalSettings.WebMapJournalMinimized = Settings.Get(SettingsScope.Global, Constants.SqlSettings.WEB_MAP_JOURNAL_MINIMIZED, false);
-                    ProfileManager.GlobalSettings.WebMapControlsMinimized = Settings.Get(SettingsScope.Global, Constants.SqlSettings.WEB_MAP_CONTROLS_MINIMIZED, false);
-                    ProfileManager.GlobalSettings.MigrationVersion = 2;
-                }
-
-                #warning Remove migration >= 10/26/26
-                if (ProfileManager.GlobalSettings.MigrationVersion < 4)
-                {
-                    ProfileManager.GlobalSettings.UseCampfireCharacterSelect = Settings.Get(SettingsScope.Global, Constants.SqlSettings.CAMPFIRE_CHAR_SELECT, false);
-                    string uiLanguage = Settings.Get(SettingsScope.Global, Constants.SqlSettings.UI_LANGUAGE, "EN");
-                    if (!string.IsNullOrWhiteSpace(uiLanguage))
-                        ProfileManager.GlobalSettings.UILanguage = uiLanguage;
-                    ProfileManager.GlobalSettings.MigrationVersion = 4;
-                }
-
                 Game.SetScale(ProfileManager.GlobalSettings.GlobalScale);
 
                 Game.Run();
-            }
-
-            // Dispose SQLSettingsManager
-            try
-            {
-                Settings?.Dispose();
-                Log.Trace("SQLSettingsManager disposed");
-            }
-            catch (Exception ex)
-            {
-                Log.Error($"Failed to dispose SQLSettingsManager: {ex.Message}");
             }
 
             Log.Trace("Exiting game...");

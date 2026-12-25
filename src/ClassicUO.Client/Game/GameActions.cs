@@ -1182,8 +1182,14 @@ internal static class GameActions
         );
     }
 
-    internal static void ReplyGump(World world, uint local, uint server, int button, uint[] switches = null, Tuple<ushort, string>[] entries = null)
+    internal static bool ReplyGump(World world, uint local, uint server, int button, uint[] switches = null, Tuple<ushort, string>[] entries = null)
     {
+        if (!NetClientExt.GumpResponseFits(switches, entries))
+        {
+            Print(world, TazLang.Get("gump_response_too_long", "Response too long. Shorten the text before submitting."));
+            return false;
+        }
+
         ScriptRecorder.Instance.RecordReplyGump(server, button, switches, entries);
         ScriptingInfoGump.AddOrUpdateInfo("Last Gump Button", button);
 
@@ -1194,13 +1200,14 @@ internal static class GameActions
             ScriptingInfoGump.AddOrUpdateInfo("Last Gump Entries", string.Join(", ", entries));
 
 
-        Socket.Send_GumpResponse(world, local,
-                                 server,
-                                 button,
-                                 switches,
-                                 entries);
-        if (CUOEnviroment.Debug)
+        bool sent = Socket.Send_GumpResponse(world, local,
+                                             server,
+                                             button,
+                                             switches,
+                                             entries);
+        if (CUOEnviroment.Debug && sent)
             Print(world, $"Gump Button: {button} for gump: {server}");
+        return sent;
     }
 
     internal static void RequestHelp() => Socket.Send_HelpRequest();

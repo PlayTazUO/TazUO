@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Game.UI;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Assets;
 using ClassicUO.Utility;
@@ -31,6 +32,9 @@ namespace ClassicUO.Game.GameObjects
 
         public bool IsCoin => Graphic == 0x0EEA || Graphic == 0x0EED || Graphic == 0x0EF0;
 
+        /// <summary>Parsed tooltip lines for the current OPL, or null until a property list arrives</summary>
+        public ItemPropertiesData Properties => OPL?.Parsed;
+
         public bool MatchesHighlightData;
         public Color HighlightColor = Color.White;
         /// <summary>Colors of all matching grid highlight rules in configured order.</summary>
@@ -39,18 +43,6 @@ namespace ClassicUO.Game.GameObjects
         public bool ShouldAutoLoot;
         public bool HighlightChecked;
         public string CustomName { get; set; }
-
-        /// <summary>
-        /// The OPL (Object Property List) name for this item, cached when OPL data is received.
-        /// May be null if OPL data has not yet been received.
-        /// </summary>
-        public string OPLName { get; set; }
-
-        /// <summary>
-        /// The OPL (Object Property List) data (tooltip body) for this item, cached when OPL data is received.
-        /// May be null if OPL data has not yet been received.
-        /// </summary>
-        public string OPLData { get; set; }
 
         public ushort DisplayedGraphic
         {
@@ -194,13 +186,6 @@ namespace ClassicUO.Game.GameObjects
             i.Serial = serial;
             i.TryGetCustomName();
 
-            // If OPL data was already received before this item existed, cache it now.
-            if (world.OPL.TryGetNameAndData(serial, out string oplName, out string oplData))
-            {
-                i.OPLName = oplName;
-                i.OPLData = oplData;
-            }
-
             return i;
         }
 
@@ -221,8 +206,8 @@ namespace ClassicUO.Game.GameObjects
         /// <returns>The normalized item name, or an empty string if no name is available.</returns>
         public string GetNormalizedName(bool showAmount)
         {
-            // Prefer the OPL name cached when OPL data was received (easier/faster lookup).
-            string name = OPLName;
+            // Prefer the OPL name cached when OPL data was received.
+            string name = OPL?.Name;
 
             if (string.IsNullOrEmpty(name))
             {
@@ -278,6 +263,8 @@ namespace ClassicUO.Game.GameObjects
                 return;
             }
 
+            World?.BoatMovingManager?.RemoveEntity(Serial);
+
             // Remove from corpse collection if this was a corpse
             if (_wasCorpse)
             {
@@ -295,7 +282,7 @@ namespace ClassicUO.Game.GameObjects
                 if (IsCorpse)
                     UIManager.ForEach<GridLootGump>(g => g.Dispose(), Serial);
 
-                UIManager.ForEach<BulletinBoardGump>(g => g.Dispose(), Serial);
+                BulletinBoardViews.DisposeBoards(Serial);
                 UIManager.ForEach<SplitMenuGump>(g => g.Dispose(), Serial);
 
                 Opened = false;

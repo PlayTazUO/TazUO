@@ -5,10 +5,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ClassicUO.Assets;
+using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Input;
 using ClassicUO.Network;
+using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Game.Managers
@@ -55,6 +57,34 @@ namespace ClassicUO.Game.Managers
         private readonly World _world;
         private Rectangle _bounds;
 
+        /// <summary>
+        /// Returns the buildable plot, dropping the entrance step row from the targeting bounds.
+        /// </summary>
+        /// <param name="bounds">Targeting bounds including the entrance row.</param>
+        /// <returns>The buildable plot rectangle.</returns>
+        internal static Rectangle GetPlot(Rectangle bounds) =>
+            new Rectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height - 1);
+
+        /// <summary>
+        /// Returns whether a tile lies inside the plot, optionally excluding its north and west edge lines.
+        /// </summary>
+        /// <param name="plot">Buildable plot returned by <see cref="GetPlot"/>.</param>
+        /// <param name="x">Tile X coordinate.</param>
+        /// <param name="y">Tile Y coordinate.</param>
+        /// <param name="interiorOnly">True to require the tile to be strictly inside the north and west edges.</param>
+        /// <returns>True when the tile is allowed.</returns>
+        internal static bool InsidePlot(Rectangle plot, int x, int y, bool interiorOnly) =>
+            plot.Contains(x, y) && (!interiorOnly || (x > plot.X && y > plot.Y));
+
+        /// <summary>
+        /// Maps a piece's relative Z to its zero-based story index, accounting for lowered roofs.
+        /// </summary>
+        /// <param name="relativeZ">Piece Z relative to the first story base.</param>
+        /// <param name="roof">True when the ceiling offsets roofs three units below their story.</param>
+        /// <returns>The zero-based story index.</returns>
+        internal static int DesignLevel(int relativeZ, bool roof) =>
+            Math.Max(0, (relativeZ + (roof ? 3 : 0)) / 20);
+
         public HouseCustomizationManager(World world, uint serial)
         {
             _world = world;
@@ -88,7 +118,18 @@ namespace ClassicUO.Game.Managers
         public readonly int[] FloorVisionState = new int[4];
 
 
-        public ushort SelectedGraphic;
+        private ushort _selectedGraphic;
+        private CustomHousePlaceInfo _selectedInfo;
+
+        public ushort SelectedGraphic
+        {
+            get => _selectedGraphic;
+            set
+            {
+                _selectedGraphic = value;
+                _selectedInfo = GetPlaceInfo(value);
+            }
+        }
 
         public readonly uint Serial;
         public Point StartPos, EndPos;
@@ -224,6 +265,13 @@ namespace ClassicUO.Game.Managers
                         if (roofCheck1 != -1 && roofCheck2 != -1)
                         {
                             state |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF;
+                            int roofLevel = DesignLevel(item.Z - MinHouseZ, true);
+
+                            if (roofLevel < FloorCount)
+                            {
+                                currentFloor = roofLevel;
+                                ignore = false;
+                            }
                         }
                         else
                         {
@@ -335,319 +383,10 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
-            var validatedFloors = new List<Point>();
-            for (int i = 0; i < FloorCount; i++)
-            {
-                int minZ = foundationItem.Z + 7 + i * FLOOR_HEIGHT;
-                int maxZ = minZ + FLOOR_HEIGHT;
-
-                for (int j = 0; j < 2; j++)
-                {
-                    validatedFloors.Clear();
-
-                    // First pass: validate items on each floor
-                    for (int x = _bounds.X; x < EndPos.X + 1; x++)
-                    {
-                        for (int y = _bounds.Y; y < EndPos.Y + 1; y++)
-                        {
-                            IEnumerable<Multi> multi = house.GetMultiAt(x, y);
-
-                            if (multi == null)
-                            {
-                                continue;
-                            }
-
-                            foreach (Multi item in multi)
-                            {
-                                if (!item.IsCustom)
-                                {
-                                    continue;
-                                }
-
-                                if (j == 0)
-                                {
-                                    if (i == 0 && item.Z < minZ)
-                                    {
-                                        item.State = item.State | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE;
-
-                                        continue;
-                                    }
-
-                                    if ((item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) == 0)
-                                    {
-                                        continue;
-                                    }
-
-                                    if (i == 0 && item.Z >= minZ && item.Z < maxZ)
-                                    {
-                                        item.State = item.State | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE;
-
-                                        continue;
-                                    }
-                                }
-
-                                if ((item.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL)) == 0 &&
-                                    item.Z >= minZ && item.Z < maxZ)
-                                {
-                                    if (!ValidateItemPlace
-                                        (
-                                            foundationItem,
-                                            item,
-                                            minZ,
-                                            maxZ,
-                                            validatedFloors
-                                        ))
-                                    {
-                                        item.State = item.State | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE;
-                                    }
-                                    else
-                                    {
-                                        item.State = item.State | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (i != 0 && j == 0)
-                    {
-                        // Re-validate floor items based on connectivity (validatedFloors)
-                        foreach (Point point in validatedFloors)
-                        {
-                            IEnumerable<Multi> multi = house.GetMultiAt(point.X, point.Y);
-
-                            if (multi == null)
-                            {
-                                continue;
-                            }
-
-                            foreach (Multi item in multi)
-                            {
-                                if (item.IsCustom && (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0 && item.Z >= minZ && item.Z < maxZ)
-                                {
-                                    item.State = item.State & ~CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE;
-                                }
-                            }
-                        }
-
-                        // Fill in floor gaps for validation
-                        for (int x = _bounds.X; x < EndPos.X + 1; x++)
-                        {
-                            int minY = 0, maxY = 0;
-
-                            for (int y = _bounds.Y; y < EndPos.Y + 1; y++)
-                            {
-                                IEnumerable<Multi> multi = house.GetMultiAt(x, y);
-
-                                if (multi == null)
-                                {
-                                    continue;
-                                }
-
-                                foreach (Multi item in multi)
-                                {
-                                    if (item.IsCustom && (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0 && item.Z >= minZ && item.Z < maxZ)
-                                    {
-                                        minY = y;
-
-                                        break;
-                                    }
-                                }
-
-                                if (minY != 0)
-                                {
-                                    break;
-                                }
-                            }
-
-                            for (int y = EndPos.Y; y >= _bounds.Y; y--)
-                            {
-                                IEnumerable<Multi> multi = house.GetMultiAt(x, y);
-
-                                if (multi == null)
-                                {
-                                    continue;
-                                }
-
-                                foreach (Multi item in multi)
-                                {
-                                    if (item.IsCustom && (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0 && item.Z >= minZ && item.Z < maxZ)
-                                    {
-                                        maxY = y;
-
-                                        break;
-                                    }
-                                }
-
-                                if (maxY != 0)
-                                {
-                                    break;
-                                }
-                            }
-
-                            for (int y = minY; y < maxY; y++)
-                            {
-                                IEnumerable<Multi> multi = house.GetMultiAt(x, y);
-
-                                if (multi == null)
-                                {
-                                    continue;
-                                }
-
-                                foreach (Multi item in multi)
-                                {
-                                    if (item.IsCustom && (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 && item.Z >= minZ && item.Z < maxZ)
-                                    {
-                                        item.State = item.State & ~CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE;
-                                    }
-                                }
-                            }
-                        }
-
-                        for (int y = _bounds.Y; y < EndPos.Y + 1; y++)
-                        {
-                            int minX = 0;
-                            int maxX = 0;
-
-                            for (int x = _bounds.X; x < EndPos.X + 1; x++)
-                            {
-                                IEnumerable<Multi> multi = house.GetMultiAt(x, y);
-
-                                if (multi == null)
-                                {
-                                    continue;
-                                }
-
-                                foreach (Multi item in multi)
-                                {
-                                    if (item.IsCustom && (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0 && item.Z >= minZ && item.Z < maxZ)
-                                    {
-                                        minX = x;
-
-                                        break;
-                                    }
-                                }
-
-                                if (minX != 0)
-                                {
-                                    break;
-                                }
-                            }
-
-                            for (int x = EndPos.X; x >= _bounds.X; x--)
-                            {
-                                IEnumerable<Multi> multi = house.GetMultiAt(x, y);
-
-                                if (multi == null)
-                                {
-                                    continue;
-                                }
-
-                                foreach (Multi item in multi)
-                                {
-                                    if (item.IsCustom && (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0 && item.Z >= minZ && item.Z < maxZ)
-                                    {
-                                        maxX = x;
-
-                                        break;
-                                    }
-                                }
-
-                                if (maxX != 0)
-                                {
-                                    break;
-                                }
-                            }
-
-                            for (int x = minX; x < maxX; x++)
-                            {
-                                IEnumerable<Multi> multi = house.GetMultiAt(x, y);
-
-                                if (multi == null)
-                                {
-                                    continue;
-                                }
-
-                                foreach (Multi item in multi)
-                                {
-                                    if (item.IsCustom && (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0 &&
-                                        (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 && item.Z >= minZ && item.Z < maxZ)
-                                    {
-                                        item.State = item.State & ~CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // After both validation passes, flood-fill propagate correctness
-                // from walls with direct support to connected same-floor walls.
-                // This fixes processing-order dependency in same-floor propagation.
-                if (i > 0)
-                {
-                    var propagationQueue = new Queue<Multi>();
-
-                    const CUSTOM_HOUSE_MULTI_OBJECT_FLAGS excludeMask =
-                        CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR |
-                        CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_STAIR |
-                        CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF |
-                        CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FIXTURE |
-                        CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL;
-
-                    // Seed: all wall-type items on this floor that are validated and correct.
-                    for (int x = _bounds.X; x < EndPos.X + 1; x++)
-                    {
-                        for (int y = _bounds.Y; y < EndPos.Y + 1; y++)
-                        {
-                            foreach (Multi item in house.GetMultiAt(x, y))
-                            {
-                                if (item.IsCustom &&
-                                    item.Z >= minZ && item.Z < maxZ &&
-                                    (item.State & excludeMask) == 0 &&
-                                    (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 &&
-                                    (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0)
-                                {
-                                    propagationQueue.Enqueue(item);
-                                }
-                            }
-                        }
-                    }
-
-                    int[] pdx = { -1, 1, 0, 0 };
-                    int[] pdy = { 0, 0, -1, 1 };
-
-                    while (propagationQueue.Count > 0)
-                    {
-                        Multi seed = propagationQueue.Dequeue();
-
-                        for (int d = 0; d < 4; d++)
-                        {
-                            foreach (Multi neighbor in house.GetMultiAt(seed.X + pdx[d], seed.Y + pdy[d]))
-                            {
-                                if (neighbor.IsCustom &&
-                                    neighbor.Z >= minZ && neighbor.Z < maxZ &&
-                                    (neighbor.State & excludeMask) == 0 &&
-                                    (neighbor.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 &&
-                                    (neighbor.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) != 0)
-                                {
-                                    neighbor.State &= ~CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE;
-                                    propagationQueue.Enqueue(neighbor);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            // Recompute per-piece legality on the floor grid and flag any piece
+            // that cannot be legally supported in its current position.
+            ValidateDesignGrid(house.Components, GetPlot(_bounds), foundationItem.Z + 7, FloorCount,
+                Client.Game.UO.FileManager.TileData.StaticData, GetPlaceInfo);
 
             z = foundationItem.Z + 7 + FLOOR_HEIGHT;
 
@@ -659,10 +398,11 @@ namespace ClassicUO.Game.Managers
                 {
                     for (int y = _bounds.Y; y < EndPos.Y; y++)
                     {
+                        bool perimeter = x == _bounds.X || y == _bounds.Y;
                         Multi mo = house.Add
                         (
                             0x0496,
-                            (ushort)(x == _bounds.X || y == _bounds.Y ? 0x34 : color),
+                            (ushort)(perimeter ? 0x34 : color),
                             (ushort)(foundationItem.X + (x - foundationItem.X)),
                             (ushort)(foundationItem.Y + (y - foundationItem.Y)),
                             (sbyte) z,
@@ -672,6 +412,12 @@ namespace ClassicUO.Game.Managers
 
                         mo.AlphaHue = 0xFF;
                         mo.State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT;
+
+                        if (perimeter)
+                        {
+                            mo.State |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PERIMETER;
+                        }
+
                         mo.AddToTile();
                     }
                 }
@@ -681,6 +427,9 @@ namespace ClassicUO.Game.Managers
             }
 
         }
+
+        internal static bool ShouldGroupStairs(CUSTOM_HOUSE_BUILD_TYPE type, bool ctrl) =>
+            type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR && !ctrl;
 
         /// <summary>
         /// Handles the target event when clicking on the world during house customization.
@@ -789,9 +538,8 @@ namespace ClassicUO.Game.Managers
             switch (type)
             {
                 case CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR:
-                    // When holding Ctrl, we delete only the specific stair piece, otherwise, we delete the entire stair group
-                    // This preserves existing, most-compatible behavior while still supporting newer servers that allow for individual pieces to be removed.
-                    EraseStair(place, house, foundationItem, z, !Keyboard.Ctrl);
+                    // Ctrl uses the single-item path with the selected stair's relative Z.
+                    EraseStair(place, house, foundationItem, z, ShouldGroupStairs(type, Keyboard.Ctrl));
                     break;
                 case CUSTOM_HOUSE_BUILD_TYPE.CHBT_ROOF:
                     EraseRoof(place, foundationItem, z);
@@ -1148,7 +896,7 @@ namespace ClassicUO.Game.Managers
                 return;
 
             if (!CombinedStair)
-                ClearExistingItemsForBuild(foundationItem, multiAtTarget, type);
+                ClearExistingItemsForBuild(multiAtTarget, type);
 
             SendBuildRequest(item, type, x, y);
         }
@@ -1156,20 +904,13 @@ namespace ClassicUO.Game.Managers
         /// <summary>
         /// Clears existing custom items at the target location that would conflict with a new build.
         /// </summary>
-        /// <param name="foundationItem">The house foundation item.</param>
         /// <param name="multiAtTarget">The collection of components at the target location.</param>
         /// <param name="type">The type of build action.</param>
-        private void ClearExistingItemsForBuild(Item foundationItem, IEnumerable<Multi> multiAtTarget, CUSTOM_HOUSE_BUILD_TYPE type)
+        private void ClearExistingItemsForBuild(IEnumerable<Multi> multiAtTarget, CUSTOM_HOUSE_BUILD_TYPE type)
         {
-            int minZ = foundationItem.Z + 7 + (CurrentFloor - 1) * FLOOR_HEIGHT;
-            int maxZ = minZ + FLOOR_HEIGHT;
-
-            if (CurrentFloor == 1)
-                minZ -= 7;
-
             foreach (Multi multiObject in multiAtTarget)
             {
-                if (ShouldClearItem(multiObject, type, minZ, maxZ))
+                if (ShouldClearItem(multiObject, type))
                 {
                     multiObject.Destroy();
                 }
@@ -1181,17 +922,10 @@ namespace ClassicUO.Game.Managers
         /// </summary>
         /// <param name="multiObject">The existing component to check.</param>
         /// <param name="type">The type of build action.</param>
-        /// <param name="minZ">The floor's minimum Z.</param>
-        /// <param name="maxZ">The floor's maximum Z.</param>
         /// <returns>True if the item should be cleared; otherwise, false.</returns>
-        private static bool ShouldClearItem(Multi multiObject, CUSTOM_HOUSE_BUILD_TYPE type, int minZ, int maxZ)
+        private bool ShouldClearItem(Multi multiObject, CUSTOM_HOUSE_BUILD_TYPE type)
         {
-            int testMinZ = minZ;
-
-            if ((multiObject.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0)
-                testMinZ -= 3;
-
-            if (multiObject.Z < testMinZ || multiObject.Z >= maxZ || !multiObject.IsCustom || (multiObject.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) != 0)
+            if (!OccupiesStory(multiObject, MinHouseZ, CurrentFloor, false))
                 return false;
 
             return type switch
@@ -1277,6 +1011,20 @@ namespace ClassicUO.Game.Managers
             SeekTile = false;
             SelectedGraphic = 0;
             CombinedStair = false;
+        }
+
+        internal static bool OccupiesStory(Multi piece, int baseZ, int story, bool includeAbove)
+        {
+            if (!piece.IsCustom || piece.IsDestroyed ||
+                (piece.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL |
+                                CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW)) != 0)
+            {
+                return false;
+            }
+
+            bool roof = (piece.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0;
+            int pieceStory = 1 + DesignLevel(piece.Z - baseZ, roof);
+            return pieceStory == story || (includeAbove && pieceStory == story + 1);
         }
 
         /// <summary>
@@ -1452,10 +1200,7 @@ namespace ClassicUO.Game.Managers
                 if (!_bounds.Contains(gobj.X, gobj.Y))
                     return false;
 
-                int minZ = foundationItem.Z + 0 + (CurrentFloor - 1) * FLOOR_HEIGHT;
-                int maxZ = minZ + FLOOR_HEIGHT;
-
-                // var boundsOffset = State != CUSTOM_HOUSE_GUMP_STATE.CHGS_WALL ? 1 : 0;
+                var plot = GetPlot(_bounds);
 
                 for (int i = 0; i < list.Count; ++i)
                 {
@@ -1481,15 +1226,12 @@ namespace ClassicUO.Game.Managers
                         }
                     }
 
-                    if (type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR && CombinedStair)
-                    {
-                        int tileX = gobj.X + item.X;
-                        int tileY = gobj.Y + item.Y;
+                    int tileX = gobj.X + item.X;
+                    int tileY = gobj.Y + item.Y;
+                    bool interiorOnly = CombinedStair || type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_FLOOR;
 
-                        if (tileX < StartPos.X || tileX >= EndPos.X || tileY < StartPos.Y || tileY >= EndPos.Y)
-                            return false;
-                    }
-                    else if (!ValidateItemPlace(_bounds, item.Graphic, gobj.X + item.X, gobj.Y + item.Y))
+                    if (!InsidePlot(plot, tileX, tileY, interiorOnly) ||
+                        (!CombinedStair && !AllowsEdge(_selectedInfo, tileX == plot.X, tileY == plot.Y)))
                     {
                         return false;
                     }
@@ -1498,12 +1240,7 @@ namespace ClassicUO.Game.Managers
                     {
                         foreach (Multi multi in house.GetMultiAt(gobj.X + item.X, gobj.Y + item.Y))
                         {
-                            if (!multi.IsCustom)
-                                continue;
-
-                            int collisionMaxZ = (type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR && CombinedStair) ? maxZ + FLOOR_HEIGHT : maxZ;
-
-                            if ((multi.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) == 0 && multi.Z >= minZ && multi.Z < collisionMaxZ)
+                            if (OccupiesStory(multi, MinHouseZ, CurrentFloor, CombinedStair))
                             {
                                 if (type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR)
                                 {
@@ -1521,7 +1258,7 @@ namespace ClassicUO.Game.Managers
                 }
             }
 
-            return result;
+            return result && SelectedObject.Object is GameObject;
         }
 
         /// <summary>
@@ -1640,541 +1377,659 @@ namespace ClassicUO.Game.Managers
             return (res1, res2);
         }
 
-        /// <summary>
-        /// Validates if a graphic can be placed at the specified coordinates within a bounding rectangle.
-        /// This checks for plot boundaries and specific placement rules (e.g. CanGoN, CanGoW).
-        /// </summary>
-        /// <param name="rect">The bounding rectangle of the house.</param>
-        /// <param name="graphic">The graphic to place.</param>
-        /// <param name="x">The X coordinate.</param>
-        /// <param name="y">The Y coordinate.</param>
-        /// <returns>True if placement is valid; otherwise, false.</returns>
-        private bool ValidateItemPlace(Rectangle rect, ushort graphic, int x, int y)
+        private CustomHousePlaceInfo GetPlaceInfo(ushort graphic)
         {
-            if (!rect.Contains(x, y))
+            if (graphic == 0)
             {
-                return false;
+                return null;
             }
 
-            (int infoCheck1, int infoCheck2) = SeekPlaceInfo(graphic);
+            (int i1, int i2) = SeekPlaceInfo(graphic);
 
-            if (infoCheck1 != -1 && infoCheck2 != -1)
-            {
-                CustomHousePlaceInfo info = ObjectsInfo[infoCheck1];
-
-                if (info.CanGoW == 0 && x == rect.X)
-                {
-                    return false;
-                }
-
-                if (info.CanGoN == 0 && y == rect.Y)
-                {
-                    return false;
-                }
-
-                if (info.CanGoNWS == 0 && x == rect.X && y == rect.Y)
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return i1 != -1 && i2 != -1 ? ObjectsInfo[i1] : null;
         }
 
-        /// <summary>
-        /// Performs structural validation for a specific multi component within a floor's Z range.
-        /// This ensures items are properly supported and follow house building rules.
-        /// </summary>
-        /// <param name="foundationItem">The house foundation item.</param>
-        /// <param name="item">The multi component to validate.</param>
-        /// <param name="minZ">The floor's minimum Z.</param>
-        /// <param name="maxZ">The floor's maximum Z.</param>
-        /// <param name="validatedFloors">A list of points representing validated floor tiles.</param>
-        /// <returns>True if the component's placement is structurally valid; otherwise, false.</returns>
-        public bool ValidateItemPlace(Item foundationItem, Multi item, int minZ, int maxZ, List<Point> validatedFloors)
+        // One cell of the floor-plan grid: the piece in each slot plus the legality and
+        // support state settled by the validation passes.
+        private struct DesignCell
         {
-            if (item == null || !_world.HouseManager.TryGetHouse(foundationItem, out House house) || !item.IsCustom)
+            public ushort Floor;
+            public ushort Object;
+            public ushort Roof;
+            public bool FloorLegal;
+            public bool RoofLegal;
+            public byte ObjectLegal;   // 0 = not legal; higher values are support ranks
+
+            public bool Visited;       // floor pass has processed this cell
+            public bool Support;       // braced by a wall
+            public bool FloorSupport;  // reached by a floor run
+            public bool RoofSupport;   // reached by a roof run
+        }
+
+        // Recompute the legality of every placed piece.
+        //
+        // The design is laid out on a width x height x floors grid of cells; each cell
+        // tracks the floor, wall/object and roof piece on it. Legality is settled one
+        // floor at a time through a fixed sequence of sweeps: reset, push support up from
+        // the floor below, flow floor/roof support along runs back to a braced cell, then
+        // mark floors, roofs and walls legal from the settled support and the per-piece
+        // support columns. The settled legal flags are written back onto each Multi.
+        /// <summary>
+        /// Recomputes <see cref="CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE"/> for every placed design piece.
+        /// </summary>
+        /// <param name="components">House components to validate.</param>
+        /// <param name="plot">Buildable plot, excluding the entrance step row.</param>
+        /// <param name="baseZ">Absolute Z of the first story.</param>
+        /// <param name="levels">Number of buildable stories.</param>
+        /// <param name="tiles">Static tile data used to classify each piece.</param>
+        /// <param name="getPlaceInfo">Looks up the support info for a graphic, or null when absent.</param>
+        internal static void ValidateDesignGrid(List<Multi> components, Rectangle plot, int baseZ, int levels,
+            StaticTiles[] tiles, Func<ushort, CustomHousePlaceInfo> getPlaceInfo)
+        {
+            int ox = plot.X;
+            int oy = plot.Y;
+            int w = plot.Width;
+            int h = plot.Height;
+
+            if (w < 1 || w > 32 || h < 1 || h > 32 || levels < 1 || levels > 4)
             {
-                return true;
+                return;
             }
 
-            if ((item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0)
-            {
-                bool existsInList(List<Point> list, Point testedPoint)
-                {
-                    foreach (Point point in list)
-                    {
-                        if (testedPoint == point)
-                        {
-                            return true;
-                        }
-                    }
+            var grid = new DesignCell[w, h, levels];
 
-                    return false;
+            int CanGoW(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoW; }
+            int CanGoN(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoN; }
+            int CanGoNWS(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoNWS; }
+            int DirectSup(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.DirectSupports; }
+
+            bool InGrid(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h;
+
+            int SlotOf(Multi piece)
+            {
+                // The housing catalog identifies roofs even when tiledata describes
+                // a short surface (e.g. bark roof 9984).
+                if ((piece.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0)
+                {
+                    return 2;
                 }
 
-                if (ValidatePlaceStructure
-                (
-                    foundationItem,
-                    house,
-                    house.GetMultiAt(item.X, item.Y),
-                    minZ - FLOOR_HEIGHT,
-                    maxZ - FLOOR_HEIGHT,
-                    (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_DIRECT_SUPPORT
-                ) || ValidatePlaceStructure
-                (
-                    foundationItem,
-                    house,
-                    house.GetMultiAt(item.X - 1, item.Y),
-                    minZ - FLOOR_HEIGHT,
-                    maxZ - FLOOR_HEIGHT,
-                    (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_DIRECT_SUPPORT | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_CANGO_W)
-                ) || ValidatePlaceStructure
-                (
-                    foundationItem,
-                    house,
-                    house.GetMultiAt(item.X, item.Y - 1),
-                    minZ - FLOOR_HEIGHT,
-                    maxZ - FLOOR_HEIGHT,
-                    (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_DIRECT_SUPPORT | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_CANGO_N)
-                ))
+                // Out-of-range graphics take the empty-entry path (Height 0) used by TileDataLoader.GetStaticTile.
+                if (piece.Graphic >= tiles.Length)
                 {
-                    Point[] table =
-                    {
-                        new Point(-1, 0),
-                        new Point(0, -1),
-                        new Point(1, 0),
-                        new Point(0, 1)
-                    };
-
-                    for (int i = 0; i < 4; i++)
-                    {
-                        var testPoint = new Point(item.X + table[i].X, item.Y + table[i].Y);
-
-                        if (!existsInList(validatedFloors, testPoint))
-                        {
-                            validatedFloors.Add(testPoint);
-                        }
-                    }
-
-                    return true;
+                    return 0;
                 }
 
-                return false;
-            }
+                ref StaticTiles td = ref tiles[piece.Graphic];
 
-
-            if ((item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0)
-            {
-                return true;
-            }
-
-            if ((item.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_STAIR | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FIXTURE)) != 0)
-            {
-                foreach (Multi temp in house.GetMultiAt(item.X, item.Y))
+                if (td.Height < 2 || (td.Flags & TileFlag.Surface) != 0)
                 {
-                    if (temp == item)
-                    {
-                        continue;
-                    }
-
-                    if ((temp.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0 && temp.Z >= minZ && temp.Z < maxZ)
-                    {
-                        if ((temp.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 && (temp.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0)
-                        {
-                            return true;
-                        }
-                    }
+                    return 0;
                 }
 
-                return false;
+                return (td.Flags & TileFlag.Roof) != 0 ? 2 : 1;
             }
 
-
-            (int infoCheck1, int infoCheck2) = SeekPlaceInfo(item.Graphic);
-
-            if (infoCheck1 != -1 && infoCheck2 != -1)
+            // Does neighbour piece "other" brace "me" from direction (dx,dy)?
+            bool AdjPair(ushort me, ushort other, int dx, int dy)
             {
-                CustomHousePlaceInfo info = ObjectsInfo[infoCheck1];
-
-                if (info.CanGoW == 0 && item.X == _bounds.X)
+                if (me == 0 || other == 0)
                 {
                     return false;
                 }
 
-                if (info.CanGoN == 0 && item.Y == _bounds.Y)
+                CustomHousePlaceInfo m = getPlaceInfo(me);
+                CustomHousePlaceInfo o = getPlaceInfo(other);
+
+                if (m == null || o == null)
                 {
                     return false;
                 }
 
-                if (info.CanGoNWS == 0 && item.X == _bounds.X && item.Y == _bounds.Y)
+                if (dx < 0)
                 {
-                    return false;
+                    return (m.AdjUW != 0 && o.AdjUE != 0) || (m.AdjLW != 0 && o.AdjLE != 0);
                 }
 
-                if (info.Bottom == 0)
+                if (dx > 0)
                 {
-                    bool found = false;
+                    return (m.AdjUE != 0 && o.AdjUW != 0) || (m.AdjLE != 0 && o.AdjLW != 0);
+                }
 
-                    if (info.AdjUN != 0)
-                    {
-                        found = ValidatePlaceStructure
-                        (
-                            foundationItem,
-                            house,
-                            house.GetMultiAt(item.X, item.Y + 1),
-                            minZ,
-                            maxZ,
-                            (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_BOTTOM | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_N)
-                        );
-                    }
+                if (dy < 0)
+                {
+                    return (m.AdjUN != 0 && o.AdjUS != 0) || (m.AdjLN != 0 && o.AdjLS != 0);
+                }
 
-                    if (!found && info.AdjUE != 0)
-                    {
-                        found = ValidatePlaceStructure
-                        (
-                            foundationItem,
-                            house,
-                            house.GetMultiAt(item.X - 1, item.Y),
-                            minZ,
-                            maxZ,
-                            (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_BOTTOM | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_E)
-                        );
-                    }
+                return (m.AdjUS != 0 && o.AdjUN != 0) || (m.AdjLS != 0 && o.AdjLN != 0);
+            }
 
-                    if (!found && info.AdjUS != 0)
-                    {
-                        found = ValidatePlaceStructure
-                        (
-                            foundationItem,
-                            house,
-                            house.GetMultiAt(item.X, item.Y - 1),
-                            minZ,
-                            maxZ,
-                            (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_BOTTOM | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_S)
-                        );
-                    }
+            // A wall on the plot edge is only allowed there if its can-go columns permit it.
+            bool EdgeGuard(int x, int y, int l) =>
+                (x != 0 || ((y != 0 || CanGoNWS(grid[0, 0, l].Object) != 0) && CanGoW(grid[0, y, l].Object) != 0))
+                && (y != 0 || CanGoN(grid[x, 0, l].Object) != 0);
 
-                    if (!found && info.AdjUW != 0)
-                    {
-                        found = ValidatePlaceStructure
-                        (
-                            foundationItem,
-                            house,
-                            house.GetMultiAt(item.X + 1, item.Y),
-                            minZ,
-                            maxZ,
-                            (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_BOTTOM | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_W)
-                        );
-                    }
+            // Fill the grid graphics from the placed components.
+            foreach (Multi mm in components)
+            {
+                if (!mm.IsCustom || mm.IsDestroyed || (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW) != 0)
+                {
+                    continue;
+                }
 
-                    if (!found && minZ == foundationItem.Z + 7)
+                // Skip the auto-generated floor-plan helpers: they are not real design
+                // pieces and would drop phantom floors (and locks) under walls.
+                if ((mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) != 0)
+                {
+                    continue;
+                }
+
+                int gx = mm.X - ox;
+                int gy = mm.Y - oy;
+
+                if (!InGrid(gx, gy))
+                {
+                    continue;
+                }
+
+                int l = DesignLevel(mm.Z - baseZ, (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0);
+
+                if (l >= levels)
+                {
+                    continue;
+                }
+
+                ushort gr = mm.Graphic;
+
+                switch (SlotOf(mm))
+                {
+                    case 0:
+                        // Teleporters (0x181D..0x1828) need support like other
+                        // surfaces. They must not disable a wall in the same cell.
+                        grid[gx, gy, l].Floor = gr;
+                        break;
+
+                    case 2:
+                        grid[gx, gy, l].Roof = gr;
+                        break;
+
+                    default:
+                        grid[gx, gy, l].Object = gr;
+                        break;
+                }
+            }
+
+            int[] dx = { -1, 1, 0, 0 };
+            int[] dy = { 0, 0, -1, 1 };
+
+            // Run-length support scan along (dx,dy): walk while the slot piece is present;
+            // on reaching a cell already supported, mark every cell along the run supported.
+            bool Run(int x, int y, int l, int sx, int sy, bool roof)
+            {
+                for (int step = 1; step < 0x13; step++)
+                {
+                    int cx = x + sx * step;
+                    int cy = y + sy * step;
+
+                    if (!InGrid(cx, cy))
                     {
                         return false;
                     }
-                }
 
-                if (info.Top == 0)
-                {
-                    bool found = false;
+                    ref DesignCell c = ref grid[cx, cy, l];
 
-                    if (info.AdjLN != 0)
-                    {
-                        found = ValidatePlaceStructure
-                        (
-                            foundationItem,
-                            house,
-                            house.GetMultiAt(item.X, item.Y + 1),
-                            minZ,
-                            maxZ,
-                            (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_TOP | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_N)
-                        );
-                    }
-
-                    if (!found && info.AdjLE != 0)
-                    {
-                        found = ValidatePlaceStructure
-                        (
-                            foundationItem,
-                            house,
-                            house.GetMultiAt(item.X - 1, item.Y),
-                            minZ,
-                            maxZ,
-                            (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_TOP | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_E)
-                        );
-                    }
-
-                    if (!found && info.AdjLS != 0)
-                    {
-                        found = ValidatePlaceStructure
-                        (
-                            foundationItem,
-                            house,
-                            house.GetMultiAt(item.X, item.Y - 1),
-                            minZ,
-                            maxZ,
-                            (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_TOP | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_S)
-                        );
-                    }
-
-                    if (!found && info.AdjLW != 0)
-                    {
-                        found = ValidatePlaceStructure
-                        (
-                            foundationItem,
-                            house,
-                            house.GetMultiAt(item.X + 1, item.Y),
-                            minZ,
-                            maxZ,
-                            (int) (CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_TOP | CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_W)
-                        );
-                    }
-
-                    if (!found && minZ == foundationItem.Z + 7)
+                    if ((roof ? c.Roof : c.Floor) == 0)
                     {
                         return false;
                     }
-                }
 
-            }
-
-            if (minZ > foundationItem.Z + 7)
-            {
-                int belowMinZ = minZ - FLOOR_HEIGHT;
-
-                // 1) Check same position on the floor below for wall-type support.
-                bool foundAnyWallBelow = false;
-                bool hasFloorTileBelow = false;
-
-                foreach (Multi below in house.GetMultiAt(item.X, item.Y))
-                {
-                    if (below.IsCustom && below.Z >= belowMinZ && below.Z < minZ)
+                    if (c.Support || (roof ? c.RoofSupport : c.FloorSupport))
                     {
-                        if ((below.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR) != 0 &&
-                            (below.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) == 0)
+                        for (int k = 1; k <= step; k++)
                         {
-                            hasFloorTileBelow = true;
-                        }
+                            ref DesignCell run = ref grid[x + sx * k, y + sy * k, l];
 
-                        if ((below.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR |
-                                           CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_STAIR |
-                                           CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF |
-                                           CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FIXTURE |
-                                           CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL)) == 0)
-                        {
-                            foundAnyWallBelow = true;
-
-                            if ((below.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0)
+                            if (roof)
                             {
-                                return true;
+                                run.RoofSupport = true;
+                            }
+                            else
+                            {
+                                run.FloorSupport = true;
+                            }
+                        }
+
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            bool FloorRun(int x, int y, int l) =>
+                Run(x, y, l, 0, 1, false) | Run(x, y, l, 1, 0, false) | Run(x, y, l, -1, 0, false) | Run(x, y, l, 0, -1, false);
+
+            bool RoofRun(int x, int y, int l) =>
+                Run(x, y, l, 0, 1, true) | Run(x, y, l, 1, 0, true) | Run(x, y, l, -1, 0, true) | Run(x, y, l, 0, -1, true);
+
+            // Spread support from a supported piece below into this level's neighbourhood.
+            void Spread(int x, int y, int l)
+            {
+                grid[x, y, l].Support = true;
+
+                ushort below = l >= 1 ? grid[x, y, l - 1].Object : (ushort)0;
+                bool handled = false;
+
+                if (InGrid(x + 1, y) && CanGoW(below) != 0)
+                {
+                    grid[x + 1, y, l].FloorSupport = true;
+                    grid[x + 1, y, l].RoofSupport = true;
+                    handled = true;
+                }
+
+                if (!handled && InGrid(x, y + 1) && CanGoN(below) != 0)
+                {
+                    grid[x, y + 1, l].FloorSupport = true;
+                    grid[x, y + 1, l].RoofSupport = true;
+                }
+
+                if (grid[x, y, l].Floor != 0)
+                {
+                    if (InGrid(x + 1, y)) grid[x + 1, y, l].FloorSupport = true;
+                    if (InGrid(x - 1, y)) grid[x - 1, y, l].FloorSupport = true;
+                    if (InGrid(x, y + 1)) grid[x, y + 1, l].FloorSupport = true;
+                    if (InGrid(x, y - 1)) grid[x, y - 1, l].FloorSupport = true;
+                }
+
+                if (grid[x, y, l].Roof != 0)
+                {
+                    for (int nx = x - 1; nx <= x + 1; nx++)
+                    {
+                        for (int ny = y - 1; ny <= y + 1; ny++)
+                        {
+                            if ((nx != x || ny != y) && InGrid(nx, ny))
+                            {
+                                grid[nx, ny, l].RoofSupport = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (int l = 0; l < levels; l++)
+            {
+                // Reset working state; ground cells start braced by the foundation.
+                for (int x = 0; x < w; x++)
+                {
+                    for (int y = 0; y < h; y++)
+                    {
+                        ref DesignCell c = ref grid[x, y, l];
+                        c.Visited = false;
+                        c.Support = false;
+                        c.FloorSupport = false;
+                        c.RoofSupport = false;
+                        c.FloorLegal = false;
+                        c.RoofLegal = false;
+                        c.ObjectLegal = 0;
+
+                        if (l == 0)
+                        {
+                            c.Support = true;
+                            c.FloorSupport = true;
+                            c.RoofSupport = true;
+                        }
+                    }
+                }
+
+                // Push support up from a legal supporting wall on the floor below.
+                for (int x = 0; x < w; x++)
+                {
+                    for (int y = 0; y < h; y++)
+                    {
+                        if (l == 0)
+                        {
+                            ref DesignCell c = ref grid[x, y, l];
+                            c.Visited = true;
+                            c.Support = true;
+                            c.FloorSupport = true;
+                            c.RoofSupport = true;
+                        }
+                        else
+                        {
+                            ref DesignCell below = ref grid[x, y, l - 1];
+
+                            if (DirectSup(below.Object) != 0 && below.ObjectLegal != 0)
+                            {
+                                Spread(x, y, l);
                             }
                         }
                     }
                 }
 
-                if (foundAnyWallBelow)
-                {
-                    return false;
-                }
+                // Flow floor/roof support along runs until nothing new is reached.
+                bool changed;
 
-                // 2) No wall at same position below. If there's a floor tile below,
-                //    check ±1 adjacent positions on the floor below for wall support.
-                if (hasFloorTileBelow)
+                do
                 {
-                    int[] adx = { -1, 1, 0, 0 };
-                    int[] ady = { 0, 0, -1, 1 };
+                    changed = false;
 
-                    for (int d = 0; d < 4; d++)
+                    for (int x = 0; x < w; x++)
                     {
-                        foreach (Multi adj in house.GetMultiAt(item.X + adx[d], item.Y + ady[d]))
+                        for (int y = 0; y < h; y++)
                         {
-                            if (adj.IsCustom &&
-                                adj.Z >= belowMinZ && adj.Z < minZ &&
-                                (adj.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR |
-                                             CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_STAIR |
-                                             CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF |
-                                             CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FIXTURE |
-                                             CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL)) == 0 &&
-                                (adj.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0)
+                            ref DesignCell c = ref grid[x, y, l];
+
+                            if (l == 0)
                             {
-                                return true;
+                                c.Visited = true;
+                                c.Support = true;
+                                c.FloorSupport = true;
+                                c.RoofSupport = true;
+                            }
+                            else if (!c.Visited)
+                            {
+                                if ((!c.FloorSupport && !c.Support) || c.Floor == 0)
+                                {
+                                    if (c.RoofSupport && c.Roof != 0)
+                                    {
+                                        changed |= RoofRun(x, y, l);
+                                        c.Visited = true;
+                                    }
+                                }
+                                else
+                                {
+                                    changed |= FloorRun(x, y, l);
+
+                                    if (c.Roof != 0)
+                                    {
+                                        changed |= RoofRun(x, y, l);
+                                    }
+
+                                    c.Visited = true;
+                                }
                             }
                         }
                     }
                 }
+                while (changed);
 
-                // 3) No below-support. Check if there's a validated same-floor wall
-                //    neighbor (propagation from walls that do have below-support).
-                int[] dx = { -1, 1, 0, 0 };
-                int[] dy = { 0, 0, -1, 1 };
-
-                for (int d = 0; d < 4; d++)
+                // Floor legal: a floor (not on the plot edge) backed by support.
+                for (int x = 1; x < w; x++)
                 {
-                    foreach (Multi neighbor in house.GetMultiAt(item.X + dx[d], item.Y + dy[d]))
+                    for (int y = 1; y < h; y++)
                     {
-                        if (neighbor.IsCustom &&
-                            neighbor.Z >= minZ && neighbor.Z < maxZ &&
-                            (neighbor.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR |
-                                              CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_STAIR |
-                                              CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF |
-                                              CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FIXTURE |
-                                              CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL)) == 0 &&
-                            (neighbor.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) != 0 &&
-                            (neighbor.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0)
+                        ref DesignCell c = ref grid[x, y, l];
+
+                        if (c.Floor == 0)
                         {
-                            return true;
+                            continue;
+                        }
+
+                        if (l == levels - 1 && c.Floor < tiles.Length)
+                        {
+                            ref StaticTiles td = ref tiles[c.Floor];
+
+                            if (td.Height >= 2 && (td.Flags & TileFlag.Surface) != 0)
+                            {
+                                continue;
+                            }
+                        }
+
+                        if (l == 0 || c.Support || c.FloorSupport)
+                        {
+                            c.FloorLegal = true;
                         }
                     }
                 }
 
-                return false;
-            }
-
-            return true;
-        }
-
-        /// <summary>
-        /// Validates the structural integrity of a group of multi components.
-        /// This method checks if components have proper support based on their type and placement rules.
-        /// </summary>
-        /// <param name="foundationItem">The house foundation item.</param>
-        /// <param name="house">The house object.</param>
-        /// <param name="multi">The collection of multi components to validate.</param>
-        /// <param name="minZ">The floor's minimum Z.</param>
-        /// <param name="maxZ">The floor's maximum Z.</param>
-        /// <param name="flags">Validation flags that define what kind of support is being checked.</param>
-        /// <returns>True if the structure is valid according to the provided flags; otherwise, false.</returns>
-        public bool ValidatePlaceStructure
-        (
-            Item foundationItem,
-            House house,
-            IEnumerable<Multi> multi,
-            int minZ,
-            int maxZ,
-            int flags
-        )
-        {
-            if (house == null)
-            {
-                return false;
-            }
-
-            var validatedFloors = new List<Point>();
-            foreach (Multi item in multi)
-            {
-                validatedFloors.Clear();
-
-                if (item.IsCustom && (item.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FLOOR | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_STAIR | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_FIXTURE)) == 0 && item.Z >= minZ && item.Z < maxZ)
+                // Roof legal.
+                for (int x = 0; x < w; x++)
                 {
-                    (int info1, int info2) = SeekPlaceInfo(item.Graphic);
-
-                    if (info1 != -1 && info2 != -1)
+                    for (int y = 0; y < h; y++)
                     {
-                        CustomHousePlaceInfo info = ObjectsInfo[info1];
+                        ref DesignCell c = ref grid[x, y, l];
 
-                        if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_DIRECT_SUPPORT) != 0)
+                        if (c.Roof != 0 && (l == 0 || c.Support || c.RoofSupport || c.FloorLegal))
                         {
-                            if ((item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) != 0 || info.DirectSupports == 0)
+                            c.RoofLegal = true;
+                        }
+                    }
+                }
+
+                // Object/wall legal: braced by support, an underlying floor, or a can-go
+                // neighbour floor.
+                for (int x = 0; x < w; x++)
+                {
+                    for (int y = 0; y < h; y++)
+                    {
+                        if (!EdgeGuard(x, y, l))
+                        {
+                            continue;
+                        }
+
+                        ref DesignCell c = ref grid[x, y, l];
+                        CustomHousePlaceInfo objectInfo = getPlaceInfo(c.Object);
+
+                        if (objectInfo == null)
+                        {
+                            // Keep the ground-story fallback when suppinfo.txt lacks this wall.
+                            if (l == 0)
+                            {
+                                c.ObjectLegal = 1;
+                            }
+
+                            continue;
+                        }
+
+                        if (objectInfo.Bottom == 0)
+                        {
+                            continue;
+                        }
+
+                        bool ok = c.Support || c.FloorLegal
+                            || (objectInfo.CanGoN != 0 && InGrid(x, y + 1) && grid[x, y + 1, l].FloorLegal)
+                            || (objectInfo.CanGoW != 0 && InGrid(x + 1, y) && grid[x + 1, y, l].FloorLegal)
+                            || (objectInfo.CanGoNWS != 0 && InGrid(x + 1, y + 1) && grid[x + 1, y + 1, l].FloorLegal);
+
+                        if (ok)
+                        {
+                            c.ObjectLegal = 1;
+                        }
+                    }
+                }
+
+                // Object/wall legal by adjacency to an already-legal lower-rank neighbour.
+                for (int x = 0; x < w; x++)
+                {
+                    for (int y = 0; y < h; y++)
+                    {
+                        if (!EdgeGuard(x, y, l))
+                        {
+                            continue;
+                        }
+
+                        ref DesignCell c = ref grid[x, y, l];
+
+                        if (c.Object == 0 || c.ObjectLegal != 0)
+                        {
+                            continue;
+                        }
+
+                        const byte rank = 2;
+
+                        for (int d = 0; d < 4; d++)
+                        {
+                            int nx = x + dx[d];
+                            int ny = y + dy[d];
+
+                            if (!InGrid(nx, ny))
                             {
                                 continue;
                             }
 
-                            if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_CANGO_W) != 0)
+                            DesignCell n = grid[nx, ny, l];
+
+                            if (n.ObjectLegal != 0 && n.ObjectLegal < rank && AdjPair(c.Object, n.Object, dx[d], dy[d]))
                             {
-                                if (info.CanGoW != 0)
-                                {
-                                    return true;
-                                }
-                            }
-                            else if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_CANGO_N) != 0)
-                            {
-                                if (info.CanGoN != 0)
-                                {
-                                    return true;
-                                }
-                            }
-                            else
-                            {
-                                return true;
-                            }
-                        }
-                        else if (((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_BOTTOM) != 0 && info.Bottom != 0) || ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_TOP) != 0 && info.Top != 0))
-                        {
-                            if ((item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE) == 0)
-                            {
-                                item.State |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE;
-
-                                if (!ValidateItemPlace
-                                (
-                                    foundationItem,
-                                    item,
-                                    minZ,
-                                    maxZ,
-                                    validatedFloors
-                                ))
-                                {
-                                    item.State = item.State | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE;
-                                }
-                                else
-                                {
-                                    item.State = item.State | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE;
-                                }
-                            }
-
-                            if ((item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0)
-                            {
-                                if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_BOTTOM) != 0)
-                                {
-                                    if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_N) != 0 && info.AdjUN != 0)
-                                    {
-                                        return true;
-                                    }
-
-                                    if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_E) != 0 && info.AdjUE != 0)
-                                    {
-                                        return true;
-                                    }
-
-                                    if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_S) != 0 && info.AdjUS != 0)
-                                    {
-                                        return true;
-                                    }
-
-                                    if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_W) != 0 && info.AdjUW != 0)
-                                    {
-                                        return true;
-                                    }
-                                }
-                                else
-                                {
-                                    if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_N) != 0 && info.AdjLN != 0)
-                                    {
-                                        return true;
-                                    }
-
-                                    if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_E) != 0 && info.AdjLE != 0)
-                                    {
-                                        return true;
-                                    }
-
-                                    if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_S) != 0 && info.AdjLS != 0)
-                                    {
-                                        return true;
-                                    }
-
-                                    if ((flags & (int) CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS.CHVCF_W) != 0 && info.AdjLW != 0)
-                                    {
-                                        return true;
-                                    }
-                                }
+                                c.ObjectLegal = rank;
+                                break;
                             }
                         }
                     }
                 }
             }
 
-            return false;
+            // Write the settled legality back onto each piece.
+            foreach (Multi mm in components)
+            {
+                if (!mm.IsCustom || mm.IsDestroyed || (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW) != 0)
+                {
+                    continue;
+                }
+
+                mm.State &= ~(CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE);
+                mm.State |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_VALIDATED_PLACE;
+
+                if ((mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) != 0)
+                {
+                    continue;
+                }
+
+                int gx = mm.X - ox;
+                int gy = mm.Y - oy;
+
+                if (!InGrid(gx, gy))
+                {
+                    continue;
+                }
+
+                int l = DesignLevel(mm.Z - baseZ, (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0);
+
+                if (l >= levels)
+                {
+                    continue;
+                }
+
+                ref DesignCell cell = ref grid[gx, gy, l];
+
+                bool legal = SlotOf(mm) switch
+                {
+                    0 => cell.FloorLegal,
+                    2 => cell.RoofLegal,
+                    _ => cell.ObjectLegal != 0,
+                };
+
+                if (!legal)
+                {
+                    mm.State |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE;
+                }
+            }
         }
+
+        /// <summary>
+        /// Refreshes design legality and reports the first advisory support warning, if any.
+        /// </summary>
+        /// <param name="message">Warning or blocking error to display; null when the design is clean.</param>
+        /// <returns>False when missing house data or invalid plot dimensions block the commit.</returns>
+        public bool CanRequestCommit(out string message)
+        {
+            Item foundationItem = _world.Items.Get(Serial);
+
+            if (foundationItem == null || !_world.HouseManager.TryGetHouse(Serial, out House house))
+            {
+                message = TazLang.Get("house_customization_data_unavailable", "House data is unavailable. Synchronize the design and try again.");
+                return false;
+            }
+
+            Rectangle plot = GetPlot(_bounds);
+
+            if (plot.Width < 2 || plot.Width > 32 || plot.Height < 2 || plot.Height > 32 || FloorCount < 1 || FloorCount > 4)
+            {
+                InitializeHouse();
+                plot = GetPlot(_bounds);
+            }
+
+            if (plot.Width < 2 || plot.Width > 32 || plot.Height < 2 || plot.Height > 32 || FloorCount < 1 || FloorCount > 4)
+            {
+                message = TazLang.Get("house_customization_invalid_plot", "Invalid plot dimensions. Synchronize the design and try again.");
+                return false;
+            }
+
+            GenerateFloorPlace();
+
+            message = GetSupportWarning(house.Components, plot, foundationItem.Z, static item =>
+            {
+                int label = (item.Graphic < 0x4000 ? 1020000 : 1078872) + item.Graphic;
+                return Client.Game.UO.FileManager.Clilocs.GetString(label, item.Name ?? string.Empty);
+            });
+
+            return true;
+        }
+
+        /// <summary>
+        /// Builds the advisory warning naming the first piece flagged as unsupported.
+        /// </summary>
+        /// <param name="components">House components to inspect.</param>
+        /// <param name="plot">Buildable plot used to convert coordinates to one-based tile positions.</param>
+        /// <param name="foundationZ">Foundation item Z, used to derive the story number.</param>
+        /// <param name="getTileName">Resolves a piece's display name.</param>
+        /// <returns>The warning text, or null when no piece is flagged.</returns>
+        internal static string GetSupportWarning(IEnumerable<Multi> components, Rectangle plot, int foundationZ,
+            Func<Multi, string> getTileName)
+        {
+            // The server owns the working design. Local support checks are advisory.
+            foreach (Multi item in components)
+            {
+                if (!item.IsCustom || item.IsDestroyed ||
+                    (item.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL |
+                                   CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW)) != 0 ||
+                    (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0)
+                {
+                    continue;
+                }
+
+                int story = 1 + DesignLevel(item.Z - foundationZ - 7, (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0);
+                string name = getTileName(item);
+                string tile = string.IsNullOrWhiteSpace(name)
+                    ? $"0x{item.Graphic:X4}"
+                    : $"{StringHelper.GetPluralAdjustedString(name.Trim())} (0x{item.Graphic:X4})";
+
+                return TazLang.GetEx(
+                    "house_customization_support_warning",
+                    "Check support for {3} on story {0}, tile ({1}, {2}) from the northwest corner. Requesting server confirmation.",
+                    new[]
+                    {
+                        story.ToString(),
+                        (item.X - plot.X + 1).ToString(),
+                        (item.Y - plot.Y + 1).ToString(),
+                        tile
+                    }
+                );
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Returns whether a perimeter guide tile should be drawn for the active wall selection.
+        /// </summary>
+        /// <param name="tile">The generated perimeter guide tile.</param>
+        /// <returns>True when the guide sits on the active story and an edge the selected wall can use.</returns>
+        internal bool ShowPerimeterGuide(Multi tile) =>
+            SelectedGraphic != 0 && State == CUSTOM_HOUSE_GUMP_STATE.CHGS_WALL &&
+            tile.Z == MinHouseZ + (CurrentFloor - 1) * FLOOR_HEIGHT &&
+            AllowsEdge(_selectedInfo, tile.X == _bounds.X, tile.Y == _bounds.Y);
+
+        /// <summary>
+        /// Returns whether a wall graphic may sit on the given plot edges.
+        /// </summary>
+        /// <param name="info">Support info for the selected wall, or null when unrestricted.</param>
+        /// <param name="west">Whether the cell is on the west edge.</param>
+        /// <param name="north">Whether the cell is on the north edge.</param>
+        /// <returns>True when the wall can be placed on those edges.</returns>
+        internal static bool AllowsEdge(CustomHousePlaceInfo info, bool west, bool north) =>
+            info == null || ((!west || info.CanGoW != 0) && (!north || info.CanGoN != 0) &&
+                             (!west || !north || info.CanGoNWS != 0));
 
         private void ParseFile<T>(List<T> list, string path) where T : CustomHouseObject, new()
         {
@@ -2416,20 +2271,7 @@ namespace ClassicUO.Game.Managers
         CHMOF_INCORRECT_PLACE = 0x100,
 
         CHMOF_DONT_REMOVE = 0x200,
-        CHMOF_PREVIEW = 0x400
-    }
-
-    [Flags]
-    public enum CUSTOM_HOUSE_VALIDATE_CHECK_FLAGS
-    {
-        CHVCF_TOP = 0x01,
-        CHVCF_BOTTOM = 0x02,
-        CHVCF_N = 0x04,
-        CHVCF_E = 0x08,
-        CHVCF_S = 0x10,
-        CHVCF_W = 0x20,
-        CHVCF_DIRECT_SUPPORT = 0x40,
-        CHVCF_CANGO_W = 0x80,
-        CHVCF_CANGO_N = 0x100
+        CHMOF_PREVIEW = 0x400,
+        CHMOF_PERIMETER = 0x800
     }
 }

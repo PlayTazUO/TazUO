@@ -74,13 +74,107 @@ namespace ClassicUO.Game.UI.Gumps
             var _menuHit = new HitBox(Width - 26, 1, 25, 16, alpha: 0f);
             Add(_menuHit);
             _menuHit.SetTooltip("Open paperdoll menu");
+
+            var menu = new ContextMenuControl(this);
+            menu.Add(new ContextMenuItemEntry("Preview", () =>
+            {
+                UIManager.GetGump<CharacterPreview>()?.Dispose();
+                UIManager.Add(new CharacterPreview(world, localSerial) { X = 100, Y = 100 });
+            }));
+            menu.Add(new ContextMenuItemEntry("Help", () => GameActions.RequestHelp()));
+            menu.Add(new ContextMenuItemEntry("Options", () => GameActions.OpenSettings(world)));
+            menu.Add(new ContextMenuItemEntry("Log Out", () => Client.Game.GetScene<GameScene>()?.RequestQuitGame()));
+            menu.Add(new ContextMenuItemEntry("Quests", () => GameActions.RequestQuestMenu(world)));
+            menu.Add(new ContextMenuItemEntry("Skills", () => GameActions.OpenSkills(world)));
+            menu.Add(new ContextMenuItemEntry("Guild", () => GameActions.OpenGuildGump(world)));
+            menu.Add(new ContextMenuItemEntry("Peace/War", () => GameActions.ToggleWarMode(world.Player)));
+            menu.Add(new ContextMenuItemEntry("Durability Tracker", () =>
+            {
+                UIManager.GetGump<DurabilitysGump>()?.Dispose();
+                UIManager.Add(new DurabilitysGump(world, localSerial));
+            }));
+            menu.Add(new ContextMenuItemEntry("Status", () =>
+            {
+                if (localSerial == world.Player)
+                {
+                    UIManager.GetGump<BaseHealthBarGump>(localSerial)?.Dispose();
+
+                    var status = StatusGumpBase.GetStatusGump();
+
+                    if (status == null)
+                    {
+                        UIManager.Add(StatusGumpBase.AddStatusGump(world, ProfileManager.CurrentProfile.StatusGumpPosition.X, ProfileManager.CurrentProfile.StatusGumpPosition.Y));
+                    }
+                    else
+                    {
+                        status.BringOnTop();
+                    }
+                }
+                else
+                {
+                    if (UIManager.GetGump<BaseHealthBarGump>(localSerial) != null)
+                    {
+                        return;
+                    }
+
+                    if (ProfileManager.CurrentProfile.CustomBarsToggled)
+                    {
+                        var bounds = new Rectangle(0, 0, HealthBarGumpCustom.HPB_WIDTH, HealthBarGumpCustom.HPB_HEIGHT_SINGLELINE);
+
+                        UIManager.Add
+                        (
+                            new HealthBarGumpCustom(world, localSerial)
+                            {
+                                X = Mouse.Position.X - (bounds.Width >> 1),
+                                Y = Mouse.Position.Y - 5
+                            }
+                        );
+                    }
+                    else
+                    {
+                        Rectangle bounds = Client.Game.UO.Gumps.GetGump(0x0804).UV;
+
+                        UIManager.Add
+                        (
+                            new HealthBarGump(world, localSerial)
+                            {
+                                X = Mouse.Position.X - (bounds.Width >> 1),
+                                Y = Mouse.Position.Y - 5
+                            }
+                        );
+                    }
+                }
+            }));
+            menu.Add(new ContextMenuItemEntry("Party", () =>
+            {
+                PartyGump party = UIManager.GetGump<PartyGump>();
+
+                if (party == null)
+                {
+                    int x = Math.Max(0, ScaleHelper.LogicalWindowWidth / 2 - 272);
+                    int y = Math.Max(0, ScaleHelper.LogicalWindowHeight / 2 - 240);
+                    UIManager.Add(new PartyGump(world, x, y, World.Party.CanLoot));
+                }
+                else
+                {
+                    party.BringOnTop();
+                }
+            }));
+            menu.Add(new ContextMenuItemEntry("Profile", () => GameActions.RequestProfile(localSerial)));
+            menu.Add(new ContextMenuItemEntry("Abilities", () =>
+            {
+                if (UIManager.GetGump<RacialAbilitiesBookGump>() == null)
+                {
+                    UIManager.Add(new RacialAbilitiesBookGump(world, 100, 100));
+                }
+            }));
+            menu.Add(new ContextMenuItemEntry("Weapon abilities", () => GameActions.OpenAbilitiesBook(world)));
+
+            _menuHit.ContextMenu = menu;
             _menuHit.MouseUp += (sender, e) =>
             {
                 if (e.Button == MouseButtonType.Left)
-                {
-                    UIManager.GetGump<MenuGump>()?.Dispose();
-                    UIManager.Add(new MenuGump(world, Mouse.Position.X - 145, Mouse.Position.Y - 5, localSerial));
-                }
+                    menu.Show();
             };
 
             #region SET UP ITEM SLOTS
@@ -517,9 +611,9 @@ namespace ClassicUO.Game.UI.Gumps
                 this.item = item;
             }
 
-            private static ushort GetAnimID(ushort graphic, ushort animID, bool isfemale)
+            private static uint GetAnimID(ushort graphic, ushort animID, bool isfemale)
             {
-                int offset = isfemale ? Constants.FEMALE_GUMP_OFFSET : Constants.MALE_GUMP_OFFSET;
+                uint offset = PaperDollInteractable.GetEquipGumpOffset(isfemale);
 
                 if (Client.Game.UO.Version >= Utility.ClientVersion.CV_7000 && animID == 0x03CA                          // graphic for dead shroud
                                                             && (graphic == 0x02B7 || graphic == 0x02B6)) // dead gargoyle graphics
@@ -529,28 +623,21 @@ namespace ClassicUO.Game.UI.Gumps
 
                 Client.Game.UO.Animations.ConvertBodyIfNeeded(ref graphic);
 
-                if (Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(graphic, out Dictionary<ushort, EquipConvData> dict))
+                uint anim = animID;
+
+                if (Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(graphic, out Dictionary<ushort, EquipConvData> dict)
+                    && dict.TryGetValue(animID, out EquipConvData data))
                 {
-                    if (dict.TryGetValue(animID, out EquipConvData data))
-                    {
-                        if (data.Gump > Constants.MALE_GUMP_OFFSET)
-                        {
-                            animID = (ushort)(data.Gump >= Constants.FEMALE_GUMP_OFFSET ? data.Gump - Constants.FEMALE_GUMP_OFFSET : data.Gump - Constants.MALE_GUMP_OFFSET);
-                        }
-                        else
-                        {
-                            animID = data.Gump;
-                        }
-                    }
+                    anim = PaperDollInteractable.GetEquipConvAnimID(data);
                 }
 
-                if (animID + offset > GumpsLoader.MAX_GUMP_DATA_INDEX_COUNT || Client.Game.UO.Gumps.GetGump((ushort)(animID + offset)).Texture == null)
+                if (anim + offset >= GumpsLoader.MAX_GUMP_DATA_INDEX_COUNT || Client.Game.UO.Gumps.GetGump(anim + offset).Texture == null)
                 {
                     // inverse
-                    offset = isfemale ? Constants.MALE_GUMP_OFFSET : Constants.FEMALE_GUMP_OFFSET;
+                    offset = PaperDollInteractable.GetEquipGumpOffset(!isfemale);
                 }
 
-                return (ushort)(animID + offset);
+                return anim + offset;
             }
 
             public override bool Draw(UltimaBatcher2D batcher, int x, int y)
@@ -633,242 +720,6 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             public override bool Contains(int x, int y) => true;
-        }
-
-        private class MenuButton : Control
-        {
-            public MenuButton(int width, uint hue, float alpha, string tooltip = "")
-            {
-                Width = width;
-                Height = 16;
-                AcceptMouseInput = true;
-                var _ = new Area() { Width = Width, Height = Height, AcceptMouseInput = false };
-
-                Add(_);
-                Add(new Line(2, 2, Width - 4, 2, hue) { Alpha = alpha, AcceptMouseInput = false });
-                Add(new Line(2, 7, Width - 4, 2, hue) { Alpha = alpha, AcceptMouseInput = false });
-                Add(new Line(2, 12, Width - 4, 2, hue) { Alpha = alpha, AcceptMouseInput = false });
-                SetTooltip(tooltip);
-                //_.SetTooltip(tooltip);
-            }
-
-            public override bool Contains(int x, int y) => true;
-        }
-
-        private class MenuGump : Gump
-        {
-            public MenuGump(World world, int x, int y, uint localSerial) : base(world, localSerial, 0)
-            {
-                X = x;
-                Y = y;
-                Width = 150;
-                Height = 281;
-                AcceptMouseInput = true;
-
-                Add(new AlphaBlendControl(0.85f) { Width = Width, Height = Height, AcceptMouseInput = false });
-
-                int i = 1;
-
-                var preview = new NiceButton(1, 1, Width - 2, 20, ButtonAction.Activate, "Preview");
-                preview.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        UIManager.GetGump<CharacterPreview>()?.Dispose();
-                        UIManager.Add(new CharacterPreview(world, localSerial) { X = 100, Y = 100 });
-                    }
-                };
-                Add(preview);
-
-                var help = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Help");
-                help.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        GameActions.RequestHelp();
-                    }
-                };
-                Add(help);
-
-                var options = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Options");
-                options.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        GameActions.OpenSettings(world);
-                    }
-                };
-                Add(options);
-
-                var logout = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Log Out");
-                logout.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        Client.Game.GetScene<GameScene>()?.RequestQuitGame();
-                    }
-                };
-                Add(logout);
-
-                var quests = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Quests");
-                quests.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        GameActions.RequestQuestMenu(world);
-                    }
-                };
-                Add(quests);
-
-                var skills = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Skills");
-                skills.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        GameActions.OpenSkills(world);
-                    }
-                };
-                Add(skills);
-
-                var guild = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Guild");
-                guild.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        GameActions.OpenGuildGump(world);
-                    }
-                };
-                Add(guild);
-
-                var peace = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Peace/War");
-                peace.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        GameActions.ToggleWarMode(world.Player);
-                    }
-                };
-                Add(peace);
-
-                var durability = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Durability Tracker");
-                durability.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        UIManager.GetGump<DurabilitysGump>()?.Dispose();
-                        UIManager.Add(new DurabilitysGump(world, LocalSerial));
-                    }
-                };
-                Add(durability);
-
-                var status = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Status");
-                status.MouseUp += (s, e) =>
-                {
-                    if (e.Button == MouseButtonType.Left)
-                    {
-                        if (LocalSerial == World.Player)
-                        {
-                            UIManager.GetGump<BaseHealthBarGump>(LocalSerial)?.Dispose();
-
-                            var status = StatusGumpBase.GetStatusGump();
-
-                            if (status == null)
-                            {
-                                UIManager.Add(StatusGumpBase.AddStatusGump(world, ProfileManager.CurrentProfile.StatusGumpPosition.X, ProfileManager.CurrentProfile.StatusGumpPosition.Y));
-                            }
-                            else
-                            {
-                                status.BringOnTop();
-                            }
-                        }
-                        else
-                        {
-                            if (UIManager.GetGump<BaseHealthBarGump>(LocalSerial) != null)
-                            {
-                                return;
-                            }
-
-                            if (ProfileManager.CurrentProfile.CustomBarsToggled)
-                            {
-                                var bounds = new Rectangle(0, 0, HealthBarGumpCustom.HPB_WIDTH, HealthBarGumpCustom.HPB_HEIGHT_SINGLELINE);
-
-                                UIManager.Add
-                                (
-                                    new HealthBarGumpCustom(world, LocalSerial)
-                                    {
-                                        X = Mouse.Position.X - (bounds.Width >> 1),
-                                        Y = Mouse.Position.Y - 5
-                                    }
-                                );
-                            }
-                            else
-                            {
-                                Rectangle bounds = Client.Game.UO.Gumps.GetGump(0x0804).UV;
-
-                                UIManager.Add
-                                (
-                                    new HealthBarGump(world, LocalSerial)
-                                    {
-                                        X = Mouse.Position.X - (bounds.Width >> 1),
-                                        Y = Mouse.Position.Y - 5
-                                    }
-                                );
-                            }
-                        }
-                    }
-                };
-                Add(status);
-
-                var party = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Party");
-                party.MouseUp += (s, e) =>
-                {
-                    PartyGump party = UIManager.GetGump<PartyGump>();
-
-                    if (party == null)
-                    {
-                        int x = Math.Max(0, ScaleHelper.LogicalWindowWidth / 2 - 272);
-                        int y = Math.Max(0, ScaleHelper.LogicalWindowHeight / 2 - 240);
-                        UIManager.Add(new PartyGump(world, x, y, World.Party.CanLoot));
-                    }
-                    else
-                    {
-                        party.BringOnTop();
-                    }
-                };
-                Add(party);
-
-                var profileEditor = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Profile");
-                profileEditor.MouseUp += (s, e) =>
-                {
-                    GameActions.RequestProfile(LocalSerial);
-                };
-                Add(profileEditor);
-
-                var abilities = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Abilities");
-                abilities.MouseUp += (s, e) =>
-                {
-                    if (UIManager.GetGump<RacialAbilitiesBookGump>() == null)
-                    {
-                        UIManager.Add(new RacialAbilitiesBookGump(world, 100, 100));
-                    }
-                };
-                Add(abilities);
-
-                var weaponAbilities = new NiceButton(1, 1 + 20 * i++, Width - 2, 20, ButtonAction.Activate, "Weapon abilities");
-                weaponAbilities.MouseUp += (s, e) =>
-                {
-                    GameActions.OpenAbilitiesBook(world);
-                };
-                Add(weaponAbilities);
-
-                Add(new SimpleBorder() { Width = Width, Height = Height });
-            }
-
-            protected override void OnMouseExit(int x, int y)
-            {
-                base.OnMouseExit(x, y);
-                Dispose();
-            }
         }
 
         private class CharacterPreview : Gump

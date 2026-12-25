@@ -26,18 +26,10 @@ namespace ClassicUO.Game.UI
         private const int MAX_LINE_LENGTH = 100;
         private const uint REFRESH_INTERVAL = 100;
 
-        private readonly World _world;
-
         private string _text = string.Empty;
         private Preview _preview;
         private object _target;
         private uint _nextRefresh;
-
-        /// <param name="world">World used to resolve entity names from the OPL for the hovered object.</param>
-        public DebugHoverTooltip(World world)
-        {
-            _world = world;
-        }
 
         /// <summary>
         /// Draws the hover panel beside the cursor. No-op unless <see cref="CUOEnviroment.Debug"/> is set.
@@ -175,7 +167,7 @@ namespace ClassicUO.Game.UI
             {
                 case Mobile mobile:
                     sb.Append($"Mobile  0x{mobile.Serial:X8}\n");
-                    AppendName(sb, mobile.Serial);
+                    AppendName(sb, mobile);
                     sb.Append($"Graphic: 0x{mobile.Graphic:X4}  Anim: 0x{mobile.GetGraphicForAnimation():X4}\n");
                     sb.Append($"Notoriety: {mobile.NotorietyFlag}  Flags: {mobile.Flags}\n");
                     sb.Append($"HP: {mobile.Hits}/{mobile.HitsMax}  Mana: {mobile.Mana}/{mobile.ManaMax}  Stam: {mobile.Stamina}/{mobile.StaminaMax}\n");
@@ -187,7 +179,7 @@ namespace ClassicUO.Game.UI
 
                 case Item item:
                     sb.Append($"Item  0x{item.Serial:X8}\n");
-                    AppendName(sb, item.Serial);
+                    AppendName(sb, item);
                     sb.Append($"Graphic: 0x{item.Graphic:X4}  Hue: 0x{item.Hue:X4}  Amount: {item.Amount}\n");
                     sb.Append($"Layer: {item.Layer}  Container: 0x{item.Container:X8}\n");
                     sb.Append($"Flags: {item.Flags}  HP: {item.Hits}/{item.HitsMax}\n");
@@ -361,9 +353,11 @@ namespace ClassicUO.Game.UI
             return sb.ToString();
         }
 
-        private void AppendName(StringBuilder sb, uint serial)
+        private static void AppendName(StringBuilder sb, Entity entity)
         {
-            if (_world.OPL.TryGetNameAndData(serial, out string name, out _) && !string.IsNullOrEmpty(name))
+            string name = entity.OPL?.Name;
+
+            if (!string.IsNullOrEmpty(name))
             {
                 sb.Append($"Name: {name}\n");
             }
@@ -476,7 +470,7 @@ namespace ClassicUO.Game.UI
             return new Preview(info.Texture, info.UV, ShaderHueTranslator.GetHueVector(0));
         }
 
-        private static Preview GumpPreview(ushort graphic, int hue)
+        private static Preview GumpPreview(uint graphic, int hue)
         {
             ref readonly SpriteInfo info = ref Client.Game.UO.Gumps.GetGump(graphic);
 

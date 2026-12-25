@@ -23,6 +23,7 @@ internal static class DisplayDeath
         if (owner == null || serial == world.Player)
             return;
 
+        world.OPL.DetachProperty(owner, serial);
         serial |= 0x80000000;
 
         if (world.Mobiles.Remove(owner.Serial))

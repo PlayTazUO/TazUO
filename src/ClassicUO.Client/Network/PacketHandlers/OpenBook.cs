@@ -18,39 +18,54 @@ internal static class OpenBook
         else
             p.Skip(1);
 
-        ModernBookGump bgump = UIManager.GetGump<ModernBookGump>(serial);
-
-        if (bgump == null || bgump.IsDisposed)
+        int count = p.ReadUInt16BE();
+        // Sphere can send just the cover of an empty read-only book.
+        if (count > 1024)
         {
-            ushort page_count = p.ReadUInt16BE();
-            string title = oldpacket
-                ? p.ReadUTF8(60, true)
-                : p.ReadUTF8(p.ReadUInt16BE(), true);
-            string author = oldpacket
-                ? p.ReadUTF8(30, true)
-                : p.ReadUTF8(p.ReadUInt16BE(), true);
-
-            UIManager.Add(
-                new ModernBookGump(world, serial, page_count, title, author, editable, oldpacket) { X = 100, Y = 100 }
-            );
-
-            AsyncNetClient.Socket.Send_BookPageDataRequest(serial, 1);
+            return;
+        }
+        if (!ReadBookFields(ref p, oldpacket, out string title, out string author))
+        {
+            return;
+        }
+        var book = UIManager.GetGump<ModernBookGump>(serial);
+        if (book == null || book.IsDisposed)
+        {
+            book = new ModernBookGump(world, serial, (ushort)count, title, author, editable, oldpacket)
+            {
+                X = 100,
+                Y = 100
+            };
+            UIManager.Add(book);
+            book.RequestVisiblePages();
         }
         else
         {
-            p.Skip(2);
-            bgump.IsEditable = editable;
-            bgump.SetTile(
-                oldpacket ? p.ReadUTF8(60, true) : p.ReadUTF8(p.ReadUInt16BE(), true),
-                editable
-            );
-            bgump.SetAuthor(
-                oldpacket ? p.ReadUTF8(30, true) : p.ReadUTF8(p.ReadUInt16BE(), true),
-                editable
-            );
-            bgump.UseNewHeader = !oldpacket;
-            bgump.SetInScreen();
-            bgump.BringOnTop();
+            book.RefreshHeader(count, title, author, editable, oldpacket);
+            book.SetInScreen();
+            book.BringOnTop();
         }
+    }
+
+    internal static bool ReadBookFields(ref StackDataReader p, bool legacy, out string title, out string author)
+    {
+        title = author = string.Empty;
+        if (p.Remaining < (legacy ? 90 : 4))
+        {
+            return false;
+        }
+        int titleLength = legacy ? 60 : p.ReadUInt16BE();
+        if (p.Remaining < titleLength + (legacy ? 30 : 2))
+        {
+            return false;
+        }
+        title = p.ReadUTF8(titleLength, true);
+        int authorLength = legacy ? 30 : p.ReadUInt16BE();
+        if (p.Remaining < authorLength)
+        {
+            return false;
+        }
+        author = p.ReadUTF8(authorLength, true);
+        return true;
     }
 }

@@ -65,8 +65,8 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
-            string name = item.OPLName;
-            string data = item.OPLData ?? string.Empty;
+            string name = item.OPL?.Name;
+            string data = item.OPL?.Data ?? string.Empty;
 
             if (name.NotNullNotEmpty())
             {

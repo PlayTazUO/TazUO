@@ -38,9 +38,6 @@ internal static class DeleteObject
 
                 if (top != null)
                 {
-                    if (it.Layer == Layer.Mount && top is Mobile mob)
-                        mob.Mount = null;
-
                     if (top == world.Player)
                     {
                         updateAbilities =
@@ -85,12 +82,8 @@ internal static class DeleteObject
 
                 if (it.Graphic == 0x0EB0)
                 {
-                    UIManager.GetGump<BulletinBoardItem>(serial)?.Dispose();
-
-                    BulletinBoardGump bbgump = UIManager.GetGump<BulletinBoardGump>();
-
-                    if (bbgump != null)
-                        bbgump.RemoveBulletinObject(serial);
+                    BulletinBoardViews.DisposeMessage(serial);
+                    BulletinBoardViews.RemoveObjectFromBoards(serial);
                 }
             }
         }

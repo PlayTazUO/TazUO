@@ -222,7 +222,7 @@ namespace ClassicUO.Game.GameObjects
                     var item = (Item)i;
 
 
-                    if (cliloc == World.OPL.GetNameCliloc(item.Serial))
+                    if (cliloc == (item.OPL?.NameCliloc ?? 0))
                     {
                         return item;
                     }
@@ -231,7 +231,7 @@ namespace ClassicUO.Game.GameObjects
                     {
                         found = FindItemByClilocInContainerRecursive(item, cliloc);
 
-                        if (found != null && cliloc == World.OPL.GetNameCliloc(found.Serial))
+                        if (found != null && cliloc == (found.OPL?.NameCliloc ?? 0))
                         {
                             return found;
                         }
@@ -729,6 +729,19 @@ namespace ClassicUO.Game.GameObjects
         //    return false;
         //}
         // #############################################
+
+        /// <inheritdoc />
+        public override bool WalkedRecently =>
+            base.WalkedRecently
+            || Walker.StepsCount > Walker.CurrentWalkSequence
+            || Walker.UnacceptedPacketsCount != 0;
+
+        /// <inheritdoc />
+        public override void MoveWithBoat(int deltaX, int deltaY, int deltaZ)
+        {
+            Walker.MoveSteps(deltaX, deltaY, deltaZ);
+            base.MoveWithBoat(deltaX, deltaY, deltaZ);
+        }
 
         public bool Walk(Direction direction, bool run)
         {

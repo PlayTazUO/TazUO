@@ -986,15 +986,17 @@ namespace ClassicUO.Game.Managers
 
             private bool RegexCheck(World world, Item compareTo)
             {
+                string oplName = compareTo.OPL?.Name;
+                string oplData = compareTo.OPL?.Data;
                 string search;
 
-                if (compareTo.OPLName.NotNullNotEmpty())
-                    search = compareTo.OPLName;
+                if (oplName.NotNullNotEmpty())
+                    search = oplName;
                 else
                     search = compareTo.GetNormalizedName(false);
 
-                if (compareTo.OPLData.NotNullNotEmpty())
-                    search += compareTo.OPLData;
+                if (oplData.NotNullNotEmpty())
+                    search += oplData;
 
                 return RegexHelper.GetRegex(RegexSearch, RegexOptions.Multiline).IsMatch(search);
             }
