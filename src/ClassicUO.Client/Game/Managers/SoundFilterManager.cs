@@ -1,9 +1,6 @@
-using System;
 using System.Collections.Generic;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using ClassicUO.Configuration;
-using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Game.Managers
 {
@@ -12,61 +9,6 @@ namespace ClassicUO.Game.Managers
         private static readonly HashSet<int> _emptyFilters = new();
 
         public static SoundFilterManager Instance { get; } = new SoundFilterManager();
-
-        #warning Remove migration >= 10/26/26
-        /// <summary>
-        /// One-time migration of the pre-<see cref="GlobalSettingsSave"/> per-account sound/music filter
-        /// lists from SQL settings into the machine-wide global settings. The legacy rows are cleared so
-        /// this is idempotent per account. Requires the current profile to be loaded so the account scope
-        /// resolves to the account that actually stored the lists.
-        /// </summary>
-        public static void MigrateLegacySqlSettings()
-        {
-            if (Client.Settings == null || ProfileManager.CurrentProfile == null || ProfileManager.GlobalSettings == null)
-            {
-                return;
-            }
-
-            GlobalSettingsSave globalSettings = ProfileManager.GlobalSettings;
-
-            if (MigrateLegacySet(Constants.SqlSettings.SOUND_FILTER_IDS, globalSettings.FilteredSounds))
-                globalSettings.NotifyChanged(nameof(GlobalSettingsSave.FilteredSounds));
-
-            if (MigrateLegacySet(Constants.SqlSettings.MUSIC_FILTER_IDS, globalSettings.FilteredMusic))
-                globalSettings.NotifyChanged(nameof(GlobalSettingsSave.FilteredMusic));
-        }
-
-        private static bool MigrateLegacySet(string sqlKey, HashSet<int> target)
-        {
-            string json = Client.Settings.Get(SettingsScope.Account, sqlKey, null);
-
-            if (string.IsNullOrWhiteSpace(json) || json == "[]")
-            {
-                return false;
-            }
-
-            HashSet<int> legacy;
-            try
-            {
-                legacy = JsonSerializer.Deserialize(json, HashSetIntContext.Default.HashSetInt32) ?? new HashSet<int>();
-            }
-            catch (Exception ex)
-            {
-                Log.Error($"Failed to migrate legacy SQL setting '{sqlKey}': {ex.Message}");
-                return false;
-            }
-
-            bool changed = false;
-
-            foreach (int id in legacy)
-            {
-                changed |= target.Add(id);
-            }
-
-            Client.Settings.Set(SettingsScope.Account, sqlKey, "[]");
-
-            return changed;
-        }
 
         public HashSet<int> FilteredSounds => ProfileManager.GlobalSettings?.FilteredSounds ?? _emptyFilters;
 

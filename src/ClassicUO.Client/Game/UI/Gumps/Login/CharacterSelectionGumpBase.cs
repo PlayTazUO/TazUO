@@ -201,7 +201,7 @@ namespace ClassicUO.Game.UI.Gumps.Login
             }
         }
 
-        /// <summary>Flips the SQL-backed style setting and rebuilds the screen live.</summary>
+        /// <summary>Flips the character-selection style setting and rebuilds the screen live.</summary>
         protected void ToggleSelectionStyle()
         {
             Settings.GlobalSettings.UseCampfireCharacterSelect = !Settings.GlobalSettings.UseCampfireCharacterSelect;

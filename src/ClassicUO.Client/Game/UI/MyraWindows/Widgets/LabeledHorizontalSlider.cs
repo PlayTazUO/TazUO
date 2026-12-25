@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using ClassicUO.Configuration;
 using Microsoft.Xna.Framework;
 using Myra.Events;
 using Myra.Graphics2D.UI;

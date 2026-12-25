@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using System;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
@@ -559,6 +560,20 @@ namespace ClassicUO.Game.UI.Gumps.Login
             }, 80, TazLang.Get("forcedrivertooltip"));
 
             w.AddLabel(TazLang.Get("forcedriverwarning"));
+
+            w.AddSlider(
+                TazLang.Get("globalscaleentry"),
+                50,
+                Client.Game.MaxRenderScale * 100,
+                Client.Game.RenderScale * 100,
+                v =>
+                {
+                    float scale = Math.Clamp(v / 100f, 0.5f, Client.Game.MaxRenderScale);
+                    Client.Game.SetScale(scale);
+                    ProfileManager.GlobalSettings.GlobalScale = scale;
+                },
+                tooltip: TazLang.Get("globalscaletooltip")
+            );
 
             string[] langs = TazLang.GetAvailableLanguages();
             int langIdx = System.Array.IndexOf(langs, s.UILanguage ?? "EN");
