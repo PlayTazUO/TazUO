@@ -25,6 +25,12 @@ namespace ClassicUO.Configuration
         public static event PropertyChangedEventHandler CurrentProfilePropertyChanged;
 
         private static readonly SharedSettingsWatcher _sharedSettingsWatcher = new();
+        private static ProfileSessionLock _profileSessionLock;
+
+        static ProfileManager()
+        {
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => ReleaseProfileSessionLock();
+        }
 
         public static Profile CurrentProfile
         {
@@ -38,15 +44,28 @@ namespace ClassicUO.Configuration
                 if (field != null)
                     field.PropertyChanged -= OnCurrentProfilePropertyChanged;
 
+                ReleaseProfileSessionLock();
+
                 field = value;
 
                 // Register the event on the new value
                 if (field != null)
+                {
                     field.PropertyChanged += OnCurrentProfilePropertyChanged;
+
+                    if (!string.IsNullOrEmpty(ProfilePath))
+                        _profileSessionLock = ProfileSessionLock.TryAcquire(Path.Combine(ProfilePath, "profile.json"));
+                }
 
                 // Notify that the profile itself has changed (as opposed to a profile 'setting'
                 CurrentProfileChanged?.Invoke(null, EventArgs.Empty);
             }
+        }
+
+        private static void ReleaseProfileSessionLock()
+        {
+            _profileSessionLock?.Dispose();
+            _profileSessionLock = null;
         }
 
         public static string ProfilePath { get; private set; }
@@ -279,6 +298,7 @@ namespace ClassicUO.Configuration
         public static void UnLoadProfile()
         {
             CurrentProfile = null;
+            ReleaseProfileSessionLock();
             // Drop profile-scoped caches so edits can't be saved against the previous profile's path.
             GridContainerBandsConfig.Reset();
             // Leaving the world means leaving the server/account too, so persist their scoped settings.

@@ -62,7 +62,13 @@ public class CheckBoxGroup : Panel, IHighlightTarget
         primaryCheckBox.IsCheckedChanged += (_, _) => OnPrimaryCheckBoxChanged(primaryCheckBox.IsChecked);
         primaryCheckBox.Margin = new Thickness(0, 0, 0, 8);
 
-        _primaryPanel.Widgets.Add(SettingScopeBadge.Append(primaryCheckBox, _primaryControlProp.BackingProperty.Scope));
+        Widget primaryRow = SettingScopeBadge.Append(primaryCheckBox, _primaryControlProp.BackingProperty.Scope);
+        primaryRow = SettingApplyMenu.Append(
+            primaryRow,
+            _primaryControlProp.BackingProperty.Member,
+            () => _primaryControlProp.BackingProperty.Get()
+        );
+        _primaryPanel.Widgets.Add(primaryRow);
         _primaryPanel.Widgets.Add(_dependentsPanel);
 
         if (widgets?.Length > 0)

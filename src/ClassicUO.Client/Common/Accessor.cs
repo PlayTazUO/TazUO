@@ -20,6 +20,12 @@ public class Accessor<T>
     /// </summary>
     public SettingsScope? Scope { get; }
 
+    /// <summary>
+    /// The CLR member the expression accessor is bound to, when it could be inspected.
+    /// <see langword="null"/> for callback accessors and explicit scope bindings.
+    /// </summary>
+    public MemberInfo Member { get; }
+
     public Accessor(Func<T> getter, Action<T> setter, SettingsScope? scope = null)
     {
         _getter = getter;
@@ -57,6 +63,7 @@ public class Accessor<T>
 
         Expression instanceExpression = memberExpression.Expression;
         ParameterExpression parameter = Expression.Parameter(typeof(T));
+        Member = memberExpression.Member;
         Scope = DetectScope(memberExpression);
 
         switch (memberExpression.Member)

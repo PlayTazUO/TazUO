@@ -209,6 +209,139 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     protected void SaveTo(string filePath) => SaveChecked(filePath);
 
     /// <summary>
+    ///     Patches one already-saved file without loading it into an instance. The write takes the same
+    ///     per-file cross-process lock and rotating-backup atomic publish as a normal save, and leaves a
+    ///     missing file alone.
+    /// </summary>
+    /// <param name="filePath">The file to patch.</param>
+    /// <param name="patch">Mutates the parsed JSON document in place.</param>
+    /// <returns>What became of the patch.</returns>
+    internal static JsonPatchOutcome TryPatchFile(string filePath, Action<JsonObject> patch) =>
+        PatchFileCore(filePath, patch, null);
+
+    /// <summary>
+    ///     Patches an existing file, or creates one from <paramref name="createJson"/> when the file is
+    ///     absent. Both paths use the same lock, migration check, conflict check, and atomic publish.
+    /// </summary>
+    /// <param name="filePath">The file to patch or create.</param>
+    /// <param name="patch">Mutates an existing parsed JSON document in place.</param>
+    /// <param name="createJson">Builds the complete document when the file does not exist.</param>
+    /// <returns>What became of the patch or creation.</returns>
+    internal static JsonPatchOutcome TryPatchOrCreateFile(
+        string filePath,
+        Action<JsonObject> patch,
+        Func<string> createJson
+    ) => PatchFileCore(filePath, patch, createJson);
+
+    /// <summary>
+    ///     Shared implementation of targeted patching. All failures leave the file as it was found.
+    /// </summary>
+    private static JsonPatchOutcome PatchFileCore(
+        string filePath,
+        Action<JsonObject> patch,
+        Func<string>? createJson
+    )
+    {
+        var instance = new T();
+
+        try
+        {
+            using (instance.AcquireLock(filePath))
+            {
+                if (!File.Exists(filePath))
+                {
+                    if (createJson == null)
+                        return JsonPatchOutcome.Missing;
+
+                    string created = createJson();
+                    ConfigMigrationPipeline<JsonObject>? createPipeline = instance.MigrationPipeline;
+
+                    if (createPipeline != null)
+                        created = createPipeline.Stamp(created);
+
+                    WriteJson(filePath, created);
+                    return JsonPatchOutcome.Applied;
+                }
+
+                FileFingerprint beforeRead = FileFingerprint.Capture(filePath);
+                string original;
+
+                try
+                {
+                    original = File.ReadAllText(filePath);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Log.Warn($"Failed to read JSON save '{filePath}': {e.Message}");
+                    return JsonPatchOutcome.Failed;
+                }
+
+                FileFingerprint afterRead = FileFingerprint.Capture(filePath);
+
+                if (beforeRead.DiffersFrom(afterRead))
+                    return JsonPatchOutcome.Conflict;
+
+                string text = original;
+                ConfigMigrationPipeline<JsonObject>? pipeline = instance.MigrationPipeline;
+
+                if (pipeline != null)
+                {
+                    try
+                    {
+                        text = pipeline.Migrate(text).Text;
+                    }
+                    catch (ConfigVersionAheadException e)
+                    {
+                        Log.Warn($"Skipping JSON save '{filePath}': written by a newer build - {e.Message}");
+                        return JsonPatchOutcome.AheadOfThisBuild;
+                    }
+                    catch (ConfigDocumentMalformedException e)
+                    {
+                        Log.Warn($"Skipping JSON save '{filePath}': malformed - {e.Message}");
+                        return JsonPatchOutcome.Corrupt;
+                    }
+                    catch (ConfigMigrationException e)
+                    {
+                        Log.Warn($"Skipping JSON save '{filePath}': migration failed - {e.Message}");
+                        return JsonPatchOutcome.Corrupt;
+                    }
+                }
+
+                JsonObject document;
+
+                try
+                {
+                    if (JsonNode.Parse(text) is not JsonObject parsed)
+                        return JsonPatchOutcome.Corrupt;
+
+                    document = parsed;
+                }
+                catch (JsonException e)
+                {
+                    Log.Warn($"Skipping JSON save '{filePath}': unreadable JSON - {e.Message}");
+                    return JsonPatchOutcome.Corrupt;
+                }
+
+                patch(document);
+
+                string json = document.ToJsonString(instance.TypeInfo.Options);
+                FileFingerprint beforeWrite = FileFingerprint.Capture(filePath);
+
+                if (afterRead.DiffersFrom(beforeWrite))
+                    return JsonPatchOutcome.Conflict;
+
+                WriteJson(filePath, json);
+                return JsonPatchOutcome.Applied;
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"Failed to patch JSON save '{filePath}': {e.Message}");
+            return JsonPatchOutcome.Failed;
+        }
+    }
+
+    /// <summary>
     ///     Writes this instance to <paramref name="filePath"/>, first checking that the file has not
     ///     changed on disk since this instance loaded or last wrote it. On a change the write is
     ///     withheld and the user is asked which copy to keep - see
@@ -919,6 +1052,28 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         ///     replaced - see <see cref="NewLeavingFileIntact" />.
         /// </summary>
         AheadOfThisBuild
+    }
+
+    /// <summary>Outcome of a single-property patch to an unloaded save file.</summary>
+    internal enum JsonPatchOutcome
+    {
+        /// <summary>The property was written.</summary>
+        Applied,
+
+        /// <summary>The file does not exist.</summary>
+        Missing,
+
+        /// <summary>The file was unreadable, malformed, or failed its migration.</summary>
+        Corrupt,
+
+        /// <summary>The file was written by a newer build and was left untouched.</summary>
+        AheadOfThisBuild,
+
+        /// <summary>The file changed while the patch was being prepared and was left untouched.</summary>
+        Conflict,
+
+        /// <summary>An IO or other failure prevented the write; the file was left untouched.</summary>
+        Failed
     }
 
     private sealed class CrossProcessLock : IDisposable

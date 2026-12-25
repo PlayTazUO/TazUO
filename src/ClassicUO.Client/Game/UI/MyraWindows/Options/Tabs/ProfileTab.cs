@@ -55,14 +55,12 @@ public static class ProfileTab
         var all = new List<string>();
         var sameServer = new List<string>();
 
-        foreach (string account in Directory.GetDirectories(ProfileManager.RootPath))
-        foreach (string server in Directory.GetDirectories(account))
-        foreach (string character in Directory.GetDirectories(server))
+        foreach (ProfileFolder folder in ProfileLocations.Enumerate(ProfileManager.RootPath))
         {
-            all.Add(character);
+            all.Add(folder.Path);
 
-            if (FileSystemHelper.RemoveInvalidChars(profile.ServerName) == FileSystemHelper.RemoveInvalidChars(Path.GetFileName(server)))
-                sameServer.Add(character);
+            if (ProfileLocations.IsSameServer(folder, profile))
+                sameServer.Add(folder.Path);
         }
 
         return (all, sameServer);

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using ClassicUO.Configuration;
 using Myra.Graphics2D.UI;
 
@@ -59,6 +60,8 @@ public enum SearchPresentation
 ///     Invoked when the user activates a navigate-style row, or clicks through from an inline one.
 /// </param>
 /// <param name="Scope">Shared settings scope shown beside the label in navigate-style rows</param>
+/// <param name="BoundMember">Profile member carried through for the apply-to menu, when profile-backed</param>
+/// <param name="SettingValue">Reads the setting's current value when an apply target is chosen</param>
 public sealed record SearchEntry(
     string Label,
     SearchPath Path,
@@ -67,7 +70,9 @@ public sealed record SearchEntry(
     Func<Widget>? InlineFactory = null,
     SearchPresentation Presentation = SearchPresentation.Navigate,
     Action? OnActivate = null,
-    SettingsScope? Scope = null
+    SettingsScope? Scope = null,
+    MemberInfo? BoundMember = null,
+    Func<object?>? SettingValue = null
 )
 {
     /// <summary>

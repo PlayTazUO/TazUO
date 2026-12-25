@@ -29,7 +29,7 @@ internal static class Option
     /// <returns>An <see cref="OptionEntry"/> wrapping the checkbox widget</returns>
     public static OptionEntry Checkbox(string? label, Accessor<bool> backingProperty, string? tooltip = null, SearchMetadata? search = null) =>
         new OptionEntry(() => SettingScopeBadge.Append(MyraCheckButton.CreatePropBoundCheckButton(backingProperty, label, tooltip), backingProperty.Scope), search ?? new SearchMetadata(label))
-            .WithScope(backingProperty.Scope);
+            .WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a checkbox entry with an explicit value and change callback
@@ -75,7 +75,7 @@ internal static class Option
             row.Widgets.Add(new WarningChip(warning));
 
             return SettingScopeBadge.Append(row, backingProperty.Scope);
-        }, search ?? new SearchMetadata(label)).WithScope(backingProperty.Scope);
+        }, search ?? new SearchMetadata(label)).WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a checkbox entry bound to a <see cref="bool"/> property that displays a confirmation
@@ -116,7 +116,7 @@ internal static class Option
             };
 
             return SettingScopeBadge.Append(cb, backingProperty.Scope);
-        }, search ?? new SearchMetadata(label)).WithScope(backingProperty.Scope);
+        }, search ?? new SearchMetadata(label)).WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a hue-picker entry bound to a <see cref="ushort"/> hue property
@@ -127,7 +127,7 @@ internal static class Option
     /// <returns>An <see cref="OptionEntry"/> wrapping the hue-picker widget</returns>
     public static OptionEntry HuePicker(string label, Accessor<ushort> backingProperty, SearchMetadata? search = null) =>
         new OptionEntry(() => OptionsFactory.PropBoundHuePicker(label, backingProperty), search ?? new SearchMetadata(label))
-            .WithScope(backingProperty.Scope);
+            .WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a hue-picker entry
@@ -171,7 +171,7 @@ internal static class Option
         new OptionEntry(
             () => OptionsFactory.PropBoundSliderOption(label, backingProperty, min, max, labelOnLeft, decimalPlaces),
             search ?? new SearchMetadata(label)
-        ).WithScope(backingProperty.Scope);
+        ).WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a labeled horizontal slider entry bound to a <see cref="ushort"/> property
@@ -202,7 +202,7 @@ internal static class Option
                 scope: backingProperty.Scope
             ),
             search ?? new SearchMetadata(label)
-        ).WithScope(backingProperty.Scope);
+        ).WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a labeled horizontal slider entry bound to an <see cref="int"/> property
@@ -216,7 +216,7 @@ internal static class Option
     /// <returns>An <see cref="OptionEntry"/> wrapping the slider widget</returns>
     public static OptionEntry Slider(string label, int min, int max, Accessor<int> backingProperty, bool labelOnLeft = false, SearchMetadata? search = null) =>
         new OptionEntry(() => OptionsFactory.PropBoundSliderOption(label, backingProperty, min, max, labelOnLeft), search ?? new SearchMetadata(label))
-            .WithScope(backingProperty.Scope);
+            .WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a labeled horizontal slider entry bound to a <see cref="byte"/> property
@@ -230,7 +230,7 @@ internal static class Option
     /// <returns>An <see cref="OptionEntry"/> wrapping the slider widget</returns>
     public static OptionEntry Slider(string label, byte min, byte max, Accessor<byte> backingProperty, bool labelOnLeft = false, SearchMetadata? search = null) =>
         new OptionEntry(() => OptionsFactory.PropBoundSliderOption(label, backingProperty, min, max, labelOnLeft), search ?? new SearchMetadata(label))
-            .WithScope(backingProperty.Scope);
+            .WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a labeled combo box entry bound to an <see langword="enum"/> property, using
@@ -253,7 +253,7 @@ internal static class Option
                 backingProperty.Scope
             ),
             search ?? new SearchMetadata(label)
-        ).WithScope(backingProperty.Scope);
+        ).WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a labeled combo box entry bound to an <see langword="enum"/> property, using
@@ -288,7 +288,7 @@ internal static class Option
                 backingProperty.Scope
             ),
             search ?? new SearchMetadata(label)
-        ).WithScope(backingProperty.Scope);
+        ).WithAccessor(backingProperty);
 
         return option;
     }
@@ -334,7 +334,7 @@ internal static class Option
         new OptionEntry(
             () => OptionsFactory.CreateComboBox(label, backingProperty.Get(), options, backingProperty.Set, tooltip, backingProperty.Scope),
             search ?? new SearchMetadata(label)
-        ).WithScope(backingProperty.Scope);
+        ).WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a labeled text input entry bound to a <see cref="string"/> property
@@ -346,7 +346,7 @@ internal static class Option
     /// <returns>An <see cref="OptionEntry"/> wrapping the input field widget</returns>
     public static OptionEntry InputField(string label, Accessor<string> backingProperty, string? tooltip = null, SearchMetadata? search = null) =>
         new OptionEntry(() => OptionsFactory.PropBoundInputField(label, backingProperty, tooltip), search ?? new SearchMetadata(label))
-            .WithScope(backingProperty.Scope);
+            .WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a labeled integer spinner entry bound to an <see cref="int"/> property
@@ -367,7 +367,7 @@ internal static class Option
         SearchMetadata? search = null
     ) =>
         new OptionEntry(() => OptionsFactory.PropBoundIntInput(label, backingProperty, min, max, tooltip), search ?? new SearchMetadata(label))
-            .WithScope(backingProperty.Scope);
+            .WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates a labeled unsigned integer spinner entry bound to a <see cref="uint"/> property
@@ -388,7 +388,7 @@ internal static class Option
         SearchMetadata? search = null
     ) =>
         new OptionEntry(() => OptionsFactory.PropBoundUIntInput(label, backingProperty, min, max, tooltip), search ?? new SearchMetadata(label))
-            .WithScope(backingProperty.Scope);
+            .WithAccessor(backingProperty);
 
     /// <summary>Creates a clickable button entry</summary>
     /// <param name="label">The button label text</param>
@@ -413,7 +413,7 @@ internal static class Option
         SearchMetadata? search = null
     ) =>
         new OptionEntry(() => OptionTabCommons.StyledFontSelector(label, backingProperty, onSelectionChanged), search ?? new SearchMetadata(label))
-            .WithScope(backingProperty.Scope);
+            .WithAccessor(backingProperty);
 
     /// <summary>
     /// Creates an entry whose widget is produced by an arbitrary factory,
