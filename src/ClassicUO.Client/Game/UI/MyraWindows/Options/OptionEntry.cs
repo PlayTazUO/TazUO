@@ -2,7 +2,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using ClassicUO.Common;
 using ClassicUO.Configuration;
+using ClassicUO.Game.UI.MyraWindows.Widgets;
 using ClassicUO.Game.UI.MyraWindows.Widgets.Search;
 using Myra.Graphics2D.UI;
 
@@ -38,9 +41,18 @@ internal sealed record OptionEntry(Func<Widget> RenderFactory, SearchMetadata? S
     public SettingsScope? Scope { get; set; }
 
     /// <summary>
+    /// The profile member an expression-bound accessor writes to, carried through to search results so
+    /// profile-backed entries can offer the apply-to menu in both tabs and search rows.
+    /// </summary>
+    public MemberInfo? BoundMember { get; set; }
+
+    /// <summary>Reads the accessor's current value when an apply target is chosen.</summary>
+    public Func<object?>? SettingValue { get; set; }
+
+    /// <summary>
     /// Renders the option widget by invoking the factory. Each call returns a new widget instance.
     /// </summary>
-    public Widget Render() => RenderFactory();
+    public Widget Render() => SettingApplyMenu.Append(RenderFactory(), BoundMember, SettingValue);
 
     /// <summary>Attaches <paramref name="scope"/> to this entry and returns itself for chaining</summary>
     /// <param name="scope">The shared settings scope, or <see langword="null"/> for per-character settings</param>
@@ -48,6 +60,20 @@ internal sealed record OptionEntry(Func<Widget> RenderFactory, SearchMetadata? S
     public OptionEntry WithScope(SettingsScope? scope)
     {
         Scope = scope;
+        return this;
+    }
+
+    /// <summary>
+    /// Carries the accessor's scope, bound profile member, and value getter onto this entry.
+    /// </summary>
+    /// <typeparam name="T">The accessor's value type.</typeparam>
+    /// <param name="accessor">The accessor backing the option.</param>
+    /// <returns>This entry</returns>
+    public OptionEntry WithAccessor<T>(Accessor<T> accessor)
+    {
+        Scope = accessor.Scope;
+        BoundMember = accessor.Member;
+        SettingValue = () => accessor.Get();
         return this;
     }
 
@@ -66,9 +92,11 @@ internal sealed record OptionEntry(Func<Widget> RenderFactory, SearchMetadata? S
             context.Path,
             MatchText: merged.SearchText,
             Keywords: merged.MatchTerms,
-            InlineFactory: RenderFactory,
+            InlineFactory: Render,
             Presentation: Presentation,
-            Scope: Scope
+            Scope: Scope,
+            BoundMember: BoundMember,
+            SettingValue: SettingValue
         );
     }
 

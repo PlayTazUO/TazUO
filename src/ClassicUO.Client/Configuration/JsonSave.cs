@@ -174,8 +174,14 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     {
         var instance = new T();
 
-        using (instance.AcquireLock(filePath))
+        using (CrossProcessLock fileLock = instance.AcquireLock(filePath))
         {
+            if (!fileLock.Acquired)
+            {
+                result = null;
+                return false;
+            }
+
             LoadOutcome outcome = instance.TryLoad(filePath, true, out result);
 
             if (outcome != LoadOutcome.Loaded || result == null)
@@ -206,7 +212,306 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     Like <see cref="Save" />, but writes to an explicit path rather than <see cref="FilePath" />.
     ///     A path other than the one this instance loaded (a Save-As) is written unconditionally.
     /// </summary>
-    protected void SaveTo(string filePath) => SaveChecked(filePath);
+    protected void SaveTo(string filePath) => SaveChecked(filePath, CrossProcessLock.DefaultTimeout);
+
+    /// <summary>
+    ///     Patches one already-saved file without loading it into an instance. The write takes the same
+    ///     per-file cross-process lock and rotating-backup atomic publish as a normal save, and leaves a
+    ///     missing file alone.
+    /// </summary>
+    /// <param name="filePath">The file to patch.</param>
+    /// <param name="patch">Mutates the parsed JSON document in place.</param>
+    /// <returns>What became of the patch.</returns>
+    internal static JsonPatchOutcome TryPatchFile(string filePath, Action<JsonObject> patch) =>
+        PatchFileCore(filePath, patch, null);
+
+    /// <summary>
+    ///     Patches an existing file, or creates one from <paramref name="createJson"/> when the file is
+    ///     absent. Both paths use the same lock, migration check, conflict check, and atomic publish.
+    /// </summary>
+    /// <param name="filePath">The file to patch or create.</param>
+    /// <param name="patch">Mutates an existing parsed JSON document in place.</param>
+    /// <param name="createJson">Builds the complete document when the file does not exist.</param>
+    /// <returns>What became of the patch or creation.</returns>
+    internal static JsonPatchOutcome TryPatchOrCreateFile(
+        string filePath,
+        Action<JsonObject> patch,
+        Func<string> createJson
+    ) => PatchFileCore(filePath, patch, createJson);
+
+    /// <summary>
+    ///     Shared implementation of targeted patching. All failures leave the file as it was found.
+    /// </summary>
+    private static JsonPatchOutcome PatchFileCore(
+        string filePath,
+        Action<JsonObject> patch,
+        Func<string>? createJson
+    )
+    {
+        var instance = new T();
+
+        try
+        {
+            using (CrossProcessLock fileLock = instance.AcquireLock(filePath))
+            {
+                if (!fileLock.Acquired)
+                    return JsonPatchOutcome.Failed;
+
+                if (!File.Exists(filePath))
+                {
+                    BackupDocumentOutcome recovery = TryReadBackupDocument(
+                        filePath,
+                        instance.MigrationPipeline,
+                        out JsonObject? recovered
+                    );
+
+                    if (recovery == BackupDocumentOutcome.Recovered)
+                    {
+                        patch(recovered!);
+                        string recoveredJson = recovered!.ToJsonString(instance.TypeInfo.Options);
+
+                        if (!instance.TryValidatePatchedJson(filePath, recoveredJson))
+                            return JsonPatchOutcome.Corrupt;
+
+                        WriteJson(filePath, recoveredJson);
+                        return JsonPatchOutcome.Applied;
+                    }
+
+                    if (recovery == BackupDocumentOutcome.AheadOfThisBuild)
+                        return JsonPatchOutcome.AheadOfThisBuild;
+
+                    if (recovery == BackupDocumentOutcome.Corrupt || recovery == BackupDocumentOutcome.Failed)
+                        return recovery == BackupDocumentOutcome.Failed
+                            ? JsonPatchOutcome.Failed
+                            : JsonPatchOutcome.Corrupt;
+
+                    if (createJson == null)
+                        return JsonPatchOutcome.Missing;
+
+                    string created = createJson();
+                    ConfigMigrationPipeline<JsonObject>? createPipeline = instance.MigrationPipeline;
+
+                    if (createPipeline != null)
+                        created = createPipeline.Stamp(created);
+
+                    WriteJson(filePath, created);
+                    return JsonPatchOutcome.Applied;
+                }
+
+                FileFingerprint beforeRead = FileFingerprint.Capture(filePath);
+                string original;
+
+                try
+                {
+                    original = File.ReadAllText(filePath);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Log.Warn($"Failed to read JSON save '{filePath}': {e.Message}");
+                    return JsonPatchOutcome.Failed;
+                }
+
+                FileFingerprint afterRead = FileFingerprint.Capture(filePath);
+
+                if (beforeRead.DiffersFrom(afterRead))
+                    return JsonPatchOutcome.Conflict;
+
+                DocumentStatus status = TryPrepareDocument(
+                    filePath,
+                    original,
+                    instance.MigrationPipeline,
+                    out JsonObject? document
+                );
+
+                if (status == DocumentStatus.AheadOfThisBuild)
+                    return JsonPatchOutcome.AheadOfThisBuild;
+
+                if (status == DocumentStatus.Corrupt || document == null)
+                    return JsonPatchOutcome.Corrupt;
+
+                patch(document);
+
+                string json = document.ToJsonString(instance.TypeInfo.Options);
+
+                if (!instance.TryValidatePatchedJson(filePath, json))
+                    return JsonPatchOutcome.Corrupt;
+
+                FileFingerprint beforeWrite = FileFingerprint.Capture(filePath);
+
+                if (afterRead.DiffersFrom(beforeWrite))
+                    return JsonPatchOutcome.Conflict;
+
+                WriteJson(filePath, json);
+                return JsonPatchOutcome.Applied;
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Warn($"Failed to patch JSON save '{filePath}': {e.Message}");
+            return JsonPatchOutcome.Failed;
+        }
+    }
+
+    /// <summary>
+    ///     Whether the file or any of its rotating backups exists. Used to tell a character with no saved
+    ///     profile from one whose main file is temporarily absent after an interrupted write.
+    /// </summary>
+    /// <param name="filePath">The main file path.</param>
+    /// <returns><see langword="true"/> when a main file or backup is present.</returns>
+    internal static bool HasSavedCopy(string filePath)
+    {
+        if (File.Exists(filePath))
+            return true;
+
+        for (int i = 1; i <= MAX_BACKUPS; i++)
+        {
+            if (File.Exists(GetBackupPath(filePath, i)))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Loads the newest readable backup for <paramref name="filePath"/> without writing or reporting
+    ///     corruption, for callers that only need a fallback template.
+    /// </summary>
+    /// <param name="filePath">The main file path whose backups should be read.</param>
+    /// <param name="result">The loaded instance, or null when no backup could be read.</param>
+    /// <returns><c>true</c> when a backup produced an instance.</returns>
+    internal static bool TryLoadFromBackups(string filePath, out T? result)
+    {
+        var instance = new T();
+
+        using (CrossProcessLock fileLock = instance.AcquireLock(filePath))
+        {
+            if (!fileLock.Acquired)
+            {
+                result = null;
+                return false;
+            }
+
+            for (int i = 1; i <= MAX_BACKUPS; i++)
+            {
+                instance.TryLoad(GetBackupPath(filePath, i), false, out result);
+
+                if (result != null)
+                {
+                    result.ClearAutoSave();
+                    return true;
+                }
+            }
+        }
+
+        result = null;
+        return false;
+    }
+
+    /// <summary>Attempts to read and migrate the newest readable backup document for a missing main file.</summary>
+    /// <param name="filePath">The main file path whose backups should be read.</param>
+    /// <param name="pipeline">The save's migration pipeline, when it has one.</param>
+    /// <param name="document">The recovered JSON document when successful.</param>
+    /// <returns>Whether a backup was recovered, absent, or failed.</returns>
+    private static BackupDocumentOutcome TryReadBackupDocument(
+        string filePath,
+        ConfigMigrationPipeline<JsonObject>? pipeline,
+        out JsonObject? document
+    )
+    {
+        document = null;
+        bool sawBackup = false;
+        BackupDocumentOutcome lastFailure = BackupDocumentOutcome.Corrupt;
+
+        for (int i = 1; i <= MAX_BACKUPS; i++)
+        {
+            string backupPath = GetBackupPath(filePath, i);
+
+            if (!File.Exists(backupPath))
+                continue;
+
+            sawBackup = true;
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(backupPath);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Log.Warn($"Failed to read JSON backup '{backupPath}': {e.Message}");
+                lastFailure = BackupDocumentOutcome.Failed;
+                continue;
+            }
+
+            DocumentStatus status = TryPrepareDocument(backupPath, text, pipeline, out JsonObject? parsed);
+
+            if (status == DocumentStatus.Ready)
+            {
+                document = parsed;
+                return BackupDocumentOutcome.Recovered;
+            }
+
+            if (status == DocumentStatus.AheadOfThisBuild)
+                return BackupDocumentOutcome.AheadOfThisBuild;
+
+            lastFailure = BackupDocumentOutcome.Corrupt;
+        }
+
+        return sawBackup ? lastFailure : BackupDocumentOutcome.None;
+    }
+
+    /// <summary>Migrates and parses one JSON document for patching without binding it to an instance.</summary>
+    /// <param name="path">The file path, for logging only.</param>
+    /// <param name="text">The raw JSON text.</param>
+    /// <param name="pipeline">The save's migration pipeline, when it has one.</param>
+    /// <param name="document">The parsed object when the status is ready.</param>
+    /// <returns>Whether the text is ready to patch, corrupt, or ahead of this build.</returns>
+    private static DocumentStatus TryPrepareDocument(
+        string path,
+        string text,
+        ConfigMigrationPipeline<JsonObject>? pipeline,
+        out JsonObject? document
+    )
+    {
+        document = null;
+
+        if (pipeline != null)
+        {
+            try
+            {
+                text = pipeline.Migrate(text).Text;
+            }
+            catch (ConfigVersionAheadException e)
+            {
+                Log.Warn($"Skipping JSON save '{path}': written by a newer build - {e.Message}");
+                return DocumentStatus.AheadOfThisBuild;
+            }
+            catch (ConfigDocumentMalformedException e)
+            {
+                Log.Warn($"Skipping JSON save '{path}': malformed - {e.Message}");
+                return DocumentStatus.Corrupt;
+            }
+            catch (ConfigMigrationException e)
+            {
+                Log.Warn($"Skipping JSON save '{path}': migration failed - {e.Message}");
+                return DocumentStatus.Corrupt;
+            }
+        }
+
+        try
+        {
+            if (JsonNode.Parse(text) is not JsonObject parsed)
+                return DocumentStatus.Corrupt;
+
+            document = parsed;
+            return DocumentStatus.Ready;
+        }
+        catch (JsonException e)
+        {
+            Log.Warn($"Skipping JSON save '{path}': unreadable JSON - {e.Message}");
+            return DocumentStatus.Corrupt;
+        }
+    }
 
     /// <summary>
     ///     Writes this instance to <paramref name="filePath"/>, first checking that the file has not
@@ -215,15 +520,23 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     <see cref="JsonSaveConflictHandler"/>.
     /// </summary>
     /// <param name="filePath">The file to write.</param>
-    private void SaveChecked(string filePath)
+    /// <param name="lockTimeout">How long to wait for the cross-process mutex before skipping the write.</param>
+    private bool SaveChecked(string filePath, TimeSpan lockTimeout)
     {
         ClearAutoSave();
 
         bool conflicted = false;
         DateTime diskModifiedUtc = default;
 
-        using (AcquireLock(filePath))
+        using (CrossProcessLock fileLock = AcquireLock(filePath, lockTimeout))
         {
+            if (!fileLock.Acquired)
+            {
+                Log.Warn($"Skipping save of '{filePath}': could not acquire cross-process lock.");
+                QueueAutoSave();
+                return false;
+            }
+
             if (HasExternalChange(filePath, out FileFingerprint disk))
             {
                 conflicted = true;
@@ -238,6 +551,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
         if (conflicted)
             RaiseConflict(filePath, diskModifiedUtc);
+
+        return true;
     }
 
     /// <summary>
@@ -377,8 +692,14 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         bool conflicted = false;
         DateTime diskModifiedUtc = default;
 
-        using (AcquireLock(filePath))
+        using (CrossProcessLock fileLock = AcquireLock(filePath))
         {
+            if (!fileLock.Acquired)
+            {
+                Log.Warn($"Skipping overwrite of '{filePath}': could not acquire cross-process lock.");
+                return;
+            }
+
             FileFingerprint disk = FileFingerprint.Capture(filePath);
 
             if (disk.DiffersFrom(promptTimeDisk))
@@ -416,9 +737,9 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         var instance = new T();
         T result;
 
-        using (instance.AcquireLock(filePath))
+        using (CrossProcessLock fileLock = instance.AcquireLock(filePath))
         {
-            result = instance.LoadCore(filePath);
+            result = instance.LoadCore(filePath, fileLock.Acquired);
 
             // Captured while the lock is still held so a concurrent writer cannot slip in between the
             // load and the fingerprint read.
@@ -437,15 +758,17 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     /// <summary>
     ///     Produces an instance from <paramref name="filePath" />, falling back through its backups and
     ///     finally to defaults - see <see cref="PersistFreshDefaults" /> for whether those are written.
-    ///     Assumes the caller already holds the file lock.
+    ///     Assumes the caller already holds the file lock for writes; when <paramref name="canWrite"/> is
+    ///     false it reads without persisting migration or fresh defaults.
     /// </summary>
     /// <param name="filePath">The main file to load.</param>
+    /// <param name="canWrite">Whether the caller obtained the file lock and may persist derived text.</param>
     /// <returns>The loaded instance, or a new one when nothing on disk could be used.</returns>
-    private T LoadCore(string filePath)
+    private T LoadCore(string filePath, bool canWrite)
     {
         // Try the main file first. Only it gets the migrated text written back: a backup is read to
         // recover from, not to become the new main file.
-        LoadOutcome outcome = TryLoad(filePath, true, out T? loaded);
+        LoadOutcome outcome = TryLoad(filePath, canWrite, out T? loaded);
 
         if (loaded != null)
             return loaded;
@@ -459,7 +782,7 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         // Copied now, before the fallbacks write over it, but reported only once the outcome is
         // known: what the user needs to hear differs between recovered settings and fresh defaults.
         bool hadMainFile = File.Exists(filePath);
-        string? corruptCopy = hadMainFile ? CorruptFileManager.Backup(filePath) : null;
+        string? corruptCopy = hadMainFile && canWrite ? CorruptFileManager.Backup(filePath) : null;
 
         // Fall back through the rotating backups, newest first.
         for (int i = 1; i <= MAX_BACKUPS; i++)
@@ -487,7 +810,7 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         var fresh = new T();
 
         // A file that was there and failed is replaced regardless - leaving it re-reports every launch.
-        if (hadMainFile || PersistFreshDefaults)
+        if (canWrite && (hadMainFile || PersistFreshDefaults))
             fresh.SaveCore(filePath);
 
         return fresh;
@@ -546,10 +869,9 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     Rotates the current file into the backups and publishes <paramref name="json" /> in its place.
     ///     <para>
     ///         The new content is staged first, so a write that fails - a full disk, a revoked permission -
-    ///         leaves the file already on disk exactly as it was. Only once the bytes are down does the
-    ///         current version rotate out, and the destination it frees is filled by a rename. The main file
-    ///         is therefore absent for one rename rather than for a whole write, and a rename that fails puts
-    ///         the rotated version back rather than leaving the file to be recovered from a backup.
+    ///         leaves the file already on disk exactly as it was. The current version is copied into the
+    ///         backups rather than moved, so the main file stays present until the atomic rename replaces it;
+    ///         a crash or failure at any point leaves either the complete old file or the complete new one.
     ///     </para>
     /// </summary>
     /// <param name="filePath">The file to publish to. Its directory is created if missing.</param>
@@ -558,43 +880,16 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     private static void WriteJson(string filePath, string json)
     {
         string stagedPath = AtomicFile.Stage(filePath, json);
-        bool rotated = false;
 
         try
         {
-            rotated = RotateBackups(filePath);
+            RotateBackups(filePath);
             AtomicFile.Publish(stagedPath, filePath);
         }
         catch
         {
             AtomicFile.Delete(stagedPath);
-
-            if (rotated)
-                RestoreRotated(filePath);
-
             throw;
-        }
-    }
-
-    /// <summary>
-    ///     Moves the version <see cref="RotateBackups" /> put in slot 1 back over the main file, after a
-    ///     publish that failed to fill the place it left. Best effort: the caller is already raising the
-    ///     failure that led here. The deeper slots stay shifted, which costs a duplicate rather than a
-    ///     version.
-    /// </summary>
-    /// <param name="filePath">The main file to put back.</param>
-    private static void RestoreRotated(string filePath)
-    {
-        try
-        {
-            string firstBackup = GetBackupPath(filePath, 1);
-
-            if (File.Exists(firstBackup) && !File.Exists(filePath))
-                File.Move(firstBackup, filePath);
-        }
-        catch (Exception e)
-        {
-            Log.Error($"Failed to restore '{filePath}' after a failed save: {e}");
         }
     }
 
@@ -673,6 +968,83 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         return LoadOutcome.Loaded;
     }
 
+    /// <summary>
+    ///     Validates that patched text still binds to the save type's serialized members before it
+    ///     replaces the target file, without constructing <typeparamref name="T"/> (whose setters may have
+    ///     side effects). Unknown fields stay ignored as they are during a normal load.
+    /// </summary>
+    /// <param name="path">The file path, for logging only.</param>
+    /// <param name="json">The complete patched document text.</param>
+    /// <returns><c>true</c> when every known property value fits its metadata type.</returns>
+    private bool TryValidatePatchedJson(string path, string json)
+    {
+        JsonObject? document;
+
+        try
+        {
+            document = JsonNode.Parse(json) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        if (document == null)
+            return false;
+
+        JsonSerializerOptions baseOptions = TypeInfo.Options;
+
+        foreach (KeyValuePair<string, JsonNode?> entry in document)
+        {
+            JsonPropertyInfo? property = FindSerializedProperty(entry.Key);
+
+            if (property == null)
+                continue;
+
+            string valueJson = entry.Value?.ToJsonString(baseOptions) ?? "null";
+            JsonSerializerOptions options = baseOptions;
+
+            if (property.CustomConverter is { } converter)
+            {
+                options = new JsonSerializerOptions(baseOptions);
+                options.Converters.Add(converter);
+            }
+
+            try
+            {
+                JsonSerializer.Deserialize(valueJson, property.PropertyType, options);
+            }
+            catch (Exception e) when (e is JsonException or NotSupportedException)
+            {
+                Log.Warn(
+                    $"Skipping JSON save '{path}': patched property '{entry.Key}' does not bind - {e.Message}"
+                );
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Finds the serialized property metadata matching a JSON property name.</summary>
+    /// <param name="jsonName">The property name as it appears in the JSON document.</param>
+    /// <returns>The property metadata, or null for an unknown or ignored field.</returns>
+    private JsonPropertyInfo? FindSerializedProperty(string jsonName)
+    {
+        foreach (JsonPropertyInfo property in TypeInfo.Properties)
+        {
+            if (!string.Equals(property.Name, jsonName, StringComparison.Ordinal))
+                continue;
+
+            if (property.IsExtensionData || (property.Get == null && property.Set == null))
+                return null;
+
+            return property;
+        }
+
+        return null;
+    }
+
     /// <summary>Deserializes prepared text, reporting failure rather than raising it.</summary>
     /// <param name="path">The file the text came from, for logging only.</param>
     /// <param name="json">Text already brought to the current shape.</param>
@@ -714,17 +1086,23 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     }
 
     /// <summary>
-    ///     Shifts the rotating backups up one slot, dropping the oldest, then moves the current file into
-    ///     slot 1. The main file is left absent, for the caller to write in its place.
+    ///     Shifts the rotating backups up one slot, dropping the oldest, then copies the current file into
+    ///     slot 1. The main file itself is left in place until the caller publishes its replacement.
     /// </summary>
     /// <param name="filePath">The main file being rotated out.</param>
-    /// <returns>
-    ///     <c>true</c> when the main file was moved into slot 1 and the caller now owes it a
-    ///     replacement, <c>false</c> when there was no main file to rotate.
-    /// </returns>
-    /// <exception cref="IOException">A slot could not be deleted or moved.</exception>
-    private static bool RotateBackups(string filePath)
+    /// <exception cref="IOException">A slot could not be deleted, copied, or moved.</exception>
+    private static void RotateBackups(string filePath)
     {
+        if (!File.Exists(filePath))
+            return;
+
+        string firstBackup = GetBackupPath(filePath, 1);
+
+        // A retry after a failed publish sees the main file already copied into slot 1; shifting
+        // again would fill the backup slots with identical copies and drop older recovery points.
+        if (File.Exists(firstBackup) && SameFileContent(filePath, firstBackup))
+            return;
+
         string backupDir = GetBackupDirectory(filePath);
         Directory.CreateDirectory(backupDir);
 
@@ -738,12 +1116,47 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
                 File.Move(current, GetBackupPath(filePath, i + 1), overwrite: true);
         }
 
-        // Move the current main file into backup slot 1.
-        if (!File.Exists(filePath))
-            return false;
+        File.Copy(filePath, firstBackup, overwrite: true);
+    }
 
-        File.Move(filePath, GetBackupPath(filePath, 1), overwrite: true);
-        return true;
+    /// <summary>Whether two files hold identical bytes, used to avoid rotating an unchanged main copy.</summary>
+    /// <param name="left">One file path.</param>
+    /// <param name="right">The other file path.</param>
+    /// <returns><see langword="true"/> when both exist and compare equal; false on any difference or read failure.</returns>
+    private static bool SameFileContent(string left, string right)
+    {
+        try
+        {
+            var leftInfo = new FileInfo(left);
+            var rightInfo = new FileInfo(right);
+
+            if (leftInfo.Length != rightInfo.Length)
+                return false;
+
+            using FileStream leftStream = File.OpenRead(left);
+            using FileStream rightStream = File.OpenRead(right);
+            Span<byte> leftBuffer = stackalloc byte[4096];
+            Span<byte> rightBuffer = stackalloc byte[4096];
+
+            while (true)
+            {
+                int leftRead = leftStream.Read(leftBuffer);
+                int rightRead = rightStream.Read(rightBuffer);
+
+                if (leftRead != rightRead)
+                    return false;
+
+                if (leftRead == 0)
+                    return true;
+
+                if (!leftBuffer[..leftRead].SequenceEqual(rightBuffer[..rightRead]))
+                    return false;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static string GetBackupDirectory(string filePath) => Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty, Constants.BACKUP_FOLDER);
@@ -800,7 +1213,9 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
             _autoSaveDue = false;
         }
 
-        Save();
+        // Auto-save executes on the game loop. A competing client holding the mutex must not stall
+        // rendering for the full save timeout; a failed non-blocking attempt re-arms the debounce.
+        SaveChecked(SourcePath ?? FilePath, TimeSpan.Zero);
     }
 
     /// <summary>Queues a debounced auto-save after a property changed.</summary>
@@ -862,7 +1277,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     Account/Char files can also collide when the same server/account/character is logged in from more
     ///     than one client - so every scope is protected with a named mutex keyed on the file path.
     /// </summary>
-    private CrossProcessLock AcquireLock(string? filePath = null) => new CrossProcessLock(filePath ?? FilePath);
+    private CrossProcessLock AcquireLock(string? filePath = null, TimeSpan? timeout = null) =>
+        new CrossProcessLock(filePath ?? FilePath, timeout ?? CrossProcessLock.DefaultTimeout);
 
     /// <summary>
     ///     A file's content at one moment, used to detect that another process created, deleted or
@@ -921,23 +1337,81 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         AheadOfThisBuild
     }
 
+    /// <summary>Outcome of a single-property patch to an unloaded save file.</summary>
+    internal enum JsonPatchOutcome
+    {
+        /// <summary>The property was written.</summary>
+        Applied,
+
+        /// <summary>The file does not exist.</summary>
+        Missing,
+
+        /// <summary>The file was unreadable, malformed, or failed its migration.</summary>
+        Corrupt,
+
+        /// <summary>The file was written by a newer build and was left untouched.</summary>
+        AheadOfThisBuild,
+
+        /// <summary>The file changed while the patch was being prepared and was left untouched.</summary>
+        Conflict,
+
+        /// <summary>An IO or other failure prevented the write; the file was left untouched.</summary>
+        Failed
+    }
+
+    /// <summary>Whether a JSON document could be prepared for patching.</summary>
+    private enum DocumentStatus
+    {
+        /// <summary>The document parsed and is ready to patch.</summary>
+        Ready,
+
+        /// <summary>The document was unreadable, malformed, or failed its migration.</summary>
+        Corrupt,
+
+        /// <summary>The document was written by a newer build.</summary>
+        AheadOfThisBuild
+    }
+
+    /// <summary>Outcome of trying to recover a missing main document from its backups.</summary>
+    private enum BackupDocumentOutcome
+    {
+        /// <summary>A backup parsed and is ready to patch.</summary>
+        Recovered,
+
+        /// <summary>No backup file exists.</summary>
+        None,
+
+        /// <summary>A backup exists but could not be read or parsed.</summary>
+        Corrupt,
+
+        /// <summary>A backup was written by a newer build.</summary>
+        AheadOfThisBuild,
+
+        /// <summary>A backup exists but could not be read from disk.</summary>
+        Failed
+    }
+
     private sealed class CrossProcessLock : IDisposable
     {
-        private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+        /// <summary>Default wait for explicit saves, which may retry until the competing write finishes.</summary>
+        public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
         private readonly Mutex _mutex;
         private readonly bool _acquired;
 
-        public CrossProcessLock(string key)
+        /// <summary>Whether this instance owns the mutex. False when acquisition timed out.</summary>
+        public bool Acquired => _acquired;
+
+        public CrossProcessLock(string key, TimeSpan timeout)
         {
             _mutex = new Mutex(false, BuildMutexName(key));
 
             try
             {
-                _acquired = _mutex.WaitOne(Timeout);
+                _acquired = _mutex.WaitOne(timeout);
 
                 if (!_acquired)
-                    Log.Warn($"Timed out acquiring cross-process lock for '{key}'; proceeding anyway.");
+                    Log.Warn($"Timed out acquiring cross-process lock for '{key}'; skipping the write.");
             }
             catch (AbandonedMutexException)
             {

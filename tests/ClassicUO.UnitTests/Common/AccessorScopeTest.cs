@@ -54,6 +54,16 @@ namespace ClassicUO.UnitTests.Common
             var accessor = new Accessor<bool>(() => false, _ => { }, SettingsScope.Server);
 
             accessor.Scope.Should().Be(SettingsScope.Server);
+            accessor.Member.Should().BeNull();
+        }
+
+        [Fact]
+        public void Expression_Accessor_Exposes_Bound_Member()
+        {
+            var profile = new Profile();
+            var accessor = new Accessor<bool>(() => profile.AlwaysRun);
+
+            accessor.Member.Should().Be(typeof(Profile).GetProperty(nameof(Profile.AlwaysRun)));
         }
     }
 }

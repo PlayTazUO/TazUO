@@ -60,6 +60,22 @@ public class JsonSaveBackupTests : IDisposable
     }
 
     [Fact]
+    public void Saving_Unchanged_Content_Does_Not_Keep_Shifting_Backups()
+    {
+        MigratingSave save = MigratingSave.LoadFromPath(FilePath);
+
+        save.Salutation = "same";
+        save.Save();
+        save.Salutation = "same";
+        save.Save();
+        save.Salutation = "same";
+        save.Save();
+
+        File.ReadAllText(BackupPath(1)).Should().Contain("same");
+        File.Exists(BackupPath(3)).Should().BeFalse();
+    }
+
+    [Fact]
     public void A_Load_Walks_Past_A_Backup_It_Cannot_Read_To_One_It_Can()
     {
         Write("{ not json at all");

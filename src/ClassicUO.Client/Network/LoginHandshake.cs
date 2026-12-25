@@ -119,6 +119,15 @@ namespace ClassicUO.Network
             ErrorMessage = msg;
         }
 
+        /// <summary>Shows a client-side login error on the login popup and stops the entry flow.</summary>
+        /// <param name="message">The error shown to the player.</param>
+        public void ReportLoginError(string message)
+        {
+            Log.Warn($"[HandShake] Login error: {message}");
+            SetError(msg: message);
+            SetLoginStep(LoginSteps.PopUpMessage);
+        }
+
         public void SelectServer(byte index, string serverName)
         {
             Log.TraceDebug($"[HandShake] Selecting server {serverName}.");

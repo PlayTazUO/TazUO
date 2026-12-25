@@ -181,7 +181,13 @@ internal sealed class SearchResultRow : Panel
             Font = MyraStyle.GetUiFont(FontOffset)
         };
 
-        labels.Widgets.Add(SettingScopeBadge.Append(name, _entry.Scope));
+        labels.Widgets.Add(
+            SettingApplyMenu.Append(
+                SettingScopeBadge.Append(name, _entry.Scope),
+                _entry.BoundMember,
+                _entry.SettingValue
+            )
+        );
 
         if (_attribution != null)
             labels.Widgets.Add(BuildAttributionLabel());

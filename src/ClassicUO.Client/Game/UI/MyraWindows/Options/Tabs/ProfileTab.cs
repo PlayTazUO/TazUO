@@ -16,24 +16,30 @@ public static class ProfileTab
     private static OptionFragment GetSection()
     {
 
-        (List<string> allLocations, List<string> sameServerLocations) = GetProfileLocations();
+        (List<string> allLocations, List<string> sameServerLocations, int failedAll, int failedSameServer) = GetProfileLocations();
+        string warning = failedAll > 0
+            ? TazLang.Get(
+                "mog_tazuo_settingswarningincomplete",
+                [allLocations.Count.ToString(), failedAll.ToString()]
+            )
+            : TazLang.Get("mog_tazuo_settingswarning", [allLocations.Count.ToString()]);
 
         return OptionsUi.VisualContainer(
             new VisualContainerProps { LabelText = TazLang.Get("mog_tazuo_settingstransfers") },
-            Option.Custom(() => new MyraLabel(TazLang.Get("mog_tazuo_settingswarning", [allLocations.Count.ToString()]), MyraLabel.TextStyle.P)),
+            Option.Custom(() => new MyraLabel(warning, MyraLabel.TextStyle.P)),
             Option.Button(
-                TazLang.Get("mog_tazuo_overrideall", [(allLocations.Count - 1).ToString()]),
-                () => OverrideAllProfiles(allLocations),
+                TazLang.Get("mog_tazuo_overrideall", [allLocations.Count.ToString()]),
+                () => OverrideAllProfiles(allLocations, failedAll),
                 new SearchMetadata(TazLang.Get("mog_tazuo_overrideall"), Keywords: [TazLang.Get("mog_kw_profile"), TazLang.Get("mog_kw_override")])
             ),
             Option.Button(
-                TazLang.Get("mog_tazuo_overridesame", [(sameServerLocations.Count - 1).ToString()]),
-                () => OverrideAllProfiles(sameServerLocations),
+                TazLang.Get("mog_tazuo_overridesame", [sameServerLocations.Count.ToString()]),
+                () => OverrideAllProfiles(sameServerLocations, failedSameServer),
                 new SearchMetadata(TazLang.Get("mog_tazuo_overridesame"), Keywords: [TazLang.Get("mog_kw_profile"), TazLang.Get("mog_kw_override")])
             ),
             Option.Button(
-                TazLang.Get("mog_tazuo_overrideallmacros", [(allLocations.Count - 1).ToString()]),
-                () => OverrideAllMacros(allLocations),
+                TazLang.Get("mog_tazuo_overrideallmacros", [allLocations.Count.ToString()]),
+                () => OverrideAllMacros(allLocations, failedAll),
                 new SearchMetadata(TazLang.Get("mog_tazuo_overrideallmacros"), Keywords: [TazLang.Get("mog_kw_override")])
             ),
             Option.Button(
@@ -49,39 +55,52 @@ public static class ProfileTab
         ).WithSearch(new SearchMetadata(TazLang.Get("mog_tazuo_settingstransfers"), [TazLang.Get("mog_kw_profile")]));
     }
 
-    private static (List<string> All, List<string> SameServer) GetProfileLocations()
+    private static (List<string> All, List<string> SameServer, int FailedAll, int FailedSameServer) GetProfileLocations()
     {
         Profile profile = ProfileManager.CurrentProfile;
         var all = new List<string>();
         var sameServer = new List<string>();
+        int failedAll = 0;
+        int failedSameServer = 0;
 
-        foreach (string account in Directory.GetDirectories(ProfileManager.RootPath))
-        foreach (string server in Directory.GetDirectories(account))
-        foreach (string character in Directory.GetDirectories(server))
+        ProfileEnumeration enumeration = ProfileLocations.Enumerate(ProfileManager.RootPath);
+
+        foreach (ProfileFolder folder in enumeration.Folders)
         {
-            all.Add(character);
+            if (ProfileLocations.IsCurrent(folder, profile, ProfileManager.ProfilePath))
+                continue;
 
-            if (FileSystemHelper.RemoveInvalidChars(profile.ServerName) == FileSystemHelper.RemoveInvalidChars(Path.GetFileName(server)))
-                sameServer.Add(character);
+            all.Add(folder.Path);
+
+            if (ProfileLocations.IsSameServer(folder, profile))
+                sameServer.Add(folder.Path);
         }
 
-        return (all, sameServer);
+        foreach (ProfileFolderFailure failure in enumeration.Failures)
+        {
+            failedAll++;
+
+            if (ProfileLocations.AffectsServer(failure, profile))
+                failedSameServer++;
+        }
+
+        return (all, sameServer, failedAll, failedSameServer);
     }
 
-    private static void OverrideAllProfiles(List<string> locations)
+    private static void OverrideAllProfiles(List<string> locations, int failedDirectories)
     {
         foreach (string location in locations)
             ProfileManager.CurrentProfile.Save(World.Instance, location, false);
 
-        PrintOverrideSuccess(locations.Count - 1);
+        PrintOverrideResult(locations.Count, failedDirectories);
     }
 
-    private static void OverrideAllMacros(List<string> locations)
+    private static void OverrideAllMacros(List<string> locations, int failedDirectories)
     {
         foreach (string location in locations)
             World.Instance.Macros.Save(Path.Combine(location, "macros.xml"));
 
-        PrintOverrideSuccess(locations.Count - 1);
+        PrintOverrideResult(locations.Count, failedDirectories);
     }
 
     private static void SetProfileAsDefault()
@@ -106,11 +125,27 @@ public static class ProfileTab
         );
     }
 
-    private static void PrintOverrideSuccess(int count) =>
+    private static void PrintOverrideResult(int count, int failedDirectories)
+    {
+        if (failedDirectories > 0)
+        {
+            GameActions.Print(
+                World.Instance,
+                TazLang.Get(
+                    "mog_tazuo_overridesuccessincomplete",
+                    [count.ToString(), failedDirectories.ToString()]
+                ),
+                Constants.HUE_WARN,
+                MessageType.System
+            );
+            return;
+        }
+
         GameActions.Print(
             World.Instance,
             TazLang.Get("mog_tazuo_overridesuccess", [count.ToString()]),
             Constants.HUE_SUCCESS,
             MessageType.System
-            );
+        );
+    }
 }
