@@ -68,6 +68,9 @@ public static class ObjectHelpers
 
             obj = mobile;
 
+            if (serial != world.Player)
+                world.BoatMovingManager.ToPositionOnScreen(serial, ref x, ref y, ref z);
+
             if (created)
             {
                 mobile.Graphic = (ushort)(graphic + graphic_inc);

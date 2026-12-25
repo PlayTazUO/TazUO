@@ -263,6 +263,8 @@ namespace ClassicUO.Game.GameObjects
                 return;
             }
 
+            World?.BoatMovingManager?.RemoveEntity(Serial);
+
             // Remove from corpse collection if this was a corpse
             if (_wasCorpse)
             {

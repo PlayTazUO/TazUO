@@ -15,35 +15,49 @@ namespace ClassicUO.Renderer
 
         public static bool PushScissors(GraphicsDevice device, Rectangle scissor)
         {
-            if (_scissors.Count > 0)
+            // The bottom entry has no parent; clip to the viewport too, since FNA rejects
+            // scissor rectangles with negative coordinates or dimensions.
+            Rectangle bounds = _scissors.Count > 0 ? _scissors.Peek() : device.Viewport.Bounds;
+
+            int minX = Math.Max(bounds.X, scissor.X);
+            int maxX = Math.Min(bounds.X + bounds.Width, scissor.X + scissor.Width);
+
+            if (maxX - minX < 1)
             {
-                Rectangle parent = _scissors.Peek();
-                int minX = Math.Max(parent.X, scissor.X);
-                int maxX = Math.Min(parent.X + parent.Width, scissor.X + scissor.Width);
-
-                if (maxX - minX < 1)
-                {
-                    return false;
-                }
-
-                int minY = Math.Max(parent.Y, scissor.Y);
-                int maxY = Math.Min(parent.Y + parent.Height, scissor.Y + scissor.Height);
-
-                if (maxY - minY < 1)
-                {
-                    return false;
-                }
-
-                scissor.X = minX;
-                scissor.Y = minY;
-                scissor.Width = maxX - minX;
-                scissor.Height = Math.Max(1, maxY - minY);
+                return false;
             }
+
+            int minY = Math.Max(bounds.Y, scissor.Y);
+            int maxY = Math.Min(bounds.Y + bounds.Height, scissor.Y + scissor.Height);
+
+            if (maxY - minY < 1)
+            {
+                return false;
+            }
+
+            scissor.X = minX;
+            scissor.Y = minY;
+            scissor.Width = maxX - minX;
+            scissor.Height = maxY - minY;
 
             _scissors.Push(scissor);
             device.ScissorRectangle = scissor;
 
             return true;
+        }
+
+        /// <summary>
+        ///     Pushes a zero-size scissor rectangle at the current clip bounds, suppressing drawing
+        ///     until the matching <see cref="PopScissors" />.
+        /// </summary>
+        /// <param name="device">Device whose scissor rectangle is replaced.</param>
+        public static void PushEmpty(GraphicsDevice device)
+        {
+            Rectangle bounds = _scissors.Count > 0 ? _scissors.Peek() : device.Viewport.Bounds;
+            var empty = new Rectangle(bounds.X, bounds.Y, 0, 0);
+
+            _scissors.Push(empty);
+            device.ScissorRectangle = empty;
         }
 
         public static Rectangle PopScissors(GraphicsDevice device)

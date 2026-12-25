@@ -446,10 +446,53 @@ namespace ClassicUO.Game.GameObjects
             ProcessAnimation(true);
         }
 
+        /// <summary>
+        /// The part of <see cref="GameObject.Offset" /> contributed by the boat this mobile is riding.
+        /// Kept separate from the walk offset so boat glide and walk interpolation add up instead of overwriting each other.
+        /// </summary>
+        public Vector3 BoatOffset { get; private set; }
+
+        /// <summary>
+        /// Replaces the boat glide component of <see cref="Offset" />, preserving the walk component.
+        /// </summary>
+        /// <param name="boatOffset">The new boat glide offset.</param>
+        public void SetBoatOffset(Vector3 boatOffset)
+        {
+            Offset += boatOffset - BoatOffset;
+            BoatOffset = boatOffset;
+        }
+
+        /// <summary>
+        /// True while this mobile has pending walk steps whose world positions must move with a boat.
+        /// </summary>
+        public virtual bool WalkedRecently => Steps.Count != 0;
+
+        /// <summary>
+        /// Moves this mobile and its pending walk steps by a boat step delta without interrupting the walk.
+        /// </summary>
+        /// <param name="deltaX">Horizontal world delta applied to the boat.</param>
+        /// <param name="deltaY">Vertical world delta applied to the boat.</param>
+        /// <param name="deltaZ">Elevation delta applied to the boat.</param>
+        public virtual void MoveWithBoat(int deltaX, int deltaY, int deltaZ)
+        {
+            SetBoatOffset(Vector3.Zero);
+
+            for (int i = 0; i < Steps.Count; i++)
+            {
+                ref Step step = ref Steps.GetAt(i);
+                step.X += deltaX;
+                step.Y += deltaY;
+                step.Z = (sbyte)(step.Z + deltaZ);
+            }
+
+            SetInWorldTile((ushort)(X + deltaX), (ushort)(Y + deltaY), (sbyte)(Z + deltaZ));
+        }
+
         public void ClearSteps()
         {
             Steps.Clear();
             Offset = Vector3.Zero;
+            BoatOffset = Vector3.Zero;
             ResetCadence();
         }
 
@@ -965,7 +1008,7 @@ namespace ClassicUO.Game.GameObjects
                     {
                         bool badStep = false;
 
-                        if (Offset.X == 0 && Offset.Y == 0)
+                        if (Offset.X == BoatOffset.X && Offset.Y == BoatOffset.Y)
                         {
                             int absX = Math.Abs(X - step.X);
                             int absY = Math.Abs(Y - step.Y);
@@ -994,11 +1037,11 @@ namespace ClassicUO.Game.GameObjects
                             float y = x;
                             if (steps > 0)
                             {
-                                Offset.Z = (sbyte)((step.Z - Z) * x * (4.0f / steps));
+                                Offset.Z = (sbyte)((step.Z - Z) * x * (4.0f / steps)) + BoatOffset.Z;
                                 MovementSpeed.GetPixelOffset(step.Direction, ref x, ref y, steps);
                             }
-                            Offset.X = (sbyte)x;
-                            Offset.Y = (sbyte)y;
+                            Offset.X = (sbyte)x + BoatOffset.X;
+                            Offset.Y = (sbyte)y + BoatOffset.Y;
                         }
                     }
                     else
@@ -1062,9 +1105,7 @@ namespace ClassicUO.Game.GameObjects
 
                         Direction = (Direction)step.Direction;
                         IsRunning = step.Run;
-                        Offset.X = 0;
-                        Offset.Y = 0;
-                        Offset.Z = 0;
+                        Offset = BoatOffset;
 
                         if (Steps.Count != 0)
                         {
@@ -1088,6 +1129,7 @@ namespace ClassicUO.Game.GameObjects
                             AddToTile();
                         }
 
+                        World.BoatMovingManager.RefreshDeckOffset(this);
                         LastStepTime = Time.Ticks;
                     }
 
@@ -1335,6 +1377,7 @@ namespace ClassicUO.Game.GameObjects
             uint serial = Serial & 0x3FFFFFFF;
 
             ClearSteps();
+            World?.BoatMovingManager?.RemoveEntity(serial);
             Array.Clear(_equippedLayers, 0, _equippedLayers.Length);
             _deathCorpse = null;
 

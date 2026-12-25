@@ -13,8 +13,8 @@ namespace ClassicUO.Game.UI.MyraWindows;
 /// <summary>
 /// A reusable, lightweight options window for quick settings that don't warrant a dedicated window.
 /// Build it up fluently with <see cref="AddLabel"/>, <see cref="AddCheckbox"/>, <see cref="AddInput"/>,
-/// <see cref="AddDropdown"/>, <see cref="AddButton"/> and <see cref="AddWidget"/>, each of which appends
-/// the appropriate control (wired to a callback) to a vertical stack.
+/// <see cref="AddSlider"/>, <see cref="AddDropdown"/>, <see cref="AddButton"/> and <see cref="AddWidget"/>,
+/// each of which appends the appropriate control (wired to a callback) to a vertical stack.
 /// The window is shown automatically once constructed.
 /// </summary>
 public class QuickOptionsWindow : MyraControl
@@ -149,6 +149,43 @@ public class QuickOptionsWindow : MyraControl
         var row = new HorizontalStackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         row.Widgets.Add(labelWidget);
         row.Widgets.Add(input);
+
+        _stack.Widgets.Add(row);
+        Refresh();
+        return this;
+    }
+
+    /// <summary>Appends a labeled horizontal slider that invokes <paramref name="onChange"/> as the user drags it.</summary>
+    /// <param name="label">Label shown beside the slider.</param>
+    /// <param name="minimum">Smallest selectable value.</param>
+    /// <param name="maximum">Largest selectable value.</param>
+    /// <param name="value">Initial value.</param>
+    /// <param name="onChange">Callback invoked with the new value.</param>
+    /// <param name="decimalPlaces">Precision to round to; zero keeps whole numbers.</param>
+    /// <param name="tooltip">Optional tooltip for the slider.</param>
+    public QuickOptionsWindow AddSlider(
+        string label,
+        float minimum,
+        float maximum,
+        float value,
+        Action<float> onChange,
+        int decimalPlaces = 0,
+        string? tooltip = null
+    )
+    {
+        HorizontalStackPanel row = LabeledHorizontalSlider.SliderWithLabel(
+            label,
+            out LabeledHorizontalSlider slider,
+            onChange,
+            minimum,
+            maximum,
+            value,
+            labelOnLeft: true,
+            decimalPlaces: decimalPlaces
+        );
+
+        if (tooltip != null)
+            slider.Tooltip = tooltip;
 
         _stack.Widgets.Add(row);
         Refresh();
