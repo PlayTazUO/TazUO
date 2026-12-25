@@ -54,6 +54,7 @@ internal static class PlayerHelpers
 
             if (!preserveQueue)
             {
+                world.BoatMovingManager.DetachIfMoved(serial, x, y, z);
                 walker.DenyWalk(0xFF, -1, -1, -1);
             }
 

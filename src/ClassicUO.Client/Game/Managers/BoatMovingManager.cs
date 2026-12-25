@@ -201,6 +201,54 @@ namespace ClassicUO.Game.Managers
         }
 
         /// <summary>
+        /// Detaches a passenger when the server places it anywhere but on its own deck tile, so a boat step
+        /// that is still playing can't pull it back to its old spot on deck. The next boat packet attaches it
+        /// again if it is still on board.
+        /// </summary>
+        /// <param name="serial">Passenger serial.</param>
+        /// <param name="x">Horizontal position sent by the server.</param>
+        /// <param name="y">Vertical position sent by the server.</param>
+        /// <param name="z">Elevation sent by the server.</param>
+        public void DetachIfMoved(uint serial, ushort x, ushort y, sbyte z)
+        {
+            if (!_boatByEntity.TryGetValue(serial, out uint boatSerial))
+            {
+                return;
+            }
+
+            Item boat = _world.Items.Get(boatSerial);
+
+            if (boat != null && _items.TryGetValue(boatSerial, out FastList<ItemInside> list))
+            {
+                ushort boatX = boat.X;
+                ushort boatY = boat.Y;
+                sbyte boatZ = boat.Z;
+
+                if (_steps.TryGetValue(boatSerial, out Deque<BoatStep> deque))
+                {
+                    GetEndPosition(boat, deque, out boatX, out boatY, out boatZ, out _);
+                }
+
+                for (int i = 0; i < list.Length; i++)
+                {
+                    ref ItemInside it = ref list.Buffer[i];
+
+                    if (it.Serial == serial)
+                    {
+                        if (boatX - it.X == x && boatY - it.Y == y && boatZ - it.Z == z)
+                        {
+                            return;
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            RemoveEntity(serial);
+        }
+
+        /// <summary>
         /// Marks every tracked passenger of a boat as unseen before a new boat packet refreshes them.
         /// </summary>
         /// <param name="serial">Boat multi serial.</param>

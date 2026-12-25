@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/25/26
+* ***Fix:*** Moving your own character off a sailing ship with smooth boat movement on (such as recalling, gating, or being moved by staff) no longer leaves you shown on deck or pulls you back to your old deck spot - [P.R 1339](https://github.com/PlayTazUO/TazUO/pull/1339) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Item drag-and-drop no longer leaves items stuck on the server cursor when a late accept/reject packet arrives after the next item is picked up, when queued item moves are enabled, or when an item is picked up through the scripting API
 
 ## 12/24/26
