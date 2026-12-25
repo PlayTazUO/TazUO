@@ -244,6 +244,47 @@ namespace ClassicUO.UnitTests.Game
             }
         }
 
+        [Theory]
+        [InlineData(21, 10, false)]
+        [InlineData(9, 10, true)]
+        public void DetachIfMoved_KeepsPassengerOnlyOnItsOwnDeckTile(int serverX, int serverY, bool staysOnBoat)
+        {
+            var world = new World();
+
+            try
+            {
+                const uint boatSerial = 0x40000001;
+                const uint mobileSerial = 0x02;
+
+                world.Items[boatSerial] = new Item(world)
+                {
+                    Serial = boatSerial,
+                    X = 10,
+                    Y = 10,
+                    Z = 0
+                };
+
+                BoatMovingManager boats = world.BoatMovingManager;
+                boats.AddStep(boatSerial, 3, Direction.East, Direction.East, 11, 10, 0);
+                boats.PushItemToList(boatSerial, mobileSerial, 2, 0, 0);
+                boats.DetachIfMoved(mobileSerial, (ushort)serverX, (ushort)serverY, 0);
+
+                ushort x = 9;
+                ushort y = 10;
+                sbyte z = 0;
+
+                boats.ToPositionOnScreen(mobileSerial, ref x, ref y, ref z);
+
+                // A tracked passenger is converted to the boat as displayed (one tile behind).
+                Assert.Equal(staysOnBoat ? 8 : 9, x);
+            }
+            finally
+            {
+                world.Items.Clear();
+                world.Clear();
+            }
+        }
+
         [Fact]
         public void EndEntityUpdate_ClearsBoatOffsetForPassengerThatLeft()
         {
