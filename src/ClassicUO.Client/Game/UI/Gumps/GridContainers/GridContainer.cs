@@ -744,8 +744,8 @@ public partial class GridContainer : ResizableGump
             Item cont = Container;
 
             if (cont != null){
-                cont?.CustomName = name;
-                ItemDatabaseManager.Instance.AddOrUpdateItem(cont, World.Instance);
+                cont.CustomName = name;
+                cont.UpdateDatabase();
             }
 
             UpdateContainerNameLabel();

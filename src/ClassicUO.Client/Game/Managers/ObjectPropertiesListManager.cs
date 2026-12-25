@@ -76,7 +76,7 @@ namespace ClassicUO.Game.Managers
             entity?.OPLUpdated(prop);
 
             if (itemEntity != null)
-                ItemDatabaseManager.Instance.AddOrUpdateItem(itemEntity, _world);
+                itemEntity.UpdateDatabase();
         }
 
         /// <summary>

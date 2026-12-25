@@ -373,43 +373,14 @@ namespace ClassicUO.Game.Managers
             });
         }
 
-        public void AddOrUpdateItem(Item item, World world)
+        /// <summary>
+        /// Queues an item snapshot to be persisted with the next batch
+        /// </summary>
+        /// <param name="itemInfo">The item state to store</param>
+        internal void QueueUpdate(ItemInfo itemInfo)
         {
-            if (!_initialized || item == null || world?.Player == null || ProfileManager.CurrentProfile?.ItemDatabaseEnabled == false)
+            if (!_initialized || ProfileManager.CurrentProfile?.ItemDatabaseEnabled == false)
                 return;
-
-            if (item.ItemData.IsDoor || item.ItemData.IsLight || item.ItemData.IsInternal || item.ItemData.IsRoof || item.ItemData.IsWall  || item.IsMulti || item.IsCorpse || StaticFilters.IsRock(item.Graphic) || StaticFilters.IsTree(item.Graphic, out _))
-                return;
-
-            // Check if ItemData is accessible (TileData might not be loaded yet)
-            Layer layer = Layer.Invalid;
-            try
-            {
-                layer = (Layer)item.ItemData.Layer;
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"Failed to get layer for item {item.Serial}: {ex.Message}");
-            }
-
-            var itemInfo = new ItemInfo
-            {
-                Serial = item.Serial,
-                Graphic = item.Graphic,
-                Hue = item.Hue,
-                Name = item.GetNormalizedName(false),
-                Properties = item.OPL?.Data, // Will be filled by tooltip if available
-                Container = item.Container,
-                Layer = layer,
-                UpdatedTime = DateTime.Now,
-                Character = world.Player.Serial,
-                CharacterName = world.Player.Name ?? string.Empty,
-                ServerName = ProfileManager.CurrentProfile?.ServerName ?? "unknown",
-                X = item.X,
-                Y = item.Y,
-                OnGround = item.OnGround,
-                CustomName = item.CustomName ?? string.Empty,
-            };
 
             _pendingItems.Enqueue(itemInfo);
 
@@ -422,7 +393,7 @@ namespace ClassicUO.Game.Managers
                 {
                     AutoReset = false
                 };
-                
+
                 _pendingItemsTimer.Elapsed += PendingItemsTimerOnElapsed;
                 _pendingItemsTimer.Start();
             }
