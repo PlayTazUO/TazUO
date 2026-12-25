@@ -161,7 +161,7 @@ public class ItemDetailMyraWindow : MyraControl
                 if (wi != null)
                 {
                     wi.CustomName = _item.CustomName;
-                    ItemDatabaseManager.Instance.AddOrUpdateItem(wi, World.Instance);
+                    wi.UpdateDatabase();
                 }
             });
         }));
