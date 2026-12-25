@@ -7,6 +7,13 @@ using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Configuration;
 
+/// <summary>Thrown when a character profile cannot be owned for this client session.</summary>
+internal sealed class ProfileOwnershipException : IOException
+{
+    /// <param name="message">The user-facing reason ownership was refused.</param>
+    public ProfileOwnershipException(string message) : base(message) { }
+}
+
 /// <summary>Outcome of trying to take ownership of a character profile.</summary>
 internal enum ProfileSessionLockOutcome
 {

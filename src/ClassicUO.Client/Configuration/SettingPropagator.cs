@@ -98,7 +98,20 @@ internal static class SettingPropagator
         }
 
         ProfileEnumeration enumeration = ProfileLocations.Enumerate(rootPath);
-        result.SkippedFailed += enumeration.FailedDirectoryCount;
+
+        foreach (ProfileFolderFailure failure in enumeration.Failures)
+        {
+            bool relevant = target switch
+            {
+                ProfileApplyTarget.Account => ProfileLocations.AffectsAccount(failure, currentProfile),
+                ProfileApplyTarget.Server => ProfileLocations.AffectsServer(failure, currentProfile),
+                ProfileApplyTarget.All => true,
+                _ => false
+            };
+
+            if (relevant)
+                result.SkippedFailed++;
+        }
 
         foreach (ProfileFolder folder in enumeration.Folders)
         {

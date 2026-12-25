@@ -212,7 +212,7 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     Like <see cref="Save" />, but writes to an explicit path rather than <see cref="FilePath" />.
     ///     A path other than the one this instance loaded (a Save-As) is written unconditionally.
     /// </summary>
-    protected void SaveTo(string filePath) => SaveChecked(filePath);
+    protected void SaveTo(string filePath) => SaveChecked(filePath, CrossProcessLock.DefaultTimeout);
 
     /// <summary>
     ///     Patches one already-saved file without loading it into an instance. The write takes the same
@@ -268,7 +268,12 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
                     if (recovery == BackupDocumentOutcome.Recovered)
                     {
                         patch(recovered!);
-                        WriteJson(filePath, recovered!.ToJsonString(instance.TypeInfo.Options));
+                        string recoveredJson = recovered!.ToJsonString(instance.TypeInfo.Options);
+
+                        if (!instance.TryValidatePatchedJson(filePath, recoveredJson))
+                            return JsonPatchOutcome.Corrupt;
+
+                        WriteJson(filePath, recoveredJson);
                         return JsonPatchOutcome.Applied;
                     }
 
@@ -327,6 +332,10 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
                 patch(document);
 
                 string json = document.ToJsonString(instance.TypeInfo.Options);
+
+                if (!instance.TryValidatePatchedJson(filePath, json))
+                    return JsonPatchOutcome.Corrupt;
+
                 FileFingerprint beforeWrite = FileFingerprint.Capture(filePath);
 
                 if (afterRead.DiffersFrom(beforeWrite))
@@ -511,19 +520,21 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     <see cref="JsonSaveConflictHandler"/>.
     /// </summary>
     /// <param name="filePath">The file to write.</param>
-    private void SaveChecked(string filePath)
+    /// <param name="lockTimeout">How long to wait for the cross-process mutex before skipping the write.</param>
+    private bool SaveChecked(string filePath, TimeSpan lockTimeout)
     {
         ClearAutoSave();
 
         bool conflicted = false;
         DateTime diskModifiedUtc = default;
 
-        using (CrossProcessLock fileLock = AcquireLock(filePath))
+        using (CrossProcessLock fileLock = AcquireLock(filePath, lockTimeout))
         {
             if (!fileLock.Acquired)
             {
                 Log.Warn($"Skipping save of '{filePath}': could not acquire cross-process lock.");
-                return;
+                QueueAutoSave();
+                return false;
             }
 
             if (HasExternalChange(filePath, out FileFingerprint disk))
@@ -540,6 +551,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
         if (conflicted)
             RaiseConflict(filePath, diskModifiedUtc);
+
+        return true;
     }
 
     /// <summary>
@@ -955,6 +968,83 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         return LoadOutcome.Loaded;
     }
 
+    /// <summary>
+    ///     Validates that patched text still binds to the save type's serialized members before it
+    ///     replaces the target file, without constructing <typeparamref name="T"/> (whose setters may have
+    ///     side effects). Unknown fields stay ignored as they are during a normal load.
+    /// </summary>
+    /// <param name="path">The file path, for logging only.</param>
+    /// <param name="json">The complete patched document text.</param>
+    /// <returns><c>true</c> when every known property value fits its metadata type.</returns>
+    private bool TryValidatePatchedJson(string path, string json)
+    {
+        JsonObject? document;
+
+        try
+        {
+            document = JsonNode.Parse(json) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        if (document == null)
+            return false;
+
+        JsonSerializerOptions baseOptions = TypeInfo.Options;
+
+        foreach (KeyValuePair<string, JsonNode?> entry in document)
+        {
+            JsonPropertyInfo? property = FindSerializedProperty(entry.Key);
+
+            if (property == null)
+                continue;
+
+            string valueJson = entry.Value?.ToJsonString(baseOptions) ?? "null";
+            JsonSerializerOptions options = baseOptions;
+
+            if (property.CustomConverter is { } converter)
+            {
+                options = new JsonSerializerOptions(baseOptions);
+                options.Converters.Add(converter);
+            }
+
+            try
+            {
+                JsonSerializer.Deserialize(valueJson, property.PropertyType, options);
+            }
+            catch (Exception e) when (e is JsonException or NotSupportedException)
+            {
+                Log.Warn(
+                    $"Skipping JSON save '{path}': patched property '{entry.Key}' does not bind - {e.Message}"
+                );
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Finds the serialized property metadata matching a JSON property name.</summary>
+    /// <param name="jsonName">The property name as it appears in the JSON document.</param>
+    /// <returns>The property metadata, or null for an unknown or ignored field.</returns>
+    private JsonPropertyInfo? FindSerializedProperty(string jsonName)
+    {
+        foreach (JsonPropertyInfo property in TypeInfo.Properties)
+        {
+            if (!string.Equals(property.Name, jsonName, StringComparison.Ordinal))
+                continue;
+
+            if (property.IsExtensionData || (property.Get == null && property.Set == null))
+                return null;
+
+            return property;
+        }
+
+        return null;
+    }
+
     /// <summary>Deserializes prepared text, reporting failure rather than raising it.</summary>
     /// <param name="path">The file the text came from, for logging only.</param>
     /// <param name="json">Text already brought to the current shape.</param>
@@ -1006,6 +1096,13 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         if (!File.Exists(filePath))
             return;
 
+        string firstBackup = GetBackupPath(filePath, 1);
+
+        // A retry after a failed publish sees the main file already copied into slot 1; shifting
+        // again would fill the backup slots with identical copies and drop older recovery points.
+        if (File.Exists(firstBackup) && SameFileContent(filePath, firstBackup))
+            return;
+
         string backupDir = GetBackupDirectory(filePath);
         Directory.CreateDirectory(backupDir);
 
@@ -1019,7 +1116,47 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
                 File.Move(current, GetBackupPath(filePath, i + 1), overwrite: true);
         }
 
-        File.Copy(filePath, GetBackupPath(filePath, 1), overwrite: true);
+        File.Copy(filePath, firstBackup, overwrite: true);
+    }
+
+    /// <summary>Whether two files hold identical bytes, used to avoid rotating an unchanged main copy.</summary>
+    /// <param name="left">One file path.</param>
+    /// <param name="right">The other file path.</param>
+    /// <returns><see langword="true"/> when both exist and compare equal; false on any difference or read failure.</returns>
+    private static bool SameFileContent(string left, string right)
+    {
+        try
+        {
+            var leftInfo = new FileInfo(left);
+            var rightInfo = new FileInfo(right);
+
+            if (leftInfo.Length != rightInfo.Length)
+                return false;
+
+            using FileStream leftStream = File.OpenRead(left);
+            using FileStream rightStream = File.OpenRead(right);
+            Span<byte> leftBuffer = stackalloc byte[4096];
+            Span<byte> rightBuffer = stackalloc byte[4096];
+
+            while (true)
+            {
+                int leftRead = leftStream.Read(leftBuffer);
+                int rightRead = rightStream.Read(rightBuffer);
+
+                if (leftRead != rightRead)
+                    return false;
+
+                if (leftRead == 0)
+                    return true;
+
+                if (!leftBuffer[..leftRead].SequenceEqual(rightBuffer[..rightRead]))
+                    return false;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static string GetBackupDirectory(string filePath) => Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty, Constants.BACKUP_FOLDER);
@@ -1076,7 +1213,9 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
             _autoSaveDue = false;
         }
 
-        Save();
+        // Auto-save executes on the game loop. A competing client holding the mutex must not stall
+        // rendering for the full save timeout; a failed non-blocking attempt re-arms the debounce.
+        SaveChecked(SourcePath ?? FilePath, TimeSpan.Zero);
     }
 
     /// <summary>Queues a debounced auto-save after a property changed.</summary>
@@ -1138,7 +1277,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
     ///     Account/Char files can also collide when the same server/account/character is logged in from more
     ///     than one client - so every scope is protected with a named mutex keyed on the file path.
     /// </summary>
-    private CrossProcessLock AcquireLock(string? filePath = null) => new CrossProcessLock(filePath ?? FilePath);
+    private CrossProcessLock AcquireLock(string? filePath = null, TimeSpan? timeout = null) =>
+        new CrossProcessLock(filePath ?? FilePath, timeout ?? CrossProcessLock.DefaultTimeout);
 
     /// <summary>
     ///     A file's content at one moment, used to detect that another process created, deleted or
@@ -1253,7 +1393,8 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
 
     private sealed class CrossProcessLock : IDisposable
     {
-        private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+        /// <summary>Default wait for explicit saves, which may retry until the competing write finishes.</summary>
+        public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
         private readonly Mutex _mutex;
         private readonly bool _acquired;
@@ -1261,13 +1402,13 @@ public abstract class JsonSave<T> where T : JsonSave<T>, INotifyPropertyChanged,
         /// <summary>Whether this instance owns the mutex. False when acquisition timed out.</summary>
         public bool Acquired => _acquired;
 
-        public CrossProcessLock(string key)
+        public CrossProcessLock(string key, TimeSpan timeout)
         {
             _mutex = new Mutex(false, BuildMutexName(key));
 
             try
             {
-                _acquired = _mutex.WaitOne(Timeout);
+                _acquired = _mutex.WaitOne(timeout);
 
                 if (!_acquired)
                     Log.Warn($"Timed out acquiring cross-process lock for '{key}'; skipping the write.");

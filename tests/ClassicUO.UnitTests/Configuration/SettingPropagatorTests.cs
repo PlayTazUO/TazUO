@@ -155,7 +155,7 @@ public class SettingPropagatorTests : IDisposable
         string target = workspace.CreateFolder("acctA", "server1", "char2");
         File.WriteAllText(
             Path.Combine(target, "profile.json"),
-            """{"always_run":true,"speech_delay":42,"unknown_future":{"keep":[1,2]},"another_unknown":"x"}"""
+            """{"always_run":true,"speech_delay":42,"options_font":"Roboto-Regular","unknown_future":{"keep":[1,2]},"another_unknown":"x"}"""
         );
 
         PropagationResult result = SettingPropagator.Apply(
@@ -171,6 +171,7 @@ public class SettingPropagatorTests : IDisposable
         JsonObject document = JsonNode.Parse(File.ReadAllText(Path.Combine(target, "profile.json")))!.AsObject();
         document["always_run"]!.GetValue<bool>().Should().BeFalse();
         document["speech_delay"]!.GetValue<int>().Should().Be(42);
+        document["options_font"]!.GetValue<string>().Should().Be("Roboto-Regular");
         document["unknown_future"]!["keep"]!.AsArray().Select(node => node!.GetValue<int>())
             .Should().Equal(1, 2);
         document["another_unknown"]!.GetValue<string>().Should().Be("x");
@@ -225,6 +226,45 @@ public class SettingPropagatorTests : IDisposable
         File.ReadAllText(Path.Combine(badFolder, "profile.json")).Should().Be(corrupt);
         Directory.Exists(Path.Combine(badFolder, Constants.BACKUP_FOLDER)).Should().BeFalse();
         workspace.ReadBool("acctA", "server1", "good", "always_run").Should().BeFalse();
+    }
+
+    [Fact]
+    public void Unbindable_Target_Is_Reported_And_Left_Untouched()
+    {
+        const string invalid = """{"always_run":true,"speech_delay":"not-a-number","unknown":1}""";
+        var workspace = new Workspace(_root);
+        string targetFolder = workspace.CreateFolder("acctA", "server1", "badtype");
+        string targetPath = Path.Combine(targetFolder, "profile.json");
+        File.WriteAllText(targetPath, invalid);
+
+        PropagationResult result = SettingPropagator.Apply(
+            workspace.Current,
+            _root,
+            workspace.CurrentFolder,
+            Setting(nameof(Profile.AlwaysRun)),
+            false,
+            ProfileApplyTarget.Account
+        );
+
+        result.Applied.Should().Be(0);
+        result.SkippedFailed.Should().Be(1);
+        File.ReadAllText(targetPath).Should().Be(invalid);
+    }
+
+    [Fact]
+    public void Discovery_Failures_Count_Only_For_Scopes_They_Can_Affect()
+    {
+        var current = new Profile { Username = "acctA", ServerName = "server1" };
+        var otherAccount = new ProfileFolderFailure("/profiles/acctB", "acctB", null);
+        var otherServer = new ProfileFolderFailure("/profiles/acctA/server2", "acctA", "server2");
+        var currentServer = new ProfileFolderFailure("/profiles/acctA/server1", "acctA", "server1");
+
+        ProfileLocations.AffectsAccount(otherAccount, current).Should().BeFalse();
+        ProfileLocations.AffectsServer(otherAccount, current).Should().BeTrue();
+        ProfileLocations.AffectsAccount(otherServer, current).Should().BeFalse();
+        ProfileLocations.AffectsServer(otherServer, current).Should().BeFalse();
+        ProfileLocations.AffectsAccount(currentServer, current).Should().BeTrue();
+        ProfileLocations.AffectsServer(currentServer, current).Should().BeTrue();
     }
 
     [Fact]

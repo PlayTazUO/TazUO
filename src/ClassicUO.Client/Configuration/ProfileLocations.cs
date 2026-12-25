@@ -16,10 +16,16 @@ namespace ClassicUO.Configuration;
 /// <param name="CharacterName">The character folder name.</param>
 internal readonly record struct ProfileFolder(string Path, string AccountName, string ServerName, string CharacterName);
 
-/// <summary>The readable character folders found under the profiles root, plus how many folders failed to enumerate.</summary>
+/// <summary>A directory under the profiles root that could not be enumerated, with the scope segments known so far.</summary>
+/// <param name="Path">The directory path that failed to enumerate.</param>
+/// <param name="AccountName">The account folder name, or null when the failure was above account level.</param>
+/// <param name="ServerName">The server folder name, or null when the failure was above server level.</param>
+internal readonly record struct ProfileFolderFailure(string Path, string? AccountName, string? ServerName);
+
+/// <summary>The readable character folders found under the profiles root, plus the directories that failed to enumerate.</summary>
 /// <param name="Folders">The character folders that could be enumerated.</param>
-/// <param name="FailedDirectoryCount">Number of directories that could not be enumerated.</param>
-internal readonly record struct ProfileEnumeration(List<ProfileFolder> Folders, int FailedDirectoryCount);
+/// <param name="Failures">Directories that could not be enumerated.</param>
+internal readonly record struct ProfileEnumeration(List<ProfileFolder> Folders, List<ProfileFolderFailure> Failures);
 
 /// <summary>
 /// Enumerates and matches the <c>&lt;account&gt;/&lt;server&gt;/&lt;character&gt;</c> folders under
@@ -39,31 +45,29 @@ internal static class ProfileLocations
     public static ProfileEnumeration Enumerate(string rootPath)
     {
         var folders = new List<ProfileFolder>();
+        var failures = new List<ProfileFolderFailure>();
 
         if (string.IsNullOrWhiteSpace(rootPath))
-            return new ProfileEnumeration(folders, 0);
+            return new ProfileEnumeration(folders, failures);
 
-        int failedDirectories = 0;
-        string[] accounts = GetDirectories(rootPath, ref failedDirectories);
-
-        if (accounts.Length == 0 && failedDirectories == 0)
-            return new ProfileEnumeration(folders, 0);
-
-        foreach (string account in accounts)
-        foreach (string server in GetDirectories(account, ref failedDirectories))
-        foreach (string character in GetDirectories(server, ref failedDirectories))
+        foreach (string account in GetDirectories(rootPath, null, null, failures))
         {
-            folders.Add(
-                new ProfileFolder(
-                    character,
-                    Path.GetFileName(account),
-                    Path.GetFileName(server),
-                    Path.GetFileName(character)
-                )
-            );
+            string accountName = Path.GetFileName(account);
+
+            foreach (string server in GetDirectories(account, accountName, null, failures))
+            {
+                string serverName = Path.GetFileName(server);
+
+                foreach (string character in GetDirectories(server, accountName, serverName, failures))
+                {
+                    folders.Add(
+                        new ProfileFolder(character, accountName, serverName, Path.GetFileName(character))
+                    );
+                }
+            }
         }
 
-        return new ProfileEnumeration(folders, failedDirectories);
+        return new ProfileEnumeration(folders, failures);
     }
 
     /// <summary>Whether a profile folder edge equals a raw profile name after the same sanitization Load applies.</summary>
@@ -94,6 +98,19 @@ internal static class ProfileLocations
         SegmentMatches(folder.AccountName, currentProfile.Username)
         && SegmentMatches(folder.ServerName, currentProfile.ServerName);
 
+    /// <summary>Whether an enumeration failure could hide characters selected by the account target.</summary>
+    /// <param name="failure">The failed directory.</param>
+    /// <param name="currentProfile">The loaded profile.</param>
+    public static bool AffectsAccount(ProfileFolderFailure failure, Profile currentProfile) =>
+        (failure.AccountName == null || SegmentMatches(failure.AccountName, currentProfile.Username))
+        && (failure.ServerName == null || SegmentMatches(failure.ServerName, currentProfile.ServerName));
+
+    /// <summary>Whether an enumeration failure could hide characters selected by the server target.</summary>
+    /// <param name="failure">The failed directory.</param>
+    /// <param name="currentProfile">The loaded profile.</param>
+    public static bool AffectsServer(ProfileFolderFailure failure, Profile currentProfile) =>
+        failure.ServerName == null || SegmentMatches(failure.ServerName, currentProfile.ServerName);
+
     /// <summary>
     /// Whether <paramref name="folder"/> is the currently loaded character's folder, compared by full
     /// path when available and otherwise by its three folder segments.
@@ -111,7 +128,12 @@ internal static class ProfileLocations
             && SegmentMatches(folder.CharacterName, currentProfile.CharacterName);
     }
 
-    private static string[] GetDirectories(string path, ref int failedDirectories)
+    private static string[] GetDirectories(
+        string path,
+        string? accountName,
+        string? serverName,
+        List<ProfileFolderFailure> failures
+    )
     {
         try
         {
@@ -126,7 +148,7 @@ internal static class ProfileLocations
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Log.Warn($"Could not enumerate profile folder '{path}': {e.Message}");
-            failedDirectories++;
+            failures.Add(new ProfileFolderFailure(path, accountName, serverName));
             return Array.Empty<string>();
         }
     }

@@ -5,6 +5,7 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 using ClassicUO.IO;
 using ClassicUO.Utility;
+using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Network.PacketHandlers;
 
@@ -14,7 +15,16 @@ internal static class EnterWorld
     {
         uint serial = p.ReadUInt32BE();
 
-        world.CreatePlayer(serial);
+        try
+        {
+            world.CreatePlayer(serial);
+        }
+        catch (ProfileOwnershipException e)
+        {
+            Log.Warn(e.Message);
+            LoginHandshake.Instance.ReportLoginError(e.Message);
+            return;
+        }
 
         p.Skip(4);
         world.Player.Graphic = p.ReadUInt16BE();

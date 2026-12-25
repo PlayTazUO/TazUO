@@ -172,13 +172,57 @@ namespace ClassicUO.Configuration
         {
             string path = FileSystemHelper.CreateFolderIfNotExists(RootPath, username.Trim(), servername.Trim(), charactername.Trim());
             string fileToLoad = Path.Combine(path, "profile.json");
+            string fullPath = Path.GetFullPath(fileToLoad);
 
-            ProfilePath = path;
-            AcquireProfileSessionLock(fileToLoad);
+            string previousProfilePath = ProfilePath;
+            ProfileSessionLock previousLock = _profileSessionLock;
+            string previousLockPath = _profileSessionLockPath;
+            ProfileSessionLock newLock = AcquireProfileSessionLock(
+                fileToLoad,
+                fullPath,
+                previousLock,
+                previousLockPath
+            );
+            bool acquiredNewLock = !ReferenceEquals(newLock, previousLock);
+            Profile loaded = null;
 
-            // Load through JsonSave (which recovers from the rotating backups), falling back to the
-            // default.json template when the character has no saved profile yet.
-            CurrentProfile = JsonSave<Profile>.HasSavedCopy(fileToLoad) ? Profile.Load() : NewFromDefault();
+            try
+            {
+                ProfilePath = path;
+
+                // Load through JsonSave (which recovers from the rotating backups), falling back to the
+                // default.json template when the character has no saved profile yet.
+                loaded = JsonSave<Profile>.HasSavedCopy(fileToLoad) ? Profile.Load() : NewFromDefault();
+                CurrentProfile = loaded;
+            }
+            catch
+            {
+                if (ReferenceEquals(CurrentProfile, loaded))
+                {
+                    if (acquiredNewLock)
+                    {
+                        previousLock?.Dispose();
+                        _profileSessionLock = newLock;
+                        _profileSessionLockPath = fullPath;
+                    }
+                }
+                else
+                {
+                    if (acquiredNewLock)
+                        newLock?.Dispose();
+
+                    ProfilePath = previousProfilePath;
+                }
+
+                throw;
+            }
+
+            if (acquiredNewLock)
+            {
+                previousLock?.Dispose();
+                _profileSessionLock = newLock;
+                _profileSessionLockPath = fullPath;
+            }
 
             CurrentProfile.Username = username;
             CurrentProfile.ServerName = servername;
@@ -224,15 +268,19 @@ namespace ClassicUO.Configuration
             return JsonSave<Profile>.TryLoadFromBackups(defaultPath, out Profile recovered) ? recovered : new Profile();
         }
 
-        private static void AcquireProfileSessionLock(string fileToLoad)
+        private static ProfileSessionLock AcquireProfileSessionLock(
+            string fileToLoad,
+            string fullPath,
+            ProfileSessionLock previousLock,
+            string previousLockPath
+        )
         {
             StringComparison comparison = CUOEnviroment.IsUnix
                 ? StringComparison.Ordinal
                 : StringComparison.OrdinalIgnoreCase;
-            string fullPath = Path.GetFullPath(fileToLoad);
 
-            if (_profileSessionLock != null && string.Equals(_profileSessionLockPath, fullPath, comparison))
-                return;
+            if (previousLock != null && string.Equals(previousLockPath, fullPath, comparison))
+                return previousLock;
 
             ProfileSessionLockOutcome outcome = ProfileSessionLock.Acquire(
                 fileToLoad,
@@ -243,15 +291,13 @@ namespace ClassicUO.Configuration
             if (outcome != ProfileSessionLockOutcome.Acquired || ownership == null)
             {
                 string message = outcome == ProfileSessionLockOutcome.InUse
-                    ? $"Profile '{fileToLoad}' is already in use by another client."
-                    : $"Could not acquire ownership of profile '{fileToLoad}'.";
+                    ? TazLang.Get("profile_session_in_use")
+                    : TazLang.Get("profile_session_lock_failed");
                 Log.Error(message);
-                throw new IOException(message);
+                throw new ProfileOwnershipException(message);
             }
 
-            _profileSessionLock?.Dispose();
-            _profileSessionLock = ownership;
-            _profileSessionLockPath = fullPath;
+            return ownership;
         }
 
         private static bool ReloadGlobalSettings()
