@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/25/26
+* ***Fix:*** Item drag-and-drop no longer leaves items stuck on the server cursor when a late accept/reject packet arrives after the next item is picked up, when queued item moves are enabled, or when an item is picked up through the scripting API
+
 ## 12/24/26
 * ***Feature:*** Long EnhancedMap chat messages now wrap in the input box instead of scrolling horizontally, and the input grows up to five lines before scrolling vertically - [P.R 1336](https://github.com/PlayTazUO/TazUO/pull/1336) ([bittiez](https://github.com/bittiez))
 * ***Misc:*** Removed the legacy SQL settings database and its remaining one-time migrations now that all settings are stored in JSON - any existing `settings.db` file is left untouched and no longer used - [P.R 1335](https://github.com/PlayTazUO/TazUO/pull/1335) ([bittiez](https://github.com/bittiez))

@@ -42,135 +42,67 @@ internal static class DenyMoveItem
         if (!world.InGame)
             return;
 
-        Item firstItem = world.Items.Get(Client.Game.UO.GameCursor.ItemHold.Serial);
-
-        bool itemHoldDenial =
-            Client.Game.UO.GameCursor.ItemHold.Enabled
-            || (Client.Game.UO.GameCursor.ItemHold.Dropped
-                && (firstItem == null || !firstItem.AllowedToDraw));
+        byte rejectReason = p.ReadUInt8();
+        ItemMoveManager moveManager = ItemMoveManager.Instance;
+        ItemHold itemHold = moveManager.Hold;
+        bool pickupRejected = rejectReason == (byte)RejectMoveItemReason.AlreadyHoldingSomething;
+        PendingItemMove pending = moveManager.TakeOldest(pickupRejected);
 
         uint deniedSerial = 0;
+        bool deniedCurrentHold = false;
         bool hasPendingMove = false;
         ItemMoveSource pendingMove = default;
 
-        if (itemHoldDenial)
-            deniedSerial = Client.Game.UO.GameCursor.ItemHold.Serial;
-        else if (ObjectActionQueue.Instance.TryGetPendingMove(out pendingMove))
+        if (pending != null)
         {
-            deniedSerial = pendingMove.Serial;
-            hasPendingMove = true;
+            deniedSerial = pending.Serial;
+            deniedCurrentHold =
+                itemHold.Serial == deniedSerial && (itemHold.Enabled || moveManager.IsHoldDropped);
+
+            if (!deniedCurrentHold && pending.Source.HasValue)
+            {
+                pendingMove = pending.Source.Value;
+                hasPendingMove = true;
+            }
+        }
+        else
+        {
+            Item firstItem = world.Items.Get(itemHold.Serial);
+            bool itemHoldDenial =
+                itemHold.Enabled
+                || (moveManager.IsHoldDropped && (firstItem == null || !firstItem.AllowedToDraw));
+
+            if (itemHoldDenial)
+            {
+                deniedSerial = itemHold.Serial;
+                deniedCurrentHold = true;
+            }
         }
 
         // The server refused this item, so drop any later queued moves for it instead of
         // retrying against an item the client no longer knows the state of.
         ObjectActionQueue.Instance.CancelMovesFor(deniedSerial);
 
-        if (itemHoldDenial)
+        if (deniedCurrentHold)
         {
-            if (world.ObjectToRemove == Client.Game.UO.GameCursor.ItemHold.Serial)
-                world.ObjectToRemove = 0;
-
-            if (
-                SerialHelper.IsValid(Client.Game.UO.GameCursor.ItemHold.Serial)
-                && Client.Game.UO.GameCursor.ItemHold.Graphic != 0xFFFF
-            )
-            {
-                if (!Client.Game.UO.GameCursor.ItemHold.UpdatedInWorld)
-                {
-                    if (
-                        Client.Game.UO.GameCursor.ItemHold.Layer == Layer.Invalid
-                        && SerialHelper.IsValid(Client.Game.UO.GameCursor.ItemHold.Container)
-                    )
-                    {
-                        // Server should send an UpdateContainedItem after this packet.
-                        Console.WriteLine("=== DENY === ADD TO CONTAINER");
-
-                        Helpers.ItemHelpers.AddItemToContainer(
-                            world,
-                            Client.Game.UO.GameCursor.ItemHold.Serial,
-                            Client.Game.UO.GameCursor.ItemHold.Graphic,
-                            Client.Game.UO.GameCursor.ItemHold.TotalAmount,
-                            Client.Game.UO.GameCursor.ItemHold.X,
-                            Client.Game.UO.GameCursor.ItemHold.Y,
-                            Client.Game.UO.GameCursor.ItemHold.Hue,
-                            Client.Game.UO.GameCursor.ItemHold.Container
-                        );
-
-                        UIManager
-                            .GetGump<ContainerGump>(Client.Game.UO.GameCursor.ItemHold.Container)
-                            ?.RequestUpdateContents();
-                    }
-                    else
-                    {
-                        Item item = world.GetOrCreateItem(
-                            Client.Game.UO.GameCursor.ItemHold.Serial
-                        );
-
-                        item.Graphic = Client.Game.UO.GameCursor.ItemHold.Graphic;
-                        item.Hue = Client.Game.UO.GameCursor.ItemHold.Hue;
-                        item.Amount = Client.Game.UO.GameCursor.ItemHold.TotalAmount;
-                        item.Flags = Client.Game.UO.GameCursor.ItemHold.Flags;
-                        item.Layer = Client.Game.UO.GameCursor.ItemHold.Layer;
-                        item.X = Client.Game.UO.GameCursor.ItemHold.X;
-                        item.Y = Client.Game.UO.GameCursor.ItemHold.Y;
-                        item.Z = Client.Game.UO.GameCursor.ItemHold.Z;
-                        item.CheckGraphicChange();
-
-                        Entity container = world.Get(Client.Game.UO.GameCursor.ItemHold.Container);
-
-                        if (container != null)
-                        {
-                            if (SerialHelper.IsMobile(container.Serial))
-                            {
-                                Console.WriteLine("=== DENY === ADD TO PAPERDOLL");
-
-                                world.RemoveItemFromContainer(item);
-                                container.PushToBack(item);
-                                item.Container = container.Serial;
-
-                                UIManager.GetGump<PaperDollGump>(item.Container)?.RequestUpdateContents();
-                                UIManager.GetGump<ModernPaperdoll>(item.Container)?.RequestUpdateContents();
-                            }
-                            else
-                            {
-                                Console.WriteLine("=== DENY === SOMETHING WRONG");
-
-                                world.RemoveItem(item, true);
-                            }
-                        }
-                        else
-                        {
-                            Console.WriteLine("=== DENY === ADD TO TERRAIN");
-
-                            world.RemoveItemFromContainer(item);
-
-                            item.SetInWorldTile(item.X, item.Y, item.Z);
-                        }
-                    }
-                }
-            }
-            else
-                Log.Error(
-                    $"Wrong data: serial = {Client.Game.UO.GameCursor.ItemHold.Serial:X8}  -  graphic = {Client.Game.UO.GameCursor.ItemHold.Graphic:X4}"
-                );
-
-            UIManager.GetGump<SplitMenuGump>(Client.Game.UO.GameCursor.ItemHold.Serial)?.Dispose();
-
-            Client.Game.UO.GameCursor.ItemHold.Clear();
+            RestoreHeldItem(world, moveManager, deniedSerial);
         }
         else if (hasPendingMove)
         {
-            pendingMove.Restore(world);
-            Client.Game.UO.GameCursor.ItemHold.Clear();
-        }
-        else
-            Log.Warn("There was a problem with ItemHold object. It was cleared before :|");
+            if (world.ObjectToRemove == deniedSerial)
+                world.ObjectToRemove = 0;
 
-        ObjectActionQueue.Instance.ClearPendingMove(deniedSerial);
+            pendingMove.Restore(world);
+        }
+        else if (pending == null)
+        {
+            Log.Warn("There was a problem with ItemHold object. It was cleared before :|");
+        }
+
+        if (SerialHelper.IsValid(deniedSerial))
+            UIManager.GetGump<SplitMenuGump>(deniedSerial)?.Dispose();
 
         // Actually RejectMoveItemReason
-        byte rejectReason = p.ReadUInt8();
-
         if (rejectReason < 5)
             world.MessageManager.HandleMessage(
                 null,
@@ -181,5 +113,106 @@ internal static class DenyMoveItem
                 3,
                 TextType.SYSTEM
             );
+
+        TryRecoverStuckCursor(world, moveManager, rejectReason);
+    }
+
+    private static void RestoreHeldItem(World world, ItemMoveManager moveManager, uint deniedSerial)
+    {
+        ItemHold itemHold = moveManager.Hold;
+
+        if (world.ObjectToRemove == deniedSerial)
+            world.ObjectToRemove = 0;
+
+        if (SerialHelper.IsValid(itemHold.Serial) && itemHold.Graphic != 0xFFFF)
+        {
+            if (!moveManager.HoldUpdatedInWorld)
+            {
+                if (itemHold.Layer == Layer.Invalid && SerialHelper.IsValid(itemHold.Container))
+                {
+                    // Server should send an UpdateContainedItem after this packet.
+                    Console.WriteLine("=== DENY === ADD TO CONTAINER");
+
+                    Helpers.ItemHelpers.AddItemToContainer(
+                        world,
+                        itemHold.Serial,
+                        itemHold.Graphic,
+                        itemHold.TotalAmount,
+                        itemHold.X,
+                        itemHold.Y,
+                        itemHold.Hue,
+                        itemHold.Container
+                    );
+
+                    UIManager.GetGump<ContainerGump>(itemHold.Container)?.RequestUpdateContents();
+                }
+                else
+                {
+                    Item item = world.GetOrCreateItem(itemHold.Serial);
+
+                    item.Graphic = itemHold.Graphic;
+                    item.Hue = itemHold.Hue;
+                    item.Amount = itemHold.TotalAmount;
+                    item.Flags = itemHold.Flags;
+                    item.Layer = itemHold.Layer;
+                    item.X = itemHold.X;
+                    item.Y = itemHold.Y;
+                    item.Z = itemHold.Z;
+                    item.CheckGraphicChange();
+
+                    Entity container = world.Get(itemHold.Container);
+
+                    if (container != null)
+                    {
+                        if (SerialHelper.IsMobile(container.Serial))
+                        {
+                            Console.WriteLine("=== DENY === ADD TO PAPERDOLL");
+
+                            world.RemoveItemFromContainer(item);
+                            container.PushToBack(item);
+                            item.Container = container.Serial;
+
+                            UIManager.GetGump<PaperDollGump>(item.Container)?.RequestUpdateContents();
+                            UIManager.GetGump<ModernPaperdoll>(item.Container)?.RequestUpdateContents();
+                        }
+                        else
+                        {
+                            Console.WriteLine("=== DENY === SOMETHING WRONG");
+
+                            world.RemoveItem(item, true);
+                        }
+                    }
+                    else
+                    {
+                        Console.WriteLine("=== DENY === ADD TO TERRAIN");
+
+                        world.RemoveItemFromContainer(item);
+
+                        item.SetInWorldTile(item.X, item.Y, item.Z);
+                    }
+                }
+            }
+        }
+        else
+            Log.Error($"Wrong data: serial = {itemHold.Serial:X8}  -  graphic = {itemHold.Graphic:X4}");
+
+        moveManager.ClearHold();
+    }
+
+    private static void TryRecoverStuckCursor(World world, ItemMoveManager moveManager, byte rejectReason)
+    {
+        if (rejectReason != (byte)RejectMoveItemReason.AlreadyHoldingSomething)
+            return;
+
+        if (moveManager.Hold.Enabled || moveManager.IsHoldDropped || moveManager.HasPending)
+            return;
+
+        uint heldSerial = moveManager.LastHeldSerial;
+        Item backpack = world.Player?.Backpack;
+
+        if (heldSerial == 0 || backpack == null)
+            return;
+
+        GameActions.RecoverStuckCursorItem(heldSerial, backpack.Serial);
     }
 }

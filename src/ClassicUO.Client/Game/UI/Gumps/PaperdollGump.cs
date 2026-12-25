@@ -574,22 +574,26 @@ namespace ClassicUO.Game.UI.Gumps
                                 Item equipment = container.FindItemByLayer(
                                     (Layer)Client.Game.UO.GameCursor.ItemHold.ItemData.Layer
                                 );
+                                ItemHold itemHold = Client.Game.UO.GameCursor.ItemHold;
+                                ItemMoveManager moveManager = ItemMoveManager.Instance;
 
                                 if (equipment == null)
                                 {
-                                    if(ProfileManager.CurrentProfile.QueueManualItemMoves)
+                                    if (ProfileManager.CurrentProfile.QueueManualItemMoves && !moveManager.IsHoldPickupSent)
                                     {
                                         var mr = new MoveRequest(
-                                            Client.Game.UO.GameCursor.ItemHold.Serial,
+                                            itemHold.Serial,
                                             LocalSerial != World.Player ? container : World.Player,
-                                            layer: (Layer)Client.Game.UO.GameCursor.ItemHold.ItemData.Layer, moveType: MoveType.Equip);
+                                            layer: (Layer)itemHold.ItemData.Layer,
+                                            moveType: MoveType.Equip,
+                                            source: itemHold.ToMoveSource()
+                                        );
                                         ObjectActionQueue.Instance.Enqueue(mr.ToObjectActionQueueItem(), ActionPriority.EquipItem);
+                                        moveManager.ClearHold();
                                     }
                                     else
                                         GameActions.Equip(World, LocalSerial != World.Player ? container : World.Player);
                                     Mouse.CancelDoubleClick = true;
-
-                                    Client.Game.UO.GameCursor.ItemHold.Clear();
                                 }
                                 else if (ProfileManager.GlobalSettings.SwapEquippedOnPaperdollDrop)
                                 {

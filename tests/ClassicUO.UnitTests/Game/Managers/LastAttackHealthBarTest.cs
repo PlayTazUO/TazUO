@@ -14,7 +14,7 @@ namespace ClassicUO.UnitTests.Game.Managers
     /// Without it, <see cref="World.Clear" /> opened a health bar for serial 0 - and dragged the
     /// process-wide, non-thread-safe <c>UIManager</c> gump registry into every test clearing a world.
     /// </summary>
-    [Collection(CurrentProfileCollection.Name)]
+    [Collection(WorldStateCollection.Name)]
     public class LastAttackHealthBarTest : IDisposable
     {
         private readonly Profile _previousProfile = ProfileManager.CurrentProfile;

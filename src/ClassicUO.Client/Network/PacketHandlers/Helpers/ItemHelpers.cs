@@ -22,9 +22,7 @@ internal static class ItemHelpers
         uint containerSerial
     )
     {
-        if (Client.Game.UO.GameCursor.ItemHold.Serial == serial)
-            if (Client.Game.UO.GameCursor.ItemHold.Dropped)
-                Client.Game.UO.GameCursor.ItemHold.Clear();
+        ItemMoveManager.Instance.HandleItemAddedToContainer(serial);
 
         Entity container = world.Get(containerSerial);
 

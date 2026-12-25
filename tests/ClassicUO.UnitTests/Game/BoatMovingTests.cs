@@ -4,11 +4,13 @@ using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
+using ClassicUO.UnitTests.Fixtures;
 using Microsoft.Xna.Framework;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Game
 {
+    [Collection(WorldStateCollection.Name)]
     public class BoatMovingTests
     {
         public BoatMovingTests()

@@ -39,7 +39,7 @@ namespace ClassicUO.Game.Scenes
             if (
                 !ProfileManager.GlobalSettings.ShowDragItemPreview
                 || !itemHold.Enabled
-                || itemHold.Dropped
+                || ItemMoveManager.Instance.IsHoldDropped
                 || itemHold.IsFixedPosition
                 || !UIManager.IsMouseOverWorld
                 || SelectedObject.Object is not GameObject target

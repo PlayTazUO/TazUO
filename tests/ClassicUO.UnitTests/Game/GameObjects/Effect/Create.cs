@@ -1,9 +1,11 @@
 ﻿using ClassicUO.Game;
+using ClassicUO.UnitTests.Fixtures;
 using System;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Game.GameObjects.Effect
 {
+    [Collection(WorldStateCollection.Name)]
     public class Create
     {
         [Theory]
