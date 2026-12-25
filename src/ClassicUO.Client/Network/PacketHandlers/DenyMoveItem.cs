@@ -42,9 +42,11 @@ internal static class DenyMoveItem
         if (!world.InGame)
             return;
 
+        byte rejectReason = p.ReadUInt8();
         ItemMoveManager moveManager = ItemMoveManager.Instance;
         ItemHold itemHold = moveManager.Hold;
-        PendingItemMove pending = moveManager.TakeOldest();
+        bool pickupRejected = rejectReason == (byte)RejectMoveItemReason.AlreadyHoldingSomething;
+        PendingItemMove pending = moveManager.TakeOldest(pickupRejected);
 
         uint deniedSerial = 0;
         bool deniedCurrentHold = false;
@@ -101,8 +103,6 @@ internal static class DenyMoveItem
             UIManager.GetGump<SplitMenuGump>(deniedSerial)?.Dispose();
 
         // Actually RejectMoveItemReason
-        byte rejectReason = p.ReadUInt8();
-
         if (rejectReason < 5)
             world.MessageManager.HandleMessage(
                 null,

@@ -90,6 +90,90 @@ public class ItemMoveManagerTest
     }
 
     [Fact]
+    public void RecordStage_AddsNewEntryWhenLatestEntryIsDifferentStage()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop);
+            manager.RecordStage(item.Serial, Source(item), PendingMoveStage.Equip);
+            manager.RecordStage(item.Serial, Source(item), PendingMoveStage.Drop);
+
+            manager.TakeOldest()!.Stage.Should().Be(PendingMoveStage.Drop);
+            manager.TakeOldest()!.Stage.Should().Be(PendingMoveStage.Equip);
+            manager.TakeOldest()!.Stage.Should().Be(PendingMoveStage.Drop);
+            manager.HasPending.Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void TakeOldestPromotedPickup_RestoresPreviouslyHeldSerial()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            manager.RecordPickup(first.Serial, Source(first));
+            manager.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            manager.RecordPickup(second.Serial, Source(second));
+            manager.RecordStage(second.Serial, null, PendingMoveStage.Drop);
+
+            manager.ConfirmOldestDrop().Should().Be(FirstItem);
+
+            PendingItemMove? rejected = manager.TakeOldest();
+            rejected.Should().NotBeNull();
+            rejected!.Serial.Should().Be(SecondItem);
+            rejected.Stage.Should().Be(PendingMoveStage.Drop);
+            manager.LastHeldSerial.Should().Be(FirstItem);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void TakeOldestPromotedDropRejection_KeepsAttemptedSerial()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            manager.RecordPickup(first.Serial, Source(first));
+            manager.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            manager.RecordPickup(second.Serial, Source(second));
+            manager.RecordStage(second.Serial, null, PendingMoveStage.Drop);
+
+            manager.ConfirmOldestDrop().Should().Be(FirstItem);
+
+            PendingItemMove? rejected = manager.TakeOldest(pickupRejected: false);
+            rejected.Should().NotBeNull();
+            rejected!.Serial.Should().Be(SecondItem);
+            manager.LastHeldSerial.Should().Be(SecondItem);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
     public void RecordStage_KeepsPickupSourceWhenDropSourceIsMissing()
     {
         ItemMoveManager manager = ItemMoveManager.Instance;
@@ -220,6 +304,34 @@ public class ItemMoveManagerTest
             remaining.Should().NotBeNull();
             remaining!.Serial.Should().Be(SecondItem);
             remaining.Stage.Should().Be(PendingMoveStage.Drop);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmOldestDrop_UsesSendOrderWhenLaterPlacementResolvesFirst()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item first = CreateItem(FirstItem);
+            Item second = CreateItem(SecondItem);
+
+            manager.RecordPickup(first.Serial, Source(first));
+            manager.RecordStage(first.Serial, null, PendingMoveStage.Drop);
+            manager.RecordPickup(second.Serial, Source(second));
+            manager.RecordStage(second.Serial, null, PendingMoveStage.Drop);
+
+            manager.ConfirmPlacement(SecondItem).Should().Be(PendingMoveStage.Drop);
+
+            manager.ConfirmOldestDrop().Should().Be(FirstItem);
+            manager.ConfirmOldestDrop().Should().Be(SecondItem);
+            manager.HasPending.Should().BeFalse();
         }
         finally
         {

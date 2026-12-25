@@ -1021,8 +1021,12 @@ internal static class GameActions
 
             // A queued pickup can be held locally without ever reaching the server; lift it before
             // dropping so the server actually releases the cursor item.
-            if (wasHeld && !moveManager.IsHoldPickupSent)
-                moveManager.SendPickup(serial, (ushort)(amount > 0 ? amount : 1), snapshot);
+            if (
+                wasHeld
+                && !moveManager.IsHoldPickupSent
+                && !moveManager.SendPickup(serial, (ushort)(amount > 0 ? amount : 1), snapshot)
+            )
+                return;
 
             bool dropSent = moveManager.SendDrop(serial, x, y, z, container, snapshot);
 
@@ -1059,8 +1063,8 @@ internal static class GameActions
 
             ItemMoveSource snapshot = moveManager.HoldSource();
 
-            if (!moveManager.IsHoldPickupSent)
-                moveManager.SendPickup(itemHold.Serial, itemHold.Amount, snapshot);
+            if (!moveManager.IsHoldPickupSent && !moveManager.SendPickup(itemHold.Serial, itemHold.Amount, snapshot))
+                return;
 
             if (moveManager.SendEquip(itemHold.Serial, (Layer)itemHold.ItemData.Layer, container, snapshot))
             {

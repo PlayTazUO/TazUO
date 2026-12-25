@@ -81,7 +81,8 @@ public readonly struct MoveRequest
         ItemMoveSource? source = Source ?? CaptureSource();
         ItemMoveManager moveManager = ItemMoveManager.Instance;
 
-        moveManager.SendPickup(Serial, Amount, source);
+        if (!moveManager.SendPickup(Serial, Amount, source))
+            return;
 
         if (_moveType == MoveType.Move)
             GameActions.DropItem(Serial, X, Y, Z, Destination, true, source);
