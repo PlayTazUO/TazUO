@@ -2,6 +2,7 @@ using ClassicUO.Game;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
+using ClassicUO.Game.Map;
 using ClassicUO.Game.Scenes;
 
 namespace ClassicUO.Network.PacketHandlers.Helpers;
@@ -38,9 +39,10 @@ internal static class PlayerHelpers
         WalkerManager walker = player.Walker;
 
         bool samePosition = player.X == x && player.Y == y && player.Z == z;
+        bool placementCurrent = samePosition && IsPlayerInWorldTile(player);
         ushort fixedHue = Entity.GetFixedHue(hue);
         bool redundantUpdate =
-            samePosition
+            placementCurrent
             && player.OriginalGraphic == graphic
             && player.Flags == flags
             && (player.Direction & Direction.Mask) == (direction & Direction.Mask)
@@ -94,12 +96,12 @@ internal static class PlayerHelpers
 
         walker.ResendPacketResync = false;
 
-        if (!samePosition || preserveQueue)
+        if (!placementCurrent || preserveQueue)
         {
             player.CloseRangedGumps();
         }
 
-        if (!preserveQueue && !samePosition)
+        if (!preserveQueue && !placementCurrent)
         {
             player.SetInWorldTile(x, y, z);
         }
@@ -108,5 +110,29 @@ internal static class PlayerHelpers
         {
             player.UpdateAbilities();
         }
+    }
+
+    private static bool IsPlayerInWorldTile(PlayerMobile player)
+    {
+        Map map = player.World.Map;
+
+        if (map == null)
+            return false;
+
+        Chunk chunk = map.GetChunk(player.X, player.Y, false);
+
+        if (chunk == null)
+            return false;
+
+        int tileX = player.X % 8;
+        int tileY = player.Y % 8;
+
+        for (GameObject obj = chunk.GetHeadObject(tileX, tileY); obj != null; obj = obj.TNext)
+        {
+            if (ReferenceEquals(obj, player))
+                return true;
+        }
+
+        return false;
     }
 }

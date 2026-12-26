@@ -599,7 +599,7 @@ namespace ClassicUO.Game.GameObjects
             UIManager.ForEach<SpellbookGump>(CloseIfSourceMissing);
 
             UIManager.ForEach<TradingGump>(CloseIfOutOfTradeRange);
-            UIManager.ForEach<ShopGump>(CloseIfOutOfTradeRange);
+            UIManager.ForEach<ShopGump>(CloseIfOutOfVendorRange);
 
             UIManager.ForEach<ContainerGump>(CloseIfOutOfContainerRange);
             UIManager.ForEach<GridContainer>(CloseIfOutOfContainerRange);
@@ -613,9 +613,26 @@ namespace ClassicUO.Game.GameObjects
             }
         }
 
-        private static void CloseIfOutOfTradeRange(Gump gump)
+        private static void CloseIfOutOfTradeRange(TradingGump gump)
         {
-            if (GetGumpEntityDistance(gump.World, gump.LocalSerial) > Constants.MIN_VIEW_RANGE)
+            // SecureTrading admits a trade by ID1/ID2, not the window's LocalSerial. Only
+            // dispose when a resolved admitted container is actually out of range; an
+            // unresolved serial is unknown and must not trigger a trade cancellation.
+            if (TryGetGumpEntityDistance(gump.World, gump.ID1, out int distance) && distance > Constants.MIN_VIEW_RANGE)
+            {
+                gump.Dispose();
+                return;
+            }
+
+            if (TryGetGumpEntityDistance(gump.World, gump.ID2, out distance) && distance > Constants.MIN_VIEW_RANGE)
+            {
+                gump.Dispose();
+            }
+        }
+
+        private static void CloseIfOutOfVendorRange(Gump gump)
+        {
+            if (!TryGetGumpEntityDistance(gump.World, gump.LocalSerial, out int distance) || distance > Constants.MIN_VIEW_RANGE)
             {
                 gump.Dispose();
             }
@@ -623,7 +640,7 @@ namespace ClassicUO.Game.GameObjects
 
         private static void CloseIfOutOfContainerRange(Gump gump)
         {
-            if (GetGumpEntityDistance(gump.World, gump.LocalSerial) > Constants.MAX_CONTAINER_OPENED_ON_GROUND_RANGE)
+            if (!TryGetGumpEntityDistance(gump.World, gump.LocalSerial, out int distance) || distance > Constants.MAX_CONTAINER_OPENED_ON_GROUND_RANGE)
             {
                 gump.Dispose();
             }
@@ -634,21 +651,34 @@ namespace ClassicUO.Game.GameObjects
         /// </summary>
         /// <param name="world">World the gump's entity belongs to.</param>
         /// <param name="serial">Serial the gump belongs to.</param>
-        /// <returns>The entity distance, or <see cref="int.MaxValue"/> when the entity is missing.</returns>
-        private static int GetGumpEntityDistance(World world, uint serial)
+        /// <param name="distance">Entity distance when resolved.</param>
+        /// <returns><c>true</c> when the serial resolves to a world entity with a known position.</returns>
+        private static bool TryGetGumpEntityDistance(World world, uint serial, out int distance)
         {
             Entity entity = world.Get(serial);
 
             if (entity == null)
-                return int.MaxValue;
+            {
+                distance = int.MaxValue;
+                return false;
+            }
 
             if (SerialHelper.IsItem(entity.Serial))
             {
                 Entity top = world.Get(((Item)entity).RootContainer);
-                return top != null ? top.Distance : int.MaxValue;
+
+                if (top == null)
+                {
+                    distance = int.MaxValue;
+                    return false;
+                }
+
+                distance = top.Distance;
+                return true;
             }
 
-            return entity.Distance;
+            distance = entity.Distance;
+            return true;
         }
 
 
