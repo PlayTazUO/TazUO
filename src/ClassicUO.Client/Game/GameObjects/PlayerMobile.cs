@@ -18,6 +18,7 @@ namespace ClassicUO.Game.GameObjects
     public class PlayerMobile : Mobile
     {
         private readonly Dictionary<BuffIconType, BuffIcon> _buffIcons = new Dictionary<BuffIconType, BuffIcon>();
+        private ushort _lastUnmappedWeaponGraphic;
 
         public PlayerMobile(World world, uint serial) : base(world, serial)
         {
@@ -318,6 +319,9 @@ namespace ClassicUO.Game.GameObjects
 
         public void UpdateAbilities()
         {
+            Ability oldPrimary = Abilities[0];
+            Ability oldSecondary = Abilities[1];
+
             AbilityData.DefaultItemAbilities.Set(Abilities);
 
             if ((FindItemByLayer(Layer.OneHanded) ?? FindItemByLayer(Layer.TwoHanded)) is { OriginalGraphic: > 0 } weapon)
@@ -340,9 +344,16 @@ namespace ClassicUO.Game.GameObjects
                 }
                 else
                 {
-                    Log.Warn($"Could not update abilities ${weapon.OriginalGraphic} \"${weapon.Name}\" has no GraphicToAbilitiesMap[OriginalGraphic] data");
+                    if (_lastUnmappedWeaponGraphic != weapon.OriginalGraphic)
+                    {
+                        _lastUnmappedWeaponGraphic = weapon.OriginalGraphic;
+                        Log.Warn($"Could not update abilities ${weapon.OriginalGraphic} \"${weapon.Name}\" has no GraphicToAbilitiesMap[OriginalGraphic] data");
+                    }
                 }
             }
+
+            if (Abilities[0] == oldPrimary && Abilities[1] == oldSecondary)
+                return;
 
             UIManager.ForEach<CombatBookGump>(g => g.RequestUpdateContents());
             UIManager.ForEach<UseAbilityButtonGump>(g => g.RequestUpdateContents());
@@ -582,119 +593,62 @@ namespace ClassicUO.Game.GameObjects
 
         public void CloseRangedGumps()
         {
-            for (int i = 0; i < UIManager.Gumps.Count; i++)
+            UIManager.ForEach<ModernPaperdoll>(CloseIfSourceMissing);
+            UIManager.ForEach<PaperDollGump>(CloseIfSourceMissing);
+            UIManager.ForEach<MapGump>(CloseIfSourceMissing);
+            UIManager.ForEach<SpellbookGump>(CloseIfSourceMissing);
+
+            UIManager.ForEach<TradingGump>(CloseIfOutOfTradeRange);
+            UIManager.ForEach<ShopGump>(CloseIfOutOfTradeRange);
+
+            UIManager.ForEach<ContainerGump>(CloseIfOutOfContainerRange);
+            UIManager.ForEach<GridContainer>(CloseIfOutOfContainerRange);
+        }
+
+        private static void CloseIfSourceMissing(Gump gump)
+        {
+            if (gump.World.Get(gump.LocalSerial) == null)
             {
-                if (UIManager.Gumps.Count > i)
-                    continue;
-
-                IGui gump = UIManager.Gumps.ElementAt(i);
-                //}
-                //foreach (Gump gump in UIManager.Gumps)
-                //{
-                switch (gump)
-                {
-                    case ModernPaperdoll _:
-                    case PaperDollGump _:
-                    case MapGump _:
-                    case SpellbookGump _:
-
-                        if (World.Get(gump.LocalSerial) == null)
-                        {
-                            gump.Dispose();
-                        }
-
-                        break;
-
-                    case TradingGump _:
-                    case ShopGump _:
-
-                        Entity ent = World.Get(gump.LocalSerial);
-                        int distance = int.MaxValue;
-
-                        if (ent != null)
-                        {
-                            if (SerialHelper.IsItem(ent.Serial))
-                            {
-                                Entity top = World.Get(((Item)ent).RootContainer);
-
-                                if (top != null)
-                                {
-                                    distance = top.Distance;
-                                }
-                            }
-                            else
-                            {
-                                distance = ent.Distance;
-                            }
-                        }
-
-                        if (distance > Constants.MIN_VIEW_RANGE)
-                        {
-                            gump.Dispose();
-                        }
-
-                        break;
-
-                    case ContainerGump _:
-                        distance = int.MaxValue;
-
-                        ent = World.Get(gump.LocalSerial);
-
-                        if (ent != null)
-                        {
-                            if (SerialHelper.IsItem(ent.Serial))
-                            {
-                                Entity top = World.Get(((Item)ent).RootContainer);
-
-                                if (top != null)
-                                {
-                                    distance = top.Distance;
-                                }
-                            }
-                            else
-                            {
-                                distance = ent.Distance;
-                            }
-                        }
-
-                        if (distance > Constants.MAX_CONTAINER_OPENED_ON_GROUND_RANGE)
-                        {
-                            gump.Dispose();
-                        }
-
-                        break;
-                    #region GridContainer
-                    case GridContainer _:
-                        distance = int.MaxValue;
-
-                        ent = World.Get(gump.LocalSerial);
-
-                        if (ent != null)
-                        {
-                            if (SerialHelper.IsItem(ent.Serial))
-                            {
-                                Entity top = World.Get(((Item)ent).RootContainer);
-
-                                if (top != null)
-                                {
-                                    distance = top.Distance;
-                                }
-                            }
-                            else
-                            {
-                                distance = ent.Distance;
-                            }
-                        }
-
-                        if (distance > Constants.MAX_CONTAINER_OPENED_ON_GROUND_RANGE)
-                        {
-                            gump.Dispose();
-                        }
-
-                        break;
-                        #endregion
-                }
+                gump.Dispose();
             }
+        }
+
+        private static void CloseIfOutOfTradeRange(Gump gump)
+        {
+            if (GetGumpEntityDistance(gump.World, gump.LocalSerial) > Constants.MIN_VIEW_RANGE)
+            {
+                gump.Dispose();
+            }
+        }
+
+        private static void CloseIfOutOfContainerRange(Gump gump)
+        {
+            if (GetGumpEntityDistance(gump.World, gump.LocalSerial) > Constants.MAX_CONTAINER_OPENED_ON_GROUND_RANGE)
+            {
+                gump.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Resolves the distance used to decide whether a ranged gump is still in view.
+        /// </summary>
+        /// <param name="world">World the gump's entity belongs to.</param>
+        /// <param name="serial">Serial the gump belongs to.</param>
+        /// <returns>The entity distance, or <see cref="int.MaxValue"/> when the entity is missing.</returns>
+        private static int GetGumpEntityDistance(World world, uint serial)
+        {
+            Entity entity = world.Get(serial);
+
+            if (entity == null)
+                return int.MaxValue;
+
+            if (SerialHelper.IsItem(entity.Serial))
+            {
+                Entity top = world.Get(((Item)entity).RootContainer);
+                return top != null ? top.Distance : int.MaxValue;
+            }
+
+            return entity.Distance;
         }
 
 

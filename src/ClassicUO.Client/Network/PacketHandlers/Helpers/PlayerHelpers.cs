@@ -1,5 +1,6 @@
 using ClassicUO.Game;
 using ClassicUO.Game.Data;
+using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 
@@ -30,68 +31,82 @@ internal static class PlayerHelpers
         bool preserveStepQueue = false
     )
     {
-        if (serial == world.Player)
+        if (serial != world.Player)
+            return;
+
+        PlayerMobile player = world.Player;
+        WalkerManager walker = player.Walker;
+
+        bool samePosition = player.X == x && player.Y == y && player.Z == z;
+        ushort fixedHue = Entity.GetFixedHue(hue);
+        bool redundantUpdate =
+            samePosition
+            && player.OriginalGraphic == graphic
+            && player.Flags == flags
+            && (player.Direction & Direction.Mask) == (direction & Direction.Mask)
+            && (player.OriginalHue.HasValue ? player.OriginalHue.Value == fixedHue : player.Hue == fixedHue)
+            && world.RangeSize.X == x
+            && world.RangeSize.Y == y
+            && player.Steps.Count == 0
+            && walker.StepsCount == 0
+            && walker.UnacceptedPacketsCount == 0
+            && !walker.WalkingFailed
+            && !walker.ResendPacketResync;
+
+        world.RangeSize.X = x;
+        world.RangeSize.Y = y;
+
+        bool olddead = player.IsDead;
+
+        bool preserveQueue =
+            preserveStepQueue
+            && !walker.WalkingFailed
+            && !walker.ResendPacketResync;
+
+        player.CloseBank();
+        walker.WalkingFailed = false;
+        player.Graphic = graphic;
+        player.Direction = direction & Direction.Mask;
+        player.FixHue(hue);
+        player.Flags = flags;
+
+        if (!preserveQueue)
         {
-            world.RangeSize.X = x;
-            world.RangeSize.Y = y;
+            world.BoatMovingManager.DetachIfMoved(serial, x, y, z);
+            walker.DenyWalk(0xFF, -1, -1, -1);
+        }
 
-            bool olddead = world.Player.IsDead;
-            ushort old_graphic = world.Player.Graphic;
+        GameScene gs = Client.Game.GetScene<GameScene>();
 
-            WalkerManager walker = world.Player.Walker;
+        if (gs != null)
+        {
+            world.Weather.Reset();
+            gs.UpdateDrawPosition = true;
+        }
 
-            bool preserveQueue =
-                preserveStepQueue
-                && !walker.WalkingFailed
-                && !walker.ResendPacketResync;
+        if (olddead != player.IsDead)
+        {
+            if (player.IsDead)
+                world.ChangeSeason(Game.Managers.Season.Desolation, 42);
+            else
+                world.ChangeSeason(world.OldSeason, world.OldMusicIndex);
+        }
 
-            world.Player.CloseBank();
-            walker.WalkingFailed = false;
-            world.Player.Graphic = graphic;
-            world.Player.Direction = direction & Direction.Mask;
-            world.Player.FixHue(hue);
-            world.Player.Flags = flags;
+        walker.ResendPacketResync = false;
 
-            if (!preserveQueue)
-            {
-                world.BoatMovingManager.DetachIfMoved(serial, x, y, z);
-                walker.DenyWalk(0xFF, -1, -1, -1);
-            }
+        if (!samePosition || preserveQueue)
+        {
+            player.CloseRangedGumps();
+        }
 
-            GameScene gs = Client.Game.GetScene<GameScene>();
+        if (!preserveQueue && !samePosition)
+        {
+            player.SetInWorldTile(x, y, z);
+        }
 
-            if (gs != null)
-            {
-                world.Weather.Reset();
-                gs.UpdateDrawPosition = true;
-            }
-
-            // std client keeps the target open!
-            /*if (old_graphic != 0 && old_graphic != world.Player.Graphic)
-            {
-                if (world.Player.IsDead)
-                {
-                    TargetManager.Reset();
-                }
-            }*/
-
-            if (olddead != world.Player.IsDead)
-            {
-                if (world.Player.IsDead)
-                    world.ChangeSeason(Game.Managers.Season.Desolation, 42);
-                else
-                    world.ChangeSeason(world.OldSeason, world.OldMusicIndex);
-            }
-
-            walker.ResendPacketResync = false;
-            world.Player.CloseRangedGumps();
-
-            if (!preserveQueue)
-            {
-                world.Player.SetInWorldTile(x, y, z);
-            }
-
-            world.Player.UpdateAbilities();
+        if (!redundantUpdate)
+        {
+            player.UpdateAbilities();
         }
     }
 }

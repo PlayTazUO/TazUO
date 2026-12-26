@@ -173,6 +173,9 @@ namespace ClassicUO.Game.Managers
 
         public static void Replace(ushort graphic, byte type, ref ushort newgraphic, ref ushort hue, ref byte newtype)
         {
+            if (quickLookup.Count == 0)
+                return;
+
             if (quickLookup.Contains((graphic, type)))
             {
                 GraphicChangeFilter filter = graphicChangeFilters[(graphic, type)];
@@ -185,6 +188,9 @@ namespace ClassicUO.Game.Managers
 
         public static void ReplaceHue(ushort graphic, byte type, ref ushort hue)
         {
+            if (quickLookup.Count == 0)
+                return;
+
             if (quickLookup.Contains((graphic, type)))
             {
                 GraphicChangeFilter filter = graphicChangeFilters[(graphic, type)];
