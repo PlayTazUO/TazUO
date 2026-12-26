@@ -209,11 +209,25 @@ namespace ClassicUO.Game
 
         public override void Reset()
         {
+            bool wasActive =
+                CurrentWeather.HasValue
+                || Type != 0
+                || Count != 0
+                || CurrentCount != 0
+                || Temperature != 0
+                || Wind != 0
+                || _timer != 0
+                || _windTimer != 0;
+
             Type = 0;
             Count = CurrentCount = Temperature = 0;
             Wind = 0;
             _windTimer = _timer = 0;
             CurrentWeather = null;
+
+            if (!wasActive && Client.Game?.Audio?.HasAmbientSound != true)
+                return;
+
             StopRainSound();
             _world.RippleEffect.Reset();
             _world.SplashEffect.Reset();
