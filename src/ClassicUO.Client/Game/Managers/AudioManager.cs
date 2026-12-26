@@ -240,6 +240,12 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
+            // Repeated music packets are common; avoid filter/config/music lookups for the active track.
+            if (!iswarmode && _currentMusic[0] != null && _currentMusicIndices[0] == music)
+            {
+                return;
+            }
+
             if (!skipIgnore && SoundFilterManager.Instance.IsSoundFiltered(music, true))
             {
                 return;
@@ -386,7 +392,6 @@ namespace ClassicUO.Game.Managers
             {
                 if (_currentMusic[i] != null)
                 {
-                    _currentMusic[i].Stop();
                     _currentMusic[i].Dispose();
                     _currentMusic[i] = null;
                     _currentMusicIsLogin[i] = false;
