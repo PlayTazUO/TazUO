@@ -655,10 +655,11 @@ namespace ClassicUO.Game
             if (lookup != 0xFFFFFFFF && byteCount > 0)
             {
                 ULFileMul staticsReader = _UL._filesStatics[mapId];
+                long staticsLength = staticsReader?.Length ?? 0;
 
-                if (staticsReader != null && lookup < staticsReader.Length)
+                if (staticsReader != null && lookup < staticsLength)
                 {
-                    int staticsBytes = (int)Math.Min(byteCount, staticsReader.Length - lookup);
+                    int staticsBytes = (int)Math.Min(byteCount, staticsLength - lookup);
 
                     if (staticsBytes > 0)
                     {
@@ -732,6 +733,19 @@ namespace ClassicUO.Game
             public override BinaryReader Reader => _reader;
 
             public override bool IsStreamBased => true;
+
+            // These files grow as blocks are appended, here or in another client sharing them,
+            // so the length measured at open goes stale.
+            public override long Length
+            {
+                get
+                {
+                    lock (_ioLock)
+                    {
+                        return Stream.Length;
+                    }
+                }
+            }
 
             // ULFileMul files can grow dynamically (statics appended), so MMFileReader's
             // fixed-size memory-mapped view is unsafe. Use a lock to serialize all

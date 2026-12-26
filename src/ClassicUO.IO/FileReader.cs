@@ -1,7 +1,6 @@
 ﻿using System;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace ClassicUO.IO
 {
@@ -13,11 +12,25 @@ namespace ClassicUO.IO
         protected FileReader(FileStream stream)
         {
             _stream = stream;
+            Length = stream.Length;
         }
 
         public string FilePath => _stream.Name;
-        public long Length => _stream.Length;
+
+        /// <summary>
+        /// File size in bytes, <b>measured when the reader was opened</b>
+        /// </summary>
+        /// <remarks>
+        /// <see cref="FileStream.Length"/> costs a stat call per get, which the per-frame callers
+        /// of <see cref="UOFile.GetValidRefEntry"/> cannot afford. Readers over files that can
+        /// grow while open must override this and measure the stream.
+        /// </remarks>
+        public virtual long Length { get; }
+
         public long Position => _position;
+
+        /// <summary>Backing stream, for overrides that must measure or re-read it</summary>
+        protected FileStream Stream => _stream;
 
         public abstract BinaryReader Reader { get; }
 
