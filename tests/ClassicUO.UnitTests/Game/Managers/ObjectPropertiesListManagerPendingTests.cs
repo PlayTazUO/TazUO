@@ -76,6 +76,7 @@ public class ObjectPropertiesListManagerPendingTests
     [Fact]
     public void DetachProperty_KeepsOriginalSerialLookup()
     {
+        Client.UnitTestingActive = true;
         var world = new World();
         world.DurabilityManager.Dispose();
 
@@ -93,6 +94,7 @@ public class ObjectPropertiesListManagerPendingTests
     [Fact]
     public void AttachDetachedProperty_MovesCachedListToEntity()
     {
+        Client.UnitTestingActive = true;
         var world = new World();
         world.DurabilityManager.Dispose();
 
@@ -108,6 +110,7 @@ public class ObjectPropertiesListManagerPendingTests
     [Fact]
     public void Add_CachesWeightOnItem()
     {
+        Client.UnitTestingActive = true;
         var world = new World();
 
         // It listens to the static OPL event and touches the UI for known items, which asserts off the main thread
