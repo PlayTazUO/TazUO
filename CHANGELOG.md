@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/26/26
+* ***Misc:*** Improved performance of repeated `0x6D` play-music packets by skipping settings, filter, and music lookups when the requested track is already active
+
 ## 12/25/26
 * ***Feature:*** Profile-backed options now have an `...` menu to apply the current value to your other characters on the same account or server, all profiles, or the default profile for new characters; each target's other settings are preserved, and profiles open in another client are skipped as in use - [P.R 1340](https://github.com/PlayTazUO/TazUO/pull/1340) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Moving your own character off a sailing ship with smooth boat movement on (such as recalling, gating, or being moved by staff) no longer leaves you shown on deck or pulls you back to your old deck spot - [P.R 1339](https://github.com/PlayTazUO/TazUO/pull/1339) ([bittiez](https://github.com/bittiez))
