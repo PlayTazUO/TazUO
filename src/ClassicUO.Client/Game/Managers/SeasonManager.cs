@@ -23,6 +23,16 @@ namespace ClassicUO.Game.Managers
         private static ushort[] _winterGraphic;
         private static ushort[] _desolationGraphic;
 
+        // Seasonal graphics resolve through custom mappings, code tables and art validation. Cache the
+        // effective result per season so creating or redrawing a static is an array lookup.
+        private static ushort[] _springSeasonalGraphic;
+        private static ushort[] _summerSeasonalGraphic;
+        private static ushort[] _fallSeasonalGraphic;
+        private static ushort[] _winterSeasonalGraphic;
+        private static ushort[] _desolationSeasonalGraphic;
+
+        private const ushort SeasonalGraphicUnresolved = ushort.MaxValue;
+
         private static readonly string _seasonsFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client");
         private static readonly string _seasonsFile = Path.Combine(_seasonsFilePath, "seasons.txt");
         private static readonly Dictionary<(Season Season, ushort Graphic), ushort> _shippedStaticDefaults = BuildShippedStaticDefaults();
@@ -46,6 +56,12 @@ namespace ClassicUO.Game.Managers
             _fallGraphic = new ushort[ArtLoader.MAX_STATIC_DATA_INDEX_COUNT];
             _winterGraphic = new ushort[ArtLoader.MAX_STATIC_DATA_INDEX_COUNT];
             _desolationGraphic = new ushort[ArtLoader.MAX_STATIC_DATA_INDEX_COUNT];
+
+            _springSeasonalGraphic = CreateSeasonalCache();
+            _summerSeasonalGraphic = CreateSeasonalCache();
+            _fallSeasonalGraphic = CreateSeasonalCache();
+            _winterSeasonalGraphic = CreateSeasonalCache();
+            _desolationSeasonalGraphic = CreateSeasonalCache();
             _customStaticMappings.Clear();
 
             // The season arrays above are fully initialized before we touch the disk, so any
@@ -232,6 +248,25 @@ namespace ClassicUO.Game.Managers
                 return normal;
             }
 
+            ushort[] cache = GetSeasonalCache(season);
+            if (cache == null)
+            {
+                return ResolveSeasonalGraphic(season, graphic, normal);
+            }
+
+            ushort cached = cache[graphic];
+            if (cached != SeasonalGraphicUnresolved)
+            {
+                return cached;
+            }
+
+            ushort resolved = ResolveSeasonalGraphic(season, graphic, normal);
+            cache[graphic] = resolved;
+            return resolved;
+        }
+
+        private static ushort ResolveSeasonalGraphic(Season season, ushort graphic, ushort normal)
+        {
             ushort alternate = GetSeasonalVariant(season, graphic, normal);
             if (alternate == normal || alternate == graphic)
             {
@@ -251,6 +286,27 @@ namespace ClassicUO.Game.Managers
             }
 
             return alternate;
+        }
+
+        private static ushort[] CreateSeasonalCache()
+        {
+            var cache = new ushort[ArtLoader.MAX_STATIC_DATA_INDEX_COUNT];
+            Array.Fill(cache, SeasonalGraphicUnresolved);
+            return cache;
+        }
+
+        private static ushort[] GetSeasonalCache(Season season)
+        {
+            switch (season)
+            {
+                case Season.Spring: return _springSeasonalGraphic;
+                case Season.Summer: return _summerSeasonalGraphic;
+                case Season.Fall: return _fallSeasonalGraphic;
+                case Season.Winter: return _winterSeasonalGraphic;
+                case Season.Desolation: return _desolationSeasonalGraphic;
+            }
+
+            return null;
         }
 
         internal static ushort GetSeasonalVariant(Season season, ushort graphic, ushort normal)
