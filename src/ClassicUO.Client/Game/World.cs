@@ -485,6 +485,14 @@ namespace ClassicUO.Game
         }
         */
 
+        /// <summary>Cancel the deferred removal of <paramref name="serial"/> once the server places it again.</summary>
+        /// <param name="serial">Item serial the server has confirmed at a new location.</param>
+        public void ClearObjectToRemove(uint serial)
+        {
+            if (ObjectToRemove == serial)
+                ObjectToRemove = 0;
+        }
+
         public void Update()
         {
             // Process asynchronously loaded map chunks once per frame

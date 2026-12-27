@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/26/26
+* ***Fix:*** Items moved by scripts no longer disappear from their new container until it is reopened when the server confirms the move before the next frame update - [P.R 1349](https://github.com/PlayTazUO/TazUO/pull/1349) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Rejected item moves no longer restore ghost items into old containers after a stack merge or a move that was already confirmed - [P.R 1348](https://github.com/PlayTazUO/TazUO/pull/1348) ([bittiez](https://github.com/bittiez))
 * ***Misc:*** Improved performance of `0x20` player updates by skipping redundant tile, event, ability, weather, and gump work when the player state is unchanged
 * ***Fix:*** Ranged gumps (containers, trading, paperdolls, maps, spellbooks) now close again when their entity is gone or out of range
