@@ -427,6 +427,121 @@ public class ItemMoveManagerTest
         }
     }
 
+    [Fact]
+    public void ConfirmMergeTarget_ResolvesDropIntoStackAndLeavesTombstone()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop, SecondItem, destinationAmount: 10);
+
+            manager.HandleItemAddedToContainer(SecondItem, 12);
+
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+            manager.ConfirmOldestDrop().Should().Be(FirstItem);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmMergeTarget_RequiresTargetStackToGrow()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop, SecondItem, destinationAmount: 10);
+
+            manager.HandleItemAddedToContainer(SecondItem, 10);
+            manager.HandleItemAddedToContainer(SecondItem, 9);
+            manager.HandleItemAddedToContainer(SecondItem);
+
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+
+            manager.HandleItemAddedToContainer(SecondItem, 15);
+
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void RecordStage_LaterDropReplacesMergeTarget()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop, SecondItem, destinationAmount: 10);
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop);
+
+            manager.HandleItemAddedToContainer(SecondItem, 20);
+
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void Restore_DoesNotMoveItemThatAlreadyReachedAnotherContainer()
+    {
+        World world = new World();
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item sourceContainer = CreateItem(0x40000010);
+            Item destinationContainer = CreateItem(0x40000011);
+            world.Items[sourceContainer.Serial] = sourceContainer;
+            world.Items[destinationContainer.Serial] = destinationContainer;
+
+            Item item = CreateItem(FirstItem, sourceContainer.Serial);
+            world.Items[item.Serial] = item;
+            sourceContainer.PushToBack(item);
+
+            ItemMoveSource snapshot = Source(item);
+
+            world.RemoveItemFromContainer(item);
+            item.Container = destinationContainer.Serial;
+            item.X = 30;
+            item.Y = 40;
+            destinationContainer.PushToBack(item);
+
+            snapshot.Restore(world);
+
+            item.Container.Should().Be(destinationContainer.Serial);
+            destinationContainer.Items.Should().BeSameAs(item);
+            sourceContainer.IsEmpty.Should().BeTrue();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
     private static Item CreateItem(uint serial, uint container = 0x40000010) =>
         new(null!)
         {
