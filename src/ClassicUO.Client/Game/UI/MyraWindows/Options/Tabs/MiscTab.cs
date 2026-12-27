@@ -290,6 +290,12 @@ public static class MiscTab
                 new Accessor<bool>(() => profile.DisableAutoMove),
                 search: new SearchMetadata(TazLang.Get("mog_misctab_experimental_disablerightleftclickautomove"),
                     Keywords: [TazLang.Get("mog_kw_automove"), TazLang.Get("mog_kw_click")])
+            ),
+            Option.Checkbox(
+                TazLang.Get("mog_misctab_experimental_cacheobjectdraws"),
+                new Accessor<bool>(() => profile.CacheObjectDraws),
+                search: new SearchMetadata(TazLang.Get("mog_misctab_experimental_cacheobjectdraws"),
+                    Keywords: [TazLang.Get("mog_kw_cache"), TazLang.Get("mog_kw_performance")])
             )
         ).WithSearch(new SearchMetadata(TazLang.Get("mog_misctab_experimental_label"),
             Keywords: [TazLang.Get("mog_kw_experimental"), TazLang.Get("mog_kw_beta"), TazLang.Get("mog_kw_test")], Tags: [TazLang.Get("mog_kw_experimental")]));

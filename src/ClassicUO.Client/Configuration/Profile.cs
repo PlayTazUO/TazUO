@@ -324,6 +324,7 @@ namespace ClassicUO.Configuration
         public int AutoOpenCorpseRange { get; set => SetProperty(ref field, value); } = 2;
         public int CorpseOpenOptions { get; set => SetProperty(ref field, value); } = 3;
         public bool AutoOpenOwnCorpse { get; set => SetProperty(ref field, value); } = true;
+        public bool CacheObjectDraws { get; set => SetProperty(ref field, value); } = true;
         public bool DisableDefaultHotkeys { get; set => SetProperty(ref field, value); }
         public bool DisableArrowBtn { get; set => SetProperty(ref field, value); }
         public bool DisableTabBtn { get; set => SetProperty(ref field, value); }

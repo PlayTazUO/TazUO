@@ -1460,6 +1460,138 @@ namespace ClassicUO.Renderer
         /// </summary>
         public void FlushBatch() => Flush();
 
+        /// <summary>Number of sprites queued in the current batch.</summary>
+        public int SpriteCount => _numSprites;
+
+        /// <summary>
+        /// Copies the sprites queued since <paramref name="start"/> into <paramref name="target"/>,
+        /// storing their positions relative to the anchor so a replay can translate them.
+        /// </summary>
+        /// <param name="target">Cache to write the copied sprites into.</param>
+        /// <param name="start">Sprite count before the draw being captured.</param>
+        /// <param name="anchorX">Anchor X the captured draw used.</param>
+        /// <param name="anchorY">Anchor Y the captured draw used.</param>
+        /// <param name="anchorDepth">Base depth the captured draw used.</param>
+        public void CaptureSprites(
+            SpriteDrawData target,
+            int start,
+            int anchorX,
+            int anchorY,
+            float anchorDepth
+        )
+        {
+            int count = _numSprites - start;
+
+            target.Count = count;
+
+            if (target.Quads.Length < count)
+            {
+                int capacity = Math.Max(count, target.Quads.Length == 0 ? 4 : target.Quads.Length * 2);
+
+                Array.Resize(ref target.Quads, capacity);
+                Array.Resize(ref target.Textures, capacity);
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                PositionNormalTextureColor4 quad = _vertexInfo[start + i];
+
+                OffsetQuad(ref quad, -anchorX, -anchorY, -anchorDepth);
+
+                target.Quads[i] = quad;
+                target.Textures[i] = _textureInfo[start + i];
+            }
+        }
+
+        /// <summary>
+        /// Appends a recorded sprite slice to the current batch, translated to the supplied anchor.
+        /// </summary>
+        /// <param name="data">Recorded sprites to replay.</param>
+        /// <param name="anchorX">Anchor X for this frame's draw.</param>
+        /// <param name="anchorY">Anchor Y for this frame's draw.</param>
+        /// <param name="anchorDepth">Base depth for this frame's draw.</param>
+        /// <returns>
+        /// True when replayed; false when a recorded texture is disposed, leaving the batch unchanged
+        /// so the caller can fall back to a live draw.
+        /// </returns>
+        public bool ReplaySprites(SpriteDrawData data, int anchorX, int anchorY, float anchorDepth)
+        {
+            int count = data.Count;
+
+            if (count == 0)
+            {
+                return true;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                Texture2D texture = data.Textures[i];
+
+                if (texture == null || texture.IsDisposed)
+                {
+                    return false;
+                }
+            }
+
+            EnsureCapacity(count);
+
+            int baseIndex = _numSprites;
+
+            for (int i = 0; i < count; i++)
+            {
+                PositionNormalTextureColor4 quad = data.Quads[i];
+
+                OffsetQuad(ref quad, anchorX, anchorY, anchorDepth);
+
+                _vertexInfo[baseIndex + i] = quad;
+                _textureInfo[baseIndex + i] = data.Textures[i];
+            }
+
+            _numSprites = baseIndex + count;
+
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void OffsetQuad(
+            ref PositionNormalTextureColor4 quad,
+            float x,
+            float y,
+            float z
+        )
+        {
+            quad.Position0.X += x;
+            quad.Position0.Y += y;
+            quad.Position0.Z += z;
+
+            quad.Position1.X += x;
+            quad.Position1.Y += y;
+            quad.Position1.Z += z;
+
+            quad.Position2.X += x;
+            quad.Position2.Y += y;
+            quad.Position2.Z += z;
+
+            quad.Position3.X += x;
+            quad.Position3.Y += y;
+            quad.Position3.Z += z;
+        }
+
+        private void EnsureCapacity(int additional)
+        {
+            EnsureStarted();
+
+            int needed = _numSprites + additional;
+
+            if (needed > _vertexInfo.Length)
+            {
+                int newLength = Math.Max(needed, _vertexInfo.Length * 2);
+
+                Array.Resize(ref _vertexInfo, newLength);
+                Array.Resize(ref _textureInfo, newLength);
+            }
+        }
+
         private void SetVertex
         (
             ref PositionNormalTextureColor4 sprite,
@@ -1903,8 +2035,11 @@ namespace ClassicUO.Renderer
         }
 
 
+        /// <summary>
+        /// One batcher sprite: the four corners' screen position, normal, texture coordinate and hue.
+        /// </summary>
         [StructLayout(LayoutKind.Sequential, Pack = 1)]
-        private struct PositionNormalTextureColor4
+        internal struct PositionNormalTextureColor4
         {
             public Vector3 Position0;
             public Vector3 Normal0;

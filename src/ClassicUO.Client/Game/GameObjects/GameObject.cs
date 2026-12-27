@@ -402,6 +402,7 @@ namespace ClassicUO.Game.GameObjects
             Previous = null;
 
             Clear();
+            ClearDrawCache();
             RemoveFromTile();
             TextContainer?.Clear();
             _averageOverTime = null;

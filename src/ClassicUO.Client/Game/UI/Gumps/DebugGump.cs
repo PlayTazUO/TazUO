@@ -27,6 +27,8 @@ namespace ClassicUO.Game.UI.Gumps
         private uint _timeToUpdate;
         private readonly AlphaBlendControl _alphaBlendControl;
         private string _cacheText = string.Empty;
+        private long _lastDrawCacheHits;
+        private long _lastDrawCacheMisses;
 
         public DebugGump(World world, int x, int y) : base(world, 0, 0)
         {
@@ -106,6 +108,15 @@ namespace ClassicUO.Game.UI.Gumps
                     sb.Append(string.Format(DEBUG_STRING_2, World.InGame ? $"{World.Player.X}, {World.Player.Y}, {World.Player.Z}" : "0xFFFF, 0xFFFF, 0", Mouse.Position, SelectedObject.Object is GameObject gobj ? $"{gobj.X}, {gobj.Y}, {gobj.Z}" : "0xFFFF, 0xFFFF, 0"));
 
                     sb.Append(string.Format(DEBUG_STRING_3, ReadObject(SelectedObject.Object)));
+
+                    long hits = GameObject.DrawCacheHits;
+                    long misses = GameObject.DrawCacheMisses;
+                    long hitsDelta = hits - _lastDrawCacheHits;
+                    long missesDelta = misses - _lastDrawCacheMisses;
+                    long total = hitsDelta + missesDelta;
+                    _lastDrawCacheHits = hits;
+                    _lastDrawCacheMisses = misses;
+                    sb.Append($"\n- Draw cache: {hitsDelta} hits / {missesDelta} misses ({100d * hitsDelta / Math.Max(1, total):0.0}%)\n");
 
                     if (Profiler.Enabled)
                     {
