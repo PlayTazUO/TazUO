@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using ClassicUO.Configuration.FeatureConfigs.ScreenDecorations;
 using ClassicUO.Configuration.FeatureConfigs.ScreenDecorations.Migrations;
 using ClassicUO.Game.ScreenDecorations.Triggers.Implementations;
+using ClassicUO.UnitTests.Fixtures;
 using FluentAssertions;
 using Xunit;
 
@@ -12,6 +13,7 @@ namespace ClassicUO.UnitTests.Configuration;
 
 /// <summary>Exercises <see cref="MultiValueTriggerSelectorsMigration" />, which carries a pre-
 /// multi-select rule forward onto the list-valued fields.</summary>
+[Collection(MainThreadCollection.Name)]
 public class ScreenDecorationsMigrationsTests
 {
     [Fact]

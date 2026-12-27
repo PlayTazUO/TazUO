@@ -17,7 +17,7 @@ namespace ClassicUO.UnitTests.Configuration;
 /// Covers the shared lock file that announces updates to the global/server/account settings files and
 /// the watcher that turns another client's token into a reload.
 /// </summary>
-[Collection(CorruptFileReportCollection.Name)]
+[Collection(MainThreadCollection.Name)]
 public class SharedSettingsLockTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"shared-settings-lock-tests-{Guid.NewGuid():N}");

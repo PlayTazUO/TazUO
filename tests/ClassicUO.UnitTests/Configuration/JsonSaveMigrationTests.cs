@@ -21,7 +21,7 @@ namespace ClassicUO.UnitTests.Configuration;
 /// than through any real config: the behaviour here is inherited by every save that declares a
 /// pipeline.
 /// </summary>
-[Collection(CorruptFileReportCollection.Name)]
+[Collection(MainThreadCollection.Name)]
 public class JsonSaveMigrationTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"json-save-migration-tests-{Guid.NewGuid():N}");
