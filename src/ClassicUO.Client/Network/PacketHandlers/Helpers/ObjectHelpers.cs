@@ -38,7 +38,10 @@ public static class ObjectHelpers
         if (SerialHelper.IsItem(serial))
         {
             if (!itemHeld)
+            {
                 moveManager.ConfirmPlacement(serial);
+                world.ClearObjectToRemove(serial);
+            }
 
             moveManager.ConfirmMergeTarget(serial, updatedAmount);
         }

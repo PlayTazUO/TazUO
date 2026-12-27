@@ -17,6 +17,7 @@ internal static class EquipItem
         uint serial = p.ReadUInt32BE();
 
         ItemMoveManager.Instance.HandleEquipConfirmed(serial);
+        world.ClearObjectToRemove(serial);
 
         Item item = world.GetOrCreateItem(serial);
 
