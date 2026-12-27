@@ -13,7 +13,7 @@ namespace ClassicUO.UnitTests.Configuration;
 
 /// <summary>Exercises <see cref="ScreenDecorations.LoadForProfile"/>, the versioned-JSON load path
 /// <see cref="ClassicUO.Configuration.JsonSave{T}"/> runs in front of the config.</summary>
-[Collection(CorruptFileReportCollection.Name)]
+[Collection(MainThreadCollection.Name)]
 public class ScreenDecorationsPersistenceTests : IDisposable
 {
     private readonly string _profileDirectory = Path.Combine(Path.GetTempPath(), $"screen-decorations-tests-{Guid.NewGuid():N}");

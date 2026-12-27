@@ -23,6 +23,11 @@ public class MainThreadCollection : ICollectionFixture<MainThreadFixture>
 /// through <see cref="Invoke" />: xUnit's own thread is never the main thread here, so work started
 /// from it is deferred onto this one.
 /// </para>
+/// <para>
+/// The collection is also the serialization point for tests that mutate process-wide static state,
+/// such as the corrupt-file report queue or the screen-decoration settings. Tests in different
+/// collections run in parallel, so those tests must not form their own collections.
+/// </para>
 /// </summary>
 public class MainThreadFixture : IDisposable
 {

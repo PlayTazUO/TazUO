@@ -11,7 +11,7 @@ namespace ClassicUO.UnitTests.Configuration;
 /// Covers the external-change guard on <see cref="JsonSave{T}"/>: a file another client rewrote
 /// while this instance held it loaded must be asked about, not silently overwritten.
 /// </summary>
-[Collection(CorruptFileReportCollection.Name)]
+[Collection(MainThreadCollection.Name)]
 public class JsonSaveConflictTests : IDisposable
 {
     private const string Current = """{"salutation":"hi","schema_version":1}""";

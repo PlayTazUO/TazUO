@@ -14,7 +14,7 @@ namespace ClassicUO.UnitTests.Configuration;
 /// Covers the copy-aside half of <see cref="CorruptFileManager" />: where copies land, what is kept,
 /// and what a caller is told about them.
 /// </summary>
-[Collection(CorruptFileReportCollection.Name)]
+[Collection(MainThreadCollection.Name)]
 public class CorruptFileManagerTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"corrupt-file-manager-tests-{Guid.NewGuid():N}");
