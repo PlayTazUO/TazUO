@@ -174,19 +174,20 @@ public readonly struct ItemMoveSource
     {
         Item item = world.Items.Get(Serial);
 
-        // Pickup was rejected before the item left its place, so the client's model is still correct.
-        // Ground items need the tile pass below even when coordinates match: pickup unlinks them
-        // from the tile without changing X/Y/Z.
-        if (
-            item != null
-            && !item.IsDestroyed
-            && SerialHelper.IsValid(Container)
-            && item.Container == Container
-            && item.X == X
-            && item.Y == Y
-            && item.Z == Z
-        )
+        if (item != null && !item.IsDestroyed)
+        {
+            // The item already exists elsewhere, so the move completed or a stale rejection
+            // arrived. Moving it back would create a ghost copy in the old container.
+            if (item.Container != Container || item.X != X || item.Y != Y || item.Z != Z)
+                return;
+
+            // Pickup unlinks ground items from the tile without changing X/Y/Z, so they still
+            // need the tile pass even when their coordinates match.
+            if (!SerialHelper.IsValid(Container))
+                item.SetInWorldTile(X, Y, Z);
+
             return;
+        }
 
         item = world.GetOrCreateItem(Serial);
         item.Graphic = Graphic;

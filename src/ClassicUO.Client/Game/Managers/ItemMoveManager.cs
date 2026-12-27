@@ -37,7 +37,8 @@ internal sealed class PendingItemMove
         PendingMoveStage stage,
         ItemMoveSource? source,
         long sequence,
-        uint previousHeldSerial = 0
+        uint previousHeldSerial = 0,
+        uint destination = 0
     )
     {
         Serial = serial;
@@ -45,6 +46,7 @@ internal sealed class PendingItemMove
         Source = source;
         Sequence = sequence;
         PreviousHeldSerial = previousHeldSerial;
+        Destination = destination;
     }
 
     /// <summary>Serial of the moved item.</summary>
@@ -61,6 +63,9 @@ internal sealed class PendingItemMove
 
     /// <summary>Server-held serial before this pickup was sent, restored if the pickup is rejected.</summary>
     public uint PreviousHeldSerial { get; }
+
+    /// <summary>Target item serial for a stack merge drop, if any.</summary>
+    public uint Destination { get; set; }
 }
 
 /// <summary>
@@ -216,7 +221,7 @@ internal sealed class ItemMoveManager
             return false;
 
         MarkHoldDropped(serial);
-        RecordStage(serial, source, PendingMoveStage.Drop);
+        RecordStage(serial, source, PendingMoveStage.Drop, container);
         return true;
     }
 
@@ -270,7 +275,13 @@ internal sealed class ItemMoveManager
     /// <param name="serial">Serial of the moved item.</param>
     /// <param name="source">Snapshot of the item, when known.</param>
     /// <param name="stage">Stage the item is now in.</param>
-    public void RecordStage(uint serial, ItemMoveSource? source, PendingMoveStage stage)
+    /// <param name="destination">Target item serial for a stack merge drop, if any.</param>
+    public void RecordStage(
+        uint serial,
+        ItemMoveSource? source,
+        PendingMoveStage stage,
+        uint destination = 0
+    )
     {
         if (!SerialHelper.IsValid(serial) || stage == PendingMoveStage.Pickup)
             return;
@@ -290,11 +301,14 @@ internal sealed class ItemMoveManager
                 if (latest.Source is null && source is not null)
                     latest.Source = source;
 
+                if (destination != 0)
+                    latest.Destination = destination;
+
                 return;
             }
         }
 
-        _moves.Add(new PendingItemMove(serial, stage, source, _nextSequence++));
+        _moves.Add(new PendingItemMove(serial, stage, source, _nextSequence++, destination: destination));
     }
 
     /// <summary>Remove and return the oldest outstanding move.</summary>
@@ -494,6 +508,38 @@ internal sealed class ItemMoveManager
         Confirm(serial);
     }
 
+    /// <summary>Resolve pending moves when the server deletes an item.</summary>
+    /// <param name="serial">Serial of the deleted item.</param>
+    /// <remarks>
+    /// Stack merges and moves into containers the client cannot see delete the source item without
+    /// sending a placement update. An active pickup is left alone because some servers delete the
+    /// container source as the item is lifted.
+    /// </remarks>
+    public void HandleItemDeleted(uint serial)
+    {
+        if (!SerialHelper.IsValid(serial) || IsHolding(serial))
+            return;
+
+        for (int i = _moves.Count - 1; i >= 0; i--)
+        {
+            PendingItemMove move = _moves[i];
+
+            if (move.Serial != serial)
+                continue;
+
+            _moves.RemoveAt(i);
+
+            if (move.Stage == PendingMoveStage.Drop)
+                RememberConfirmedDrop(move);
+        }
+
+        if (Hold.Serial == serial && IsHoldDropped)
+            CompleteHoldDrop();
+
+        if (_lastHeldSerial == serial)
+            _lastHeldSerial = 0;
+    }
+
     /// <summary>Reconcile the cursor hold and ledger when an item is placed into a container.</summary>
     /// <param name="serial">Serial of the placed item.</param>
     public void HandleItemAddedToContainer(uint serial)
@@ -503,6 +549,35 @@ internal sealed class ItemMoveManager
 
         if (!IsHolding(serial))
             ConfirmPlacement(serial);
+
+        ConfirmMergeTarget(serial);
+    }
+
+    /// <summary>Confirm the oldest drop that merged into <paramref name="targetSerial"/>.</summary>
+    /// <param name="targetSerial">Serial of the item updated by the merge.</param>
+    public void ConfirmMergeTarget(uint targetSerial)
+    {
+        if (!SerialHelper.IsValid(targetSerial))
+            return;
+
+        for (int i = 0; i < _moves.Count; i++)
+        {
+            PendingItemMove move = _moves[i];
+
+            if (move.Stage != PendingMoveStage.Drop || move.Destination != targetSerial)
+                continue;
+
+            _moves.RemoveAt(i);
+            RememberConfirmedDrop(move);
+
+            if (Hold.Serial == move.Serial && IsHoldDropped)
+                CompleteHoldDrop();
+
+            if (_lastHeldSerial == move.Serial)
+                _lastHeldSerial = 0;
+
+            return;
+        }
     }
 
     /// <summary>Record that an item update arrived for the item on the cursor.</summary>

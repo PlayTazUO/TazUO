@@ -34,8 +34,13 @@ public static class ObjectHelpers
         ItemMoveManager moveManager = ItemMoveManager.Instance;
         bool itemHeld = moveManager.IsHolding(serial);
 
-        if (!itemHeld && SerialHelper.IsItem(serial))
-            moveManager.ConfirmPlacement(serial);
+        if (SerialHelper.IsItem(serial))
+        {
+            if (!itemHeld)
+                moveManager.ConfirmPlacement(serial);
+
+            moveManager.ConfirmMergeTarget(serial);
+        }
 
         if (itemHeld)
         {

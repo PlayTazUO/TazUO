@@ -4,6 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/26/26
+* ***Fix:*** Rejected item moves no longer restore ghost items into old containers after a stack merge or a move that was already confirmed
 * ***Misc:*** Improved performance of `0x20` player updates by skipping redundant tile, event, ability, weather, and gump work when the player state is unchanged
 * ***Fix:*** Ranged gumps (containers, trading, paperdolls, maps, spellbooks) now close again when their entity is gone or out of range
 * ***Misc:*** Improved performance of repeated `0x6D` play-music packets by skipping settings, filter, and music lookups when the requested track is already active - [P.R 1342](https://github.com/PlayTazUO/TazUO/pull/1342) ([bittiez](https://github.com/bittiez))
