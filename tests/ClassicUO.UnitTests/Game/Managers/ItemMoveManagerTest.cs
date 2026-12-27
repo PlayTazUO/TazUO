@@ -428,31 +428,6 @@ public class ItemMoveManagerTest
     }
 
     [Fact]
-    public void HandleItemDeleted_ResolvesPendingDropAndLeavesTombstone()
-    {
-        ItemMoveManager manager = ItemMoveManager.Instance;
-        manager.Reset();
-
-        try
-        {
-            Item item = CreateItem(FirstItem);
-
-            manager.RecordPickup(item.Serial, Source(item));
-            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop);
-
-            manager.HandleItemDeleted(item.Serial);
-
-            manager.HasPending.Should().BeFalse();
-            manager.HasPendingMove(item.Serial).Should().BeFalse();
-            manager.ConfirmOldestDrop().Should().Be(FirstItem);
-        }
-        finally
-        {
-            manager.Reset();
-        }
-    }
-
-    [Fact]
     public void ConfirmMergeTarget_ResolvesDropIntoStackAndLeavesTombstone()
     {
         ItemMoveManager manager = ItemMoveManager.Instance;
@@ -463,12 +438,65 @@ public class ItemMoveManagerTest
             Item item = CreateItem(FirstItem);
 
             manager.RecordPickup(item.Serial, Source(item));
-            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop, SecondItem);
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop, SecondItem, destinationAmount: 10);
 
-            manager.HandleItemAddedToContainer(SecondItem);
+            manager.HandleItemAddedToContainer(SecondItem, 12);
 
             manager.HasPendingMove(FirstItem).Should().BeFalse();
             manager.ConfirmOldestDrop().Should().Be(FirstItem);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmMergeTarget_RequiresTargetStackToGrow()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop, SecondItem, destinationAmount: 10);
+
+            manager.HandleItemAddedToContainer(SecondItem, 10);
+            manager.HandleItemAddedToContainer(SecondItem, 9);
+            manager.HandleItemAddedToContainer(SecondItem);
+
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+
+            manager.HandleItemAddedToContainer(SecondItem, 15);
+
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void RecordStage_LaterDropReplacesMergeTarget()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop, SecondItem, destinationAmount: 10);
+            manager.RecordStage(item.Serial, null, PendingMoveStage.Drop);
+
+            manager.HandleItemAddedToContainer(SecondItem, 20);
+
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
         }
         finally
         {

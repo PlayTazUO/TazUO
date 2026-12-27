@@ -21,9 +21,6 @@ internal static class DeleteObject
         if (world.Player == serial)
             return;
 
-        if (SerialHelper.IsItem(serial))
-            ItemMoveManager.Instance.HandleItemDeleted(serial);
-
         Entity entity = world.Get(serial);
 
         if (entity == null)

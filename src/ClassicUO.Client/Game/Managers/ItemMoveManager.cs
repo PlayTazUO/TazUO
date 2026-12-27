@@ -38,7 +38,8 @@ internal sealed class PendingItemMove
         ItemMoveSource? source,
         long sequence,
         uint previousHeldSerial = 0,
-        uint destination = 0
+        uint destination = 0,
+        ushort destinationAmount = 0
     )
     {
         Serial = serial;
@@ -47,6 +48,7 @@ internal sealed class PendingItemMove
         Sequence = sequence;
         PreviousHeldSerial = previousHeldSerial;
         Destination = destination;
+        DestinationAmount = destinationAmount;
     }
 
     /// <summary>Serial of the moved item.</summary>
@@ -66,6 +68,9 @@ internal sealed class PendingItemMove
 
     /// <summary>Target item serial for a stack merge drop, if any.</summary>
     public uint Destination { get; set; }
+
+    /// <summary>Target stack amount before the merge drop; the target must exceed it to confirm.</summary>
+    public ushort DestinationAmount { get; set; }
 }
 
 /// <summary>
@@ -221,7 +226,22 @@ internal sealed class ItemMoveManager
             return false;
 
         MarkHoldDropped(serial);
-        RecordStage(serial, source, PendingMoveStage.Drop, container);
+
+        uint mergeTarget = 0;
+        ushort mergeTargetAmount = 0;
+
+        if (
+            SerialHelper.IsItem(container)
+            && container != serial
+            && World.Instance?.Items.Get(container) is Item target
+            && target.ItemData.IsStackable
+        )
+        {
+            mergeTarget = target.Serial;
+            mergeTargetAmount = target.Amount;
+        }
+
+        RecordStage(serial, source, PendingMoveStage.Drop, mergeTarget, mergeTargetAmount);
         return true;
     }
 
@@ -276,11 +296,13 @@ internal sealed class ItemMoveManager
     /// <param name="source">Snapshot of the item, when known.</param>
     /// <param name="stage">Stage the item is now in.</param>
     /// <param name="destination">Target item serial for a stack merge drop, if any.</param>
+    /// <param name="destinationAmount">Target stack amount before the merge drop.</param>
     public void RecordStage(
         uint serial,
         ItemMoveSource? source,
         PendingMoveStage stage,
-        uint destination = 0
+        uint destination = 0,
+        ushort destinationAmount = 0
     )
     {
         if (!SerialHelper.IsValid(serial) || stage == PendingMoveStage.Pickup)
@@ -301,14 +323,23 @@ internal sealed class ItemMoveManager
                 if (latest.Source is null && source is not null)
                     latest.Source = source;
 
-                if (destination != 0)
-                    latest.Destination = destination;
+                latest.Destination = destination;
+                latest.DestinationAmount = destinationAmount;
 
                 return;
             }
         }
 
-        _moves.Add(new PendingItemMove(serial, stage, source, _nextSequence++, destination: destination));
+        _moves.Add(
+            new PendingItemMove(
+                serial,
+                stage,
+                source,
+                _nextSequence++,
+                destination: destination,
+                destinationAmount: destinationAmount
+            )
+        );
     }
 
     /// <summary>Remove and return the oldest outstanding move.</summary>
@@ -508,41 +539,12 @@ internal sealed class ItemMoveManager
         Confirm(serial);
     }
 
-    /// <summary>Resolve pending moves when the server deletes an item.</summary>
-    /// <param name="serial">Serial of the deleted item.</param>
-    /// <remarks>
-    /// Stack merges and moves into containers the client cannot see delete the source item without
-    /// sending a placement update. An active pickup is left alone because some servers delete the
-    /// container source as the item is lifted.
-    /// </remarks>
-    public void HandleItemDeleted(uint serial)
-    {
-        if (!SerialHelper.IsValid(serial) || IsHolding(serial))
-            return;
-
-        for (int i = _moves.Count - 1; i >= 0; i--)
-        {
-            PendingItemMove move = _moves[i];
-
-            if (move.Serial != serial)
-                continue;
-
-            _moves.RemoveAt(i);
-
-            if (move.Stage == PendingMoveStage.Drop)
-                RememberConfirmedDrop(move);
-        }
-
-        if (Hold.Serial == serial && IsHoldDropped)
-            CompleteHoldDrop();
-
-        if (_lastHeldSerial == serial)
-            _lastHeldSerial = 0;
-    }
-
     /// <summary>Reconcile the cursor hold and ledger when an item is placed into a container.</summary>
     /// <param name="serial">Serial of the placed item.</param>
-    public void HandleItemAddedToContainer(uint serial)
+    /// <param name="updatedAmount">
+    /// Amount carried by the server update, or zero when the insertion came from local rejection recovery.
+    /// </param>
+    public void HandleItemAddedToContainer(uint serial, ushort updatedAmount = 0)
     {
         if (Hold.Serial == serial && IsHoldDropped)
             ClearHold();
@@ -550,21 +552,31 @@ internal sealed class ItemMoveManager
         if (!IsHolding(serial))
             ConfirmPlacement(serial);
 
-        ConfirmMergeTarget(serial);
+        ConfirmMergeTarget(serial, updatedAmount);
     }
 
     /// <summary>Confirm the oldest drop that merged into <paramref name="targetSerial"/>.</summary>
     /// <param name="targetSerial">Serial of the item updated by the merge.</param>
-    public void ConfirmMergeTarget(uint targetSerial)
+    /// <param name="updatedAmount">New amount of the target stack.</param>
+    /// <remarks>
+    /// Only a server update that grows the stack beyond its pre-drop amount proves the merge. Container
+    /// refreshes and local rejection restoration pass no increase and must leave the drop pending.
+    /// </remarks>
+    public void ConfirmMergeTarget(uint targetSerial, ushort updatedAmount)
     {
-        if (!SerialHelper.IsValid(targetSerial))
+        if (!SerialHelper.IsValid(targetSerial) || updatedAmount == 0)
             return;
 
         for (int i = 0; i < _moves.Count; i++)
         {
             PendingItemMove move = _moves[i];
 
-            if (move.Stage != PendingMoveStage.Drop || move.Destination != targetSerial)
+            if (
+                move.Stage != PendingMoveStage.Drop
+                || move.Destination != targetSerial
+                || move.DestinationAmount == 0
+                || updatedAmount <= move.DestinationAmount
+            )
                 continue;
 
             _moves.RemoveAt(i);
