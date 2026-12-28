@@ -1308,12 +1308,7 @@ public partial class GridContainer : ResizableGump
                 return;
             }
 
-            if (
-                item.IsCorpse
-                && item.OnGround
-                && item.Distance > 3
-                && ProfileManager.CurrentProfile?.KeepContainersOpenOutOfRange != true
-            )
+            if (item.IsCorpse && ContainerCloseRange.ShouldClose(item))
             {
                 Dispose();
                 return;

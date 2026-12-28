@@ -55,6 +55,16 @@ public static class ContainersTab
                     TazLang.Get("mog_tazuo_tooltipcorpsecontainerstyle"),
                     search: new SearchMetadata(TazLang.Get("mog_tazuo_corpsecontainerstyle"), Keywords: [TazLang.Get("mog_kw_corpse"), TazLang.Get("mog_kw_style"), TazLang.Get("mog_kw_container")])
                 ),
+                Option.Slider(
+                    TazLang.Get("mog_containers_closedistance"),
+                    0,
+                    Constants.MAX_VIEW_RANGE,
+                    new Accessor<int>(() => ProfileManager.ServerSettings.ContainerCloseDistance),
+                    search: new SearchMetadata(
+                        TazLang.Get("mog_containers_closedistance"),
+                        Keywords: [TazLang.Get("mog_kw_container"), TazLang.Get("mog_kw_close"), TazLang.Get("mog_kw_distance"), TazLang.Get("mog_kw_range")]
+                    )
+                ),
                 Option.Checkbox(
                     TazLang.Get("mog_containers_keepopenoutofrange"),
                     new Accessor<bool>(() => profile.KeepContainersOpenOutOfRange),

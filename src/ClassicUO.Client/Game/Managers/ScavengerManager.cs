@@ -333,8 +333,10 @@ namespace ClassicUO.Game.Managers
         {
             if (!_loaded || !IsEnabled) return;
 
+            int lootRange = ProfileManager.CurrentProfile.AutoOpenCorpseRange;
+
             foreach (Item item in _world.Items.Values)
-                if (item != null && item.OnGround && !item.IsLocked && !item.IsCorpse && item.Distance < 3)
+                if (item != null && item.OnGround && !item.IsLocked && !item.IsCorpse && item.Distance <= lootRange)
                     CheckAndLoot(item);
         }
 
