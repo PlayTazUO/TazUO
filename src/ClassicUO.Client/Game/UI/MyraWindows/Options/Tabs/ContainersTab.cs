@@ -55,6 +55,14 @@ public static class ContainersTab
                     TazLang.Get("mog_tazuo_tooltipcorpsecontainerstyle"),
                     search: new SearchMetadata(TazLang.Get("mog_tazuo_corpsecontainerstyle"), Keywords: [TazLang.Get("mog_kw_corpse"), TazLang.Get("mog_kw_style"), TazLang.Get("mog_kw_container")])
                 ),
+                Option.Checkbox(
+                    TazLang.Get("mog_containers_keepopenoutofrange"),
+                    new Accessor<bool>(() => profile.KeepContainersOpenOutOfRange),
+                    search: new SearchMetadata(
+                        TazLang.Get("mog_containers_keepopenoutofrange"),
+                        Keywords: [TazLang.Get("mog_kw_container"), TazLang.Get("mog_kw_close"), TazLang.Get("mog_kw_open"), TazLang.Get("mog_kw_range")]
+                    )
+                ),
                 GetLowContrastHighlightGroup()
             )
             .WithSearch(new SearchMetadata(TazLang.Get("mog_containers_labelgeneral"), Tags: [TazLang.Get("mog_kw_container")], Keywords: [TazLang.Get("mog_kw_container"), TazLang.Get("mog_kw_style")]));

@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/27/26
+* ***Feature:*** Containers can now be kept open when you move out of range with a new `Keep containers open when out of range` option in Options > Containers > General
+
 ## 12/26/26
 * ***Fix:*** Items moved by scripts no longer disappear from their new container until it is reopened when the server confirms the move before the next frame update - [P.R 1349](https://github.com/PlayTazUO/TazUO/pull/1349) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Rejected item moves no longer restore ghost items into old containers after a stack merge or a move that was already confirmed - [P.R 1348](https://github.com/PlayTazUO/TazUO/pull/1348) ([bittiez](https://github.com/bittiez))
