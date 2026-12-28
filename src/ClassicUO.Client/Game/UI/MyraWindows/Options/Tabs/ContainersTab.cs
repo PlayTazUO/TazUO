@@ -57,7 +57,7 @@ public static class ContainersTab
                 ),
                 Option.Slider(
                     TazLang.Get("mog_containers_closedistance"),
-                    0,
+                    1,
                     Constants.MAX_VIEW_RANGE,
                     new Accessor<int>(() => ProfileManager.ServerSettings.ContainerCloseDistance),
                     search: new SearchMetadata(
