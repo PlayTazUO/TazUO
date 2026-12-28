@@ -124,7 +124,7 @@ public class CSharpScriptingTests : IDisposable
     [Fact]
     public async Task CSharpScript_CanCreateGump_AndTrackIt()
     {
-        ScriptState<ApiUiBaseGump> state = await RunAsync<ApiUiBaseGump>("API.CreateGump()");
+        ScriptState<ApiUiBaseGump> state = await RunAsync<ApiUiBaseGump>("API.Gumps.CreateGump()");
 
         ApiUiBaseGump pyGump = state.ReturnValue;
         pyGump.Should().NotBeNull();

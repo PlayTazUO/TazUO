@@ -89,8 +89,8 @@ public class PythonScriptingTests : IDisposable
     public void PythonScript_CanCreateGump_AndTrackIt()
     {
         Run("""
-            gump = API.CreateGump()
-            label = API.CreateGumpLabel("Hello World")
+            gump = API.Gumps.CreateGump()
+            label = API.Gumps.CreateGumpLabel("Hello World")
             gump.Add(label)
             """);
 
