@@ -336,7 +336,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void Update()
         {
-            if (_corpse == null || _corpse.IsDestroyed || _corpse.OnGround && _corpse.Distance > 3)
+            if (_corpse == null || _corpse.IsDestroyed || ContainerCloseRange.ShouldClose(_corpse))
             {
                 Dispose();
 

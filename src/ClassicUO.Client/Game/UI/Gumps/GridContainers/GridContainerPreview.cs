@@ -85,7 +85,7 @@ public class GridContainerPreview : Gump
             return;
         }
 
-        if (_container == null || _container.IsDestroyed || _container.OnGround && _container.Distance > 3)
+        if (_container == null || _container.IsDestroyed || ContainerCloseRange.ShouldClose(_container))
         {
             Dispose();
 

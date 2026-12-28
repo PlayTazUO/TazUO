@@ -18,6 +18,9 @@ namespace ClassicUO.Configuration
         public ushort TurnDelay { get; set => SetProperty(ref field, value); } = 80;
         public bool EnableEnhancedPackets { get; set => SetProperty(ref field, value); } = true;
 
+        /// <summary>Distance in tiles at which open containers close as the player moves away.</summary>
+        public int ContainerCloseDistance { get; set => SetProperty(ref field, value); } = Game.Constants.DEFAULT_CONTAINER_CLOSE_DISTANCE;
+
         /// <summary>When enabled, corpses that have already been opened are not auto-opened again.</summary>
         public bool DoNotReopenCorpses { get; set => SetProperty(ref field, value); } = false;
 

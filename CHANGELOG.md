@@ -8,6 +8,7 @@ All notable changes to TazUO will be recorded here.
 * ***Fix:*** Saved health bars now show their heal/cure buttons again once the mobile loads, instead of staying without them after logging in
 * ***Fix:*** Fresh global tooltip override settings now start with the default resist and weapon damage rules, with resist rules applying to body-layer items
 * ***Feature:*** Containers can now be kept open when you move out of range with a new `Keep containers open when out of range` option in Options > Containers > General - [P.R 1350](https://github.com/PlayTazUO/TazUO/pull/1350) ([bittiez](https://github.com/bittiez))
+* ***Feature:*** Container close distance is now configurable per server with the new `Container close distance` slider in Options > Containers > General - [P.R 1354](https://github.com/PlayTazUO/TazUO/pull/1354) ([bittiez](https://github.com/bittiez))
 
 ## 12/26/26
 * ***Fix:*** Items moved by scripts no longer disappear from their new container until it is reopened when the server confirms the move before the next frame update - [P.R 1349](https://github.com/PlayTazUO/TazUO/pull/1349) ([bittiez](https://github.com/bittiez))
