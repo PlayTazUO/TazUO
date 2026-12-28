@@ -44,8 +44,8 @@ public class ApiUiBaseControlPropertyTests
         (ScriptScope scope, LegionAPI api) = CreateApiScope();
 
         Run(scope, """
-            gump = API.CreateGump()
-            label = API.CreateGumpLabel("Hello")
+            gump = API.Gumps.CreateGump()
+            label = API.Gumps.CreateGumpLabel("Hello")
             gump.Add(label)
 
             label.X = 55
@@ -93,8 +93,8 @@ public class ApiUiBaseControlPropertyTests
         (ScriptScope scope, LegionAPI api) = CreateApiScope();
 
         Run(scope, """
-            gump = API.CreateGump()
-            label = API.CreateGumpLabel("Hello")
+            gump = API.Gumps.CreateGump()
+            label = API.Gumps.CreateGumpLabel("Hello")
             gump.Add(label)
             label.SetRect(10, 20, 30, 40)
 
@@ -153,8 +153,8 @@ public class ApiUiBaseControlPropertyTests
         (ScriptScope scope, LegionAPI api) = CreateApiScope();
 
         Run(scope, """
-            gump = API.CreateGump()
-            label = API.CreateGumpLabel("Hello")
+            gump = API.Gumps.CreateGump()
+            label = API.Gumps.CreateGumpLabel("Hello")
             gump.Add(label)
             label.Tooltip = "a tooltip"
             """);

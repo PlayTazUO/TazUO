@@ -451,23 +451,107 @@ namespace ClassicUO.LegionScripting
 
         public static void PlayScript(ScriptFile script)
         {
-            if (script == null) return;
-
-            if (RunningScripts.Contains(script)) //Already playing
+            if (script == null || !CanPlay(script))
                 return;
+
+            if (PromptConvertObsoleteApi(script))
+                return;
+
+            StartScript(script);
+        }
+
+        /// <summary>
+        /// Whether the script can be started right now - not already running, tearing down, or blocked
+        /// by a zombie run.
+        /// </summary>
+        /// <param name="script">Script to check</param>
+        /// <returns>True when the script is free to start</returns>
+        private static bool CanPlay(ScriptFile script)
+        {
+            if (RunningScripts.Contains(script)) //Already playing
+                return false;
 
             // Thread is alive but not registered - a stop is in flight for this script and it is
             // being torn down (or is a pending detach). Don't start over it.
             if (script.ScriptThread is { IsAlive: true })
-                return;
+                return false;
 
             // A previous run may still be stuck in the background (see StopScript). It is inert but
             // would double-execute if we started a fresh thread, so refuse until it dies.
             if (script.IsZombie)
             {
                 GameActions.Print(_world, $"Script '{script.FileName}' is still running in the background and cannot be restarted until it exits.", Constants.HUE_WARN);
-                return;
+                return false;
             }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Asks whether to rewrite a script that calls the removed top-level gump API methods. The
+        /// answer arrives in a modal callback, so the caller must wait for it before starting the script.
+        /// </summary>
+        /// <param name="script">Script about to be played</param>
+        /// <returns>True when a dialog was opened; the dialog callback performs the start</returns>
+        private static bool PromptConvertObsoleteApi(ScriptFile script)
+        {
+            string source = string.Join("\n", script.ReadFromFile());
+
+            if (!ObsoleteGumpApiConverter.HasObsoleteCalls(source))
+                return false;
+
+            UIManager.Add(
+                new ConfirmationModal(
+                    TazLang.Get("scripting_obsoleteapi_title", "Update Script"),
+                    TazLang.GetEx(
+                        "scripting_obsoleteapi_question",
+                        "'{0}' uses API methods that have been removed.\nWould you like to automatically convert them to the API.Gumps equivalents?",
+                        [script.FileName]
+                    ),
+                    confirmed =>
+                    {
+                        if (confirmed)
+                            ConvertObsoleteApi(script);
+
+                        StartScript(script);
+                    },
+                    TazLang.Get("scripting_obsoleteapi_convert", "Convert")
+                )
+            );
+
+            return true;
+        }
+
+        /// <summary>Rewrites the script's obsolete top-level gump API calls and saves it</summary>
+        /// <param name="script">Script to convert</param>
+        private static void ConvertObsoleteApi(ScriptFile script)
+        {
+            string source = string.Join("\n", script.ReadFromFile());
+            int count = ObsoleteGumpApiConverter.CountObsoleteCalls(source);
+
+            if (count == 0)
+                return;
+
+            if (script.OverrideFileContents(ObsoleteGumpApiConverter.Convert(source)))
+            {
+                GameActions.Print(
+                    _world,
+                    TazLang.GetEx(
+                        "scripting_obsoleteapi_converted",
+                        "Converted {0} deprecated API call(s) in '{1}'.",
+                        [count.ToString(), script.FileName]
+                    ),
+                    Constants.HUE_SUCCESS
+                );
+            }
+        }
+
+        /// <summary>Starts the script's thread once it is free to run</summary>
+        /// <param name="script">Script to start</param>
+        private static void StartScript(ScriptFile script)
+        {
+            if (!CanPlay(script))
+                return;
 
             if (script.ScriptThread == null || !script.ScriptThread.IsAlive)
             {
