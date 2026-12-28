@@ -17,9 +17,11 @@ namespace ClassicUO.UnitTests.Game.LegionScript;
 public class LegionApiStopTests : IDisposable
 {
     private readonly LegionAPI _api;
+    private readonly MainThreadFixture _mainThread;
 
-    public LegionApiStopTests()
+    public LegionApiStopTests(MainThreadFixture mainThread)
     {
+        _mainThread = mainThread;
         Client.UnitTestingActive = true;
         _api = new LegionAPI(new CSharpCallbackChannel(), null);
     }
@@ -63,16 +65,24 @@ public class LegionApiStopTests : IDisposable
     public void NameAndProps_CachedRead_IgnoresCancelledAbortToken()
     {
         var world = new World();
-        const uint serial = 0x40000001;
-        world.OPL.Add(serial, 0, "Test Item", "Some property", 0);
 
-        using var stop = new CancellationTokenSource();
-        stop.Cancel();
-        using var lifecycle = new CancellationTokenSource();
+        try
+        {
+            const uint serial = 0x40000001;
+            _mainThread.Invoke(() => world.OPL.Add(serial, 0, "Test Item", "Some property", 0));
 
-        string result = NameAndPropsQuery.Get(world, serial, wait: false, timeout: 0, stop.Token, lifecycle.Token);
+            using var stop = new CancellationTokenSource();
+            stop.Cancel();
+            using var lifecycle = new CancellationTokenSource();
 
-        result.Should().Be("Test Item\nSome property");
+            string result = NameAndPropsQuery.Get(world, serial, wait: false, timeout: 0, stop.Token, lifecycle.Token);
+
+            result.Should().Be("Test Item\nSome property");
+        }
+        finally
+        {
+            world.DurabilityManager.Dispose();
+        }
     }
 
     [Fact]

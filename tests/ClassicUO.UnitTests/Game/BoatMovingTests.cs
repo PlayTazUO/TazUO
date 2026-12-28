@@ -38,6 +38,7 @@ namespace ClassicUO.UnitTests.Game
             }
             finally
             {
+                world.DurabilityManager.Dispose();
                 world.Clear();
             }
         }
@@ -78,6 +79,7 @@ namespace ClassicUO.UnitTests.Game
             }
             finally
             {
+                world.DurabilityManager.Dispose();
                 world.Clear();
             }
         }
@@ -141,6 +143,7 @@ namespace ClassicUO.UnitTests.Game
             }
             finally
             {
+                world.DurabilityManager.Dispose();
                 world.Items.Clear();
                 world.Clear();
             }
@@ -199,6 +202,7 @@ namespace ClassicUO.UnitTests.Game
             finally
             {
                 world.Mobiles.Clear();
+                world.DurabilityManager.Dispose();
                 world.Items.Clear();
                 world.Clear();
             }
@@ -239,6 +243,7 @@ namespace ClassicUO.UnitTests.Game
             }
             finally
             {
+                world.DurabilityManager.Dispose();
                 world.Items.Clear();
                 world.Clear();
             }
@@ -280,6 +285,7 @@ namespace ClassicUO.UnitTests.Game
             }
             finally
             {
+                world.DurabilityManager.Dispose();
                 world.Items.Clear();
                 world.Clear();
             }
@@ -319,6 +325,7 @@ namespace ClassicUO.UnitTests.Game
             finally
             {
                 world.Mobiles.Clear();
+                world.DurabilityManager.Dispose();
                 world.Items.Clear();
                 world.Clear();
             }
