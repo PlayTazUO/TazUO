@@ -446,6 +446,7 @@ namespace ClassicUO.Configuration
         }
 
         public bool HighlightContainerWhenSelected { get; set => SetProperty(ref field, value); }
+        public bool KeepContainersOpenOutOfRange { get; set => SetProperty(ref field, value); }
 
         public bool UseNewTargetSystem { get; set => SetProperty(ref field, value); } = true;
         public bool UseKrEquipUnequipPacket { get; set => SetProperty(ref field, value); }

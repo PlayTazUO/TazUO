@@ -640,6 +640,11 @@ namespace ClassicUO.Game.GameObjects
 
         private static void CloseIfOutOfContainerRange(Gump gump)
         {
+            if (ProfileManager.CurrentProfile?.KeepContainersOpenOutOfRange == true)
+            {
+                return;
+            }
+
             if (!TryGetGumpEntityDistance(gump.World, gump.LocalSerial, out int distance) || distance > Constants.MAX_CONTAINER_OPENED_ON_GROUND_RANGE)
             {
                 gump.Dispose();
