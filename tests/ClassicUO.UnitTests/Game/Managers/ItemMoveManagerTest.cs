@@ -539,6 +539,7 @@ public class ItemMoveManagerTest
         finally
         {
             manager.Reset();
+            world.DurabilityManager.Dispose();
         }
     }
 

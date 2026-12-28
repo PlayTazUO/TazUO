@@ -4,6 +4,8 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/27/26
+* ***Fix:*** Saved health bars now show their heal/cure buttons again once the mobile loads, instead of staying without them after logging in
+* ***Fix:*** Fresh global tooltip override settings now start with the default resist and weapon damage rules, with resist rules applying to body-layer items
 * ***Feature:*** Containers can now be kept open when you move out of range with a new `Keep containers open when out of range` option in Options > Containers > General - [P.R 1350](https://github.com/PlayTazUO/TazUO/pull/1350) ([bittiez](https://github.com/bittiez))
 
 ## 12/26/26
