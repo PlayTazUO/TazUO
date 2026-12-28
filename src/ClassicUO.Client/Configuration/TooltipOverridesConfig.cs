@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 
 namespace ClassicUO.Configuration
@@ -133,9 +134,18 @@ namespace ClassicUO.Configuration
         protected override JsonTypeInfo<TooltipOverridesServerScope> TypeInfo => TooltipOverridesJsonContext.DefaultToUse.TooltipOverridesServerScope;
     }
 
-    /// <summary>Tooltip overrides scoped to the shared <c>Data</c> folder (machine-wide).</summary>
+    /// <summary>
+    /// Tooltip overrides scoped to the shared <c>Data</c> folder (machine-wide). A fresh save starts
+    /// with the standard resist and weapon-damage rules; resist rules target the body layer group.
+    /// </summary>
     public sealed class TooltipOverridesGlobalScope : TooltipOverridesScopedSave<TooltipOverridesGlobalScope>
     {
+        /// <summary>Creates a fresh global scope pre-filled with the default override rules.</summary>
+        public TooltipOverridesGlobalScope()
+        {
+            Overrides = TooltipOverridesConfig.CreateDefaultOverrides();
+        }
+
         protected override SettingsScope Scope => SettingsScope.Global;
 
         protected override string FileName => TooltipOverridesConfig.TooltipOverridesFileName;
@@ -200,6 +210,17 @@ namespace ClassicUO.Configuration
             _current.Global.Save();
             _current = null;
         }
+
+        /// <summary>The tooltip-override rules seeded into a fresh global scope.</summary>
+        internal static List<ToolTipOverrideData> CreateDefaultOverrides() => new()
+        {
+            new ToolTipOverrideData(0, "Physical Res", "/c[#8c733e]Physical Resist {1}%", -1, 100, -1, 100, (byte)TooltipLayers.Body_Group),
+            new ToolTipOverrideData(1, "Fire Resist", "/c[red]Fire Resist {1}%", -1, 100, -1, 100, (byte)TooltipLayers.Body_Group),
+            new ToolTipOverrideData(2, "Cold Resist", "/c[teal]Cold Resist {1}%", -1, 100, -1, 100, (byte)TooltipLayers.Body_Group),
+            new ToolTipOverrideData(3, "Poison Resist", "/c[green]Poison Resist {1}%", -1, 100, -1, 100, (byte)TooltipLayers.Body_Group),
+            new ToolTipOverrideData(4, "Energy Resist", "/c[purple]Energy Resist {1}%", -1, 100, -1, 100, (byte)TooltipLayers.Body_Group),
+            new ToolTipOverrideData(5, "Weapon Damage", "{0} /c[orange]{1}{4} /cd- /c[red]{2}{5}", -1, 100, -1, 100, (byte)TooltipLayers.Any)
+        };
 
         /// <summary>Returns the scoped save backing <paramref name="scope"/>.</summary>
         public ITooltipOverridesScopedSave GetScope(SettingsScope scope) => scope switch

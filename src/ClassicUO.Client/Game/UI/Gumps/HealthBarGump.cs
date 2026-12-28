@@ -689,15 +689,15 @@ namespace ClassicUO.Game.UI.Gumps
                         }
                     }
 
-                    if (_quickHealButton != null && _quickCureButton != null)
-                    {
-                        _quickHealButton.IsVisible = _quickCureButton.IsVisible = false;
-                    }
-
                     if (_bars[0] != null)
                     {
                         _bars[0].IsVisible = false;
                     }
+                }
+
+                if (_quickHealButton != null && _quickCureButton != null)
+                {
+                    _quickHealButton.IsVisible = _quickCureButton.IsVisible = false;
                 }
             }
 
@@ -791,12 +791,13 @@ namespace ClassicUO.Game.UI.Gumps
                         }
                     }
 
-                    if (_quickHealButton != null && _quickCureButton != null && ShouldShowHealButtons(entity))
-                    {
-                        _quickHealButton.IsVisible = _quickCureButton.IsVisible = true;
-                    }
-
                     _bars[0].IsVisible = true;
+                }
+
+                if (_quickHealButton != null && _quickCureButton != null)
+                {
+                    bool visible = inparty || ShouldShowHealButtons(entity);
+                    _quickHealButton.IsVisible = _quickCureButton.IsVisible = visible;
                 }
 
                 if (mobile != null && mobile != World.Player)
@@ -1434,11 +1435,15 @@ namespace ClassicUO.Game.UI.Gumps
                         )
                     );
 
-                    // Add healing buttons for pets and, when enabled, other mobiles
-                    if (ShouldShowHealButtons(entity))
+                    // Add healing buttons for pets and, when enabled, other mobiles.
+                    // Saved bars are restored before the entity exists, so create the controls
+                    // hidden and let Update() reveal them once the mobile is available.
+                    bool showHealButtons = ShouldShowHealButtons(entity);
+                    if (entity == null || showHealButtons)
                     {
                         Add(_quickHealButton = new HealthBarQuickButton(_world, LocalSerial, HealthBarQuickButton.Slot.Heal, 0, 18));
                         Add(_quickCureButton = new HealthBarQuickButton(_world, LocalSerial, HealthBarQuickButton.Slot.Cure, 0, 27));
+                        _quickHealButton.IsVisible = _quickCureButton.IsVisible = showHealButtons;
                     }
 
                     Add
@@ -1844,11 +1849,15 @@ namespace ClassicUO.Game.UI.Gumps
                     Width = _background.Width;
                     Height = _background.Height;
 
-                    // Add healing buttons for pets and, when enabled, other mobiles
-                    if (ShouldShowHealButtons(entity))
+                    // Add healing buttons for pets and, when enabled, other mobiles.
+                    // Saved bars are restored before the entity exists, so create the controls
+                    // hidden and let Update() reveal them once the mobile is available.
+                    bool showHealButtons = ShouldShowHealButtons(entity);
+                    if (entity == null || showHealButtons)
                     {
                         Add(_quickHealButton = new HealthBarQuickButton(_world, LocalSerial, HealthBarQuickButton.Slot.Heal, 0, 20));
                         Add(_quickCureButton = new HealthBarQuickButton(_world, LocalSerial, HealthBarQuickButton.Slot.Cure, 0, 33));
+                        _quickHealButton.IsVisible = _quickCureButton.IsVisible = showHealButtons;
                     }
 
                     Add
@@ -1959,11 +1968,6 @@ namespace ClassicUO.Game.UI.Gumps
                             _textBox.Hue = textColor;
                         }
 
-                        if (_quickHealButton != null && _quickCureButton != null)
-                        {
-                            _quickHealButton.IsVisible = _quickCureButton.IsVisible = false;
-                        }
-
                         if (_bars.Length >= 2 && _bars[1] != null)
                         {
                             _bars[1].IsVisible = false;
@@ -1988,6 +1992,11 @@ namespace ClassicUO.Game.UI.Gumps
                     {
                         _bars[0].IsVisible = false;
                     }
+                }
+
+                if (_quickHealButton != null && _quickCureButton != null)
+                {
+                    _quickHealButton.IsVisible = _quickCureButton.IsVisible = false;
                 }
             }
 
@@ -2060,11 +2069,6 @@ namespace ClassicUO.Game.UI.Gumps
 
                     if (inparty)
                     {
-                        if (_quickHealButton != null && _quickCureButton != null)
-                        {
-                            _quickHealButton.IsVisible = _quickCureButton.IsVisible = true;
-                        }
-
                         if (_bars.Length >= 2 && _bars[1] != null)
                         {
                             _bars[1].IsVisible = true;
@@ -2072,11 +2076,13 @@ namespace ClassicUO.Game.UI.Gumps
                             _bars[2].IsVisible = true;
                         }
                     }
-                    else if (_quickHealButton != null && _quickCureButton != null && ShouldShowHealButtons(entity))
-                    {
-                        _quickHealButton.IsVisible = _quickCureButton.IsVisible = true;
-                    }
                     _bars[0].IsVisible = true;
+                }
+
+                if (_quickHealButton != null && _quickCureButton != null)
+                {
+                    bool visible = inparty || ShouldShowHealButtons(entity);
+                    _quickHealButton.IsVisible = _quickCureButton.IsVisible = visible;
                 }
 
                 if (inparty && mobile != null)

@@ -149,6 +149,24 @@ namespace ClassicUO.UnitTests.Game.Managers
 
         #endregion
 
+        #region Default overrides
+
+        [Fact]
+        public void FreshGlobalScope_ResistDefaultsUseBodyGroupLayer()
+        {
+            var config = new TooltipOverridesConfig();
+            List<ToolTipOverrideData> defaults = config.Global.Overrides;
+
+            defaults.Should().ContainSingle(d => d.SearchText == "Physical Res" && d.ItemLayer == TooltipLayers.Body_Group);
+            defaults.Should().ContainSingle(d => d.SearchText == "Fire Resist" && d.ItemLayer == TooltipLayers.Body_Group);
+            defaults.Should().ContainSingle(d => d.SearchText == "Cold Resist" && d.ItemLayer == TooltipLayers.Body_Group);
+            defaults.Should().ContainSingle(d => d.SearchText == "Poison Resist" && d.ItemLayer == TooltipLayers.Body_Group);
+            defaults.Should().ContainSingle(d => d.SearchText == "Energy Resist" && d.ItemLayer == TooltipLayers.Body_Group);
+            defaults.Should().ContainSingle(d => d.SearchText == "Weapon Damage" && d.ItemLayer == TooltipLayers.Any);
+        }
+
+        #endregion
+
         #region Helpers
 
         private static Profile CreateProfileWithNoOverrides()
@@ -180,6 +198,7 @@ namespace ClassicUO.UnitTests.Game.Managers
         {
             var config = new TooltipOverridesConfig();
             config.Char.Overrides = new List<ToolTipOverrideData>(overrides);
+            config.Global.Overrides.Clear();
 
             FieldInfo field = typeof(TooltipOverridesConfig).GetField(
                 "_current",
