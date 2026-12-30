@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 12/30/26
+* ***Feature:*** Spells can now show a target cursor as soon as the cast begins with the new `Async spell targeting` option, letting you pick a target before the server requests one - [P.R 1355](https://github.com/PlayTazUO/TazUO/pull/1355) ([bittiez](https://github.com/bittiez))
+
 ## 12/27/26
 * ***Feature:*** Obsolete top-level Legion gump API methods have been removed, and scripts still using them are offered an automatic conversion to `API.Gumps.*` when played - [P.R 1352](https://github.com/PlayTazUO/TazUO/pull/1352) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Saved health bars now show their heal/cure buttons again once the mobile loads, instead of staying without them after logging in
