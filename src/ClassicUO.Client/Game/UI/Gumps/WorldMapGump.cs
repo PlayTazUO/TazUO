@@ -4229,7 +4229,7 @@ public class WorldMapGump : ResizableGump
     {
         bool allowTarget = _allowPositionalTarget
                            && World.TargetManager.IsTargeting
-                           && World.TargetManager.TargetingState is CursorTarget.Position or CursorTarget.Internal;
+                           && World.TargetManager.TargetingState is CursorTarget.Position or CursorTarget.Internal or CursorTarget.PreTarget;
         if (allowTarget && button == MouseButtonType.Left)
         {
             HandlePositionTarget();

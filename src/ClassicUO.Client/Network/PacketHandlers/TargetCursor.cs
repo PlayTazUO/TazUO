@@ -21,7 +21,20 @@ internal static class TargetCursor
             world.Party.PartyHealTarget = 0;
         }
         else if (TargetManager.NextAutoTarget.IsSet && TargetManager.NextAutoTarget.Matches(targetType))
-            world.TargetManager.Target(TargetManager.NextAutoTarget.TargetSerial);
+        {
+            AutoTargetInfo autoTarget = TargetManager.NextAutoTarget;
+
+            if (autoTarget.IsPosition)
+            {
+                ushort graphic = autoTarget.Graphic;
+                ushort x = autoTarget.X;
+                ushort y = autoTarget.Y;
+                sbyte z = autoTarget.Z;
+                world.TargetManager.Target(graphic, x, y, z);
+            }
+            else
+                world.TargetManager.Target(autoTarget.TargetSerial);
+        }
 
         // Always clear after any target cursor (no queuing)
         TargetManager.NextAutoTarget.Clear();

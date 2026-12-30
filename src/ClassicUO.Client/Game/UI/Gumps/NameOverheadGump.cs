@@ -517,6 +517,7 @@ namespace ClassicUO.Game.UI.Gumps
                     switch (World.TargetManager.TargetingState)
                     {
                         case CursorTarget.Internal:
+                        case CursorTarget.PreTarget:
                         case CursorTarget.Position:
                         case CursorTarget.Object:
                         case CursorTarget.Grab:

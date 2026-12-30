@@ -430,6 +430,11 @@ public static class SpellIndicatorTabContent
             b => profile.BeginSpellIndicatorOnCast = b,
             TazLang.Get("mog_combattab_spells_beginspellindicatoroncast"),
             TazLang.Get("mog_combattab_spells_beginspellindicatoroncasttooltip")));
+        root.Widgets.Add(MyraCheckButton.CreateWithCallback(
+            profile.AsyncSpellTargeting,
+            b => profile.AsyncSpellTargeting = b,
+            TazLang.Get("mog_combattab_spells_asyncspelltargeting"),
+            TazLang.Get("mog_combattab_spells_asyncspelltargetingtooltip")));
         root.Widgets.Add(searchRow);
         root.Widgets.Add(spellListPanel);
         root.Widgets.Add(spellEditorPanel);

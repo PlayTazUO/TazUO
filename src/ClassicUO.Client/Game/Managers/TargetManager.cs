@@ -30,7 +30,8 @@ namespace ClassicUO.Game.Managers
         MoveItemContainer,
         Internal,
         SetFavoriteMoveBag,
-        CallbackTarget
+        CallbackTarget,
+        PreTarget
     }
 
     public class CursorType
@@ -133,11 +134,32 @@ namespace ClassicUO.Game.Managers
         public TargetType ExpectedTargetType { get; set; }
         // When true, respond to any target cursor type instead of only ExpectedTargetType.
         public bool MatchAnyTargetType { get; set; }
-        public bool IsSet => TargetSerial != 0;
+        public bool IsPosition { get; set; }
+        public ushort Graphic { get; set; }
+        public ushort X { get; set; }
+        public ushort Y { get; set; }
+        public sbyte Z { get; set; }
+        public bool IsSet => TargetSerial != 0 || IsPosition;
 
         public void Set(uint serial, TargetType targetType, bool matchAnyTargetType = false)
         {
             TargetSerial = serial;
+            IsPosition = false;
+            Graphic = 0;
+            X = Y = 0;
+            Z = 0;
+            ExpectedTargetType = targetType;
+            MatchAnyTargetType = matchAnyTargetType;
+        }
+
+        public void SetPosition(ushort graphic, ushort x, ushort y, sbyte z, TargetType targetType, bool matchAnyTargetType = false)
+        {
+            TargetSerial = 0;
+            IsPosition = true;
+            Graphic = graphic;
+            X = x;
+            Y = y;
+            Z = z;
             ExpectedTargetType = targetType;
             MatchAnyTargetType = matchAnyTargetType;
         }
@@ -148,6 +170,10 @@ namespace ClassicUO.Game.Managers
         public void Clear()
         {
             TargetSerial = 0;
+            IsPosition = false;
+            Graphic = 0;
+            X = Y = 0;
+            Z = 0;
             ExpectedTargetType = TargetType.Cancel;
             MatchAnyTargetType = false;
         }
@@ -159,6 +185,7 @@ namespace ClassicUO.Game.Managers
         private readonly World _world;
         private readonly byte[] _lastDataBuffer = new byte[19];
         private Action<object> _targetCallback;
+        private bool _hasPreTargetSelection;
 
         public TargetManager(World world) { _world = world; }
 
@@ -231,7 +258,23 @@ namespace ClassicUO.Game.Managers
 
         public bool IsTargeting { get; private set; }
 
+        /// <summary>
+        /// Whether the active target cursor is the client-side spell pre-target cursor rather than a server target request
+        /// </summary>
+        public bool IsPreTargeting => IsTargeting && TargetingState == CursorTarget.PreTarget;
+
+        /// <summary>
+        /// Whether a pre-target selection is still waiting for the server's target request
+        /// </summary>
+        public bool HasPreTargetSelection => _hasPreTargetSelection;
+
         public TargetType TargetingType { get; private set; }
+
+        private void ClearAutoTarget()
+        {
+            NextAutoTarget.Clear();
+            _hasPreTargetSelection = false;
+        }
 
         private void ClearTargetingWithoutTargetCancelPacket()
         {
@@ -281,6 +324,11 @@ namespace ClassicUO.Game.Managers
             TargetingState = targeting;
             TargetingType = cursorType;
 
+            // A real cursor from the server (or any other targeting action) supersedes a pending
+            // pre-target selection; TargetCursor consumes it immediately before its next frame.
+            if (targeting != CursorTarget.PreTarget)
+                _hasPreTargetSelection = false;
+
             if (IsTargeting)
             {
                 //UIManager.RemoveTargetLineGump(LastTarget);
@@ -299,8 +347,36 @@ namespace ClassicUO.Game.Managers
 
         public static void SetAutoTarget(uint serial, TargetType targetType, bool matchAnyTargetType = false) => NextAutoTarget.Set(serial, targetType, matchAnyTargetType);
 
+        /// <summary>
+        /// Shows the client-side pre-target cursor for an upcoming server target request
+        /// </summary>
+        /// <param name="targetType">Cursor type used for cursor coloring</param>
+        public void ShowPreTargetCursor(TargetType targetType)
+        {
+            _hasPreTargetSelection = false;
+            SetTargeting(CursorTarget.PreTarget, 0, targetType);
+        }
+
+        /// <summary>
+        /// Clears the client-side pre-target cursor and any selection queued from it, without sending a cancel packet
+        /// </summary>
+        public void ClearPreTargeting()
+        {
+            if (TargetingState == CursorTarget.PreTarget)
+                Reset();
+
+            if (_hasPreTargetSelection)
+                ClearAutoTarget();
+        }
+
         public void CancelTarget()
         {
+            if (TargetingState == CursorTarget.PreTarget)
+            {
+                ClearPreTargeting();
+                return;
+            }
+
             if (TargetingState == CursorTarget.MultiPlacement)
             {
                 _world.HouseManager.Remove(0);
@@ -328,7 +404,7 @@ namespace ClassicUO.Game.Managers
             }
 
             Reset();
-            NextAutoTarget.Clear();
+            ClearAutoTarget();
         }
 
         public void SetTargetingMulti
@@ -361,10 +437,19 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            NextAutoTarget.Clear();
+            ClearAutoTarget();
 
             // Record action for script recording
             LegionScripting.ScriptRecorder.Instance.RecordTarget(serial);
+
+            if (TargetingState == CursorTarget.PreTarget)
+            {
+                NextAutoTarget.Set(serial, TargetingType, true);
+                _hasPreTargetSelection = true;
+                ClearTargetingWithoutTargetCancelPacket();
+                Mouse.CancelDoubleClick = true;
+                return;
+            }
 
             Entity entity = _world.InGame ? _world.Get(serial) : null;
 
@@ -604,10 +689,19 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            NextAutoTarget.Clear();
+            ClearAutoTarget();
 
             // Record action for script recording
             LegionScripting.ScriptRecorder.Instance.RecordTargetLocation(x, y, z, graphic);
+
+            if (TargetingState == CursorTarget.PreTarget)
+            {
+                NextAutoTarget.SetPosition(graphic, x, y, (sbyte)z, TargetingType, true);
+                _hasPreTargetSelection = true;
+                ClearTargetingWithoutTargetCancelPacket();
+                Mouse.CancelDoubleClick = true;
+                return;
+            }
 
             switch (TargetingState)
             {
@@ -724,7 +818,7 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            NextAutoTarget.Clear();
+            ClearAutoTarget();
 
             _lastDataBuffer[0] = 0x6C;
             _lastDataBuffer[1] = (byte)TargetingState;
@@ -746,7 +840,7 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            NextAutoTarget.Clear();
+            ClearAutoTarget();
 
             _lastDataBuffer[0] = 0x6C;
 

@@ -68,6 +68,15 @@ public static class SpellsTab
                     tooltip: TazLang.Get("mog_combattab_spells_beginspellindicatoroncasttooltip"),
                     search: new SearchMetadata(TazLang.Get("mog_combattab_spells_beginspellindicatoroncast"), Keywords: [TazLang.Get("mog_kw_cast")])
                 ),
+                Option.Checkbox(
+                    TazLang.Get("mog_combattab_spells_asyncspelltargeting"),
+                    new Accessor<bool>(() => profile.AsyncSpellTargeting),
+                    tooltip: TazLang.Get("mog_combattab_spells_asyncspelltargetingtooltip"),
+                    search: new SearchMetadata(
+                        TazLang.Get("mog_combattab_spells_asyncspelltargeting"),
+                        Keywords: [TazLang.Get("mog_kw_cast"), TazLang.Get("mog_kw_target")]
+                    )
+                ),
                 Option.Button(
                     TazLang.Get("mog_combattab_spells_importindicatorsfromurl"),
                     OpenConfigDownloadModal,

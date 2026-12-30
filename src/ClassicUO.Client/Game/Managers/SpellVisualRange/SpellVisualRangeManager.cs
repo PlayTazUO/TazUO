@@ -37,6 +37,7 @@ namespace ClassicUO.Game.Managers.SpellVisualRange
         private bool isCasting { get; set; } = false;
         private SpellRangeInfo currentSpell { get; set; }
         private bool frozenBySpell = false;
+        private bool asyncPreTargetActive = false;
 
         // Set once the server's target cursor has been seen for the current cast, so a spell that
         // expects a cursor can hold its cast state through the packet round trip but still clear once
@@ -116,6 +117,9 @@ namespace ClassicUO.Game.Managers.SpellVisualRange
         {
             if (World?.Player == null) return;
 
+            World.TargetManager.ClearPreTargeting();
+            asyncPreTargetActive = false;
+
             LastSpellTime = DateTime.Now;
             currentSpell = spell;
             isCasting = true;
@@ -128,7 +132,28 @@ namespace ClassicUO.Game.Managers.SpellVisualRange
             }
 
             World.Player.IsCasting = true;
+
+            if (ShouldStartAsyncPreTarget(spell))
+            {
+                World.TargetManager.ShowPreTargetCursor(GetSpellTargetType(spell));
+                asyncPreTargetActive = true;
+            }
+
             EventSink.InvokeSpellCastBegin(spell.ID);
+        }
+
+        private bool ShouldStartAsyncPreTarget(SpellRangeInfo spell)
+        {
+            Profile profile = ProfileManager.CurrentProfile;
+            if (profile == null || !profile.EnableSpellIndicators || !profile.AsyncSpellTargeting) return false;
+            if (spell == null || !spell.ExpectTargetCursor) return false;
+            return World?.TargetManager != null && !World.TargetManager.IsTargeting;
+        }
+
+        private static TargetType GetSpellTargetType(SpellRangeInfo spell)
+        {
+            SpellDefinition definition = SpellDefinition.FullIndexGetSpell(spell.ID);
+            return definition != null && definition != SpellDefinition.EmptySpell ? definition.TargetType : TargetType.Neutral;
         }
 
         public void ClearCasting()
@@ -137,6 +162,9 @@ namespace ClassicUO.Game.Managers.SpellVisualRange
             currentSpell = null;
             LastSpellTime = DateTime.MinValue;
             sawTargetCursor = false;
+            asyncPreTargetActive = false;
+
+            World?.TargetManager?.ClearPreTargeting();
 
             if (World?.Player != null)
             {
@@ -152,6 +180,43 @@ namespace ClassicUO.Game.Managers.SpellVisualRange
         }
 
         public SpellRangeInfo GetCurrentSpell() => currentSpell;
+
+        /// <summary>
+        /// Reconciles the client-side async pre-target cursor with the current cast and expires it when the
+        /// spell's configured max duration passes
+        /// </summary>
+        public void Update()
+        {
+            if (!loaded || !asyncPreTargetActive) return;
+
+            if (!isCasting)
+            {
+                World?.TargetManager?.ClearPreTargeting();
+                asyncPreTargetActive = false;
+                return;
+            }
+
+            // The server's target request replaced our cursor; leave that cursor alone.
+            if (World.TargetManager.IsTargeting && !World.TargetManager.IsPreTargeting)
+            {
+                asyncPreTargetActive = false;
+                return;
+            }
+
+            if (!World.TargetManager.IsPreTargeting && !World.TargetManager.HasPreTargetSelection)
+            {
+                asyncPreTargetActive = false;
+                return;
+            }
+
+            SpellRangeInfo spell = currentSpell;
+            if (spell == null || LastSpellTime + TimeSpan.FromSeconds(spell.MaxDuration) <= DateTime.Now)
+            {
+                World.TargetManager.ClearPreTargeting();
+                asyncPreTargetActive = false;
+                ClearCasting();
+            }
+        }
 
         /// <summary>
         /// Starts tracking a cast as soon as the client sends the cast packet, rather than waiting for the
@@ -222,14 +287,14 @@ namespace ClassicUO.Game.Managers.SpellVisualRange
             SpellRangeInfo spell = currentSpell;
             if (spell == null) return false;
 
-            if (World.TargetManager.IsTargeting)
+            if (World.TargetManager.IsTargeting && !World.TargetManager.IsPreTargeting)
             {
                 sawTargetCursor = true;
 
                 return LastSpellTime + TimeSpan.FromSeconds(spell.MaxDuration) > DateTime.Now;
             }
 
-            if (spell.ShowCastRangeDuringCasting && IsCastingWithoutTarget(spell)
+            if ((spell.ShowCastRangeDuringCasting || World.TargetManager.IsPreTargeting) && IsCastingWithoutTarget(spell)
                 && LastSpellTime + TimeSpan.FromSeconds(spell.MaxDuration) > DateTime.Now)
                 return true;
 
@@ -249,7 +314,7 @@ namespace ClassicUO.Game.Managers.SpellVisualRange
             SpellRangeInfo spell = currentSpell;
             if (spell == null || spell.CursorSize <= 0) return false;
 
-            if (World.TargetManager.IsTargeting) sawTargetCursor = true;
+            if (World.TargetManager.IsTargeting && !World.TargetManager.IsPreTargeting) sawTargetCursor = true;
 
             return LastSpellTime + TimeSpan.FromSeconds(spell.MaxDuration) > DateTime.Now;
         }
@@ -262,7 +327,7 @@ namespace ClassicUO.Game.Managers.SpellVisualRange
 
         public bool IsCastingWithoutTarget()
         {
-            if (!loaded || !isCasting || World.TargetManager.IsTargeting || ProfileManager.CurrentProfile == null || !ProfileManager.CurrentProfile.EnableSpellIndicators) return false;
+            if (!loaded || !isCasting || (World.TargetManager.IsTargeting && !World.TargetManager.IsPreTargeting) || ProfileManager.CurrentProfile == null || !ProfileManager.CurrentProfile.EnableSpellIndicators) return false;
 
             SpellRangeInfo spell = currentSpell;
             return spell != null && spell.CastTime > 0 && IsCastingWithoutTarget(spell);
