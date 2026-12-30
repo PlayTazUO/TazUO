@@ -171,6 +171,10 @@ namespace ClassicUO.Game.Managers
             {
                 get
                 {
+                    // A client-side async pre-target cursor is not the server's target request.
+                    if (Client.Game?.UO?.World?.TargetManager?.IsPreTargeting ?? false)
+                        return false;
+
                     // Prefer the spell-visual detector (it respects cast timing), but fall back to
                     // the raw target-cursor flag so self-heal also works when Spell Indicators are
                     // disabled. Only consulted right after our own cast, so the raw flag is safe.

@@ -1,5 +1,6 @@
 using ClassicUO.Game;
 using ClassicUO.Game.Managers;
+using ClassicUO.Game.Managers.SpellVisualRange;
 using ClassicUO.IO;
 
 namespace ClassicUO.Network.PacketHandlers;
@@ -12,7 +13,10 @@ internal static class TargetCursor
         uint cursorId = p.ReadUInt32BE();
         var targetType = (TargetType)p.ReadUInt8();
 
-        world.TargetManager.SetTargeting(cursorTarget, cursorId, targetType);
+        world.TargetManager.SetTargeting(cursorTarget, cursorId, targetType, fromServer: true);
+
+        if (world.TargetManager.IsTargeting)
+            SpellVisualRangeManager.Instance.OnServerTargetCursorReceived();
 
         if (world.Party.PartyHealTimer < Time.Ticks && world.Party.PartyHealTarget != 0)
         {
