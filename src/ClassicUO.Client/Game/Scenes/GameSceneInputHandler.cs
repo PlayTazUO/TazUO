@@ -692,6 +692,7 @@ namespace ClassicUO.Game.Scenes
                 switch (_world.TargetManager.TargetingState)
                 {
                     case CursorTarget.Internal:
+                    case CursorTarget.PreTarget:
                     case CursorTarget.Grab:
                     case CursorTarget.SetGrabBag:
                     case CursorTarget.Position:

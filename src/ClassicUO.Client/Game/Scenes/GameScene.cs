@@ -1174,6 +1174,7 @@ namespace ClassicUO.Game.Scenes
             ScavengerManager.Instance.Update();
             BandageManager.Instance.Update();
             EnhancedMapManager.Instance.Update();
+            SpellVisualRangeManager.Instance.Update();
             GridHighlightData.ProcessQueue(_world);
             Profiler.ExitContext("Actions");
 

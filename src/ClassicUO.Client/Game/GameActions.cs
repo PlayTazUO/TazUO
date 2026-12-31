@@ -1217,7 +1217,7 @@ internal static class GameActions
         if (index >= 0)
         {
             LastSpellIndex = index;
-            SpellVisualRangeManager.Instance.ClearCasting();
+            SpellVisualRangeManager.Instance.ClearCasting(true);
             Socket.Send_CastSpellFromBook(index, bookSerial);
             SpellVisualRangeManager.Instance.BeginCastingFromClient(index);
         }
@@ -1296,7 +1296,7 @@ internal static class GameActions
         if (index >= 0)
         {
             LastSpellIndex = index;
-            SpellVisualRangeManager.Instance.ClearCasting();
+            SpellVisualRangeManager.Instance.ClearCasting(true);
             Socket.Send_CastSpell(index);
             SpellVisualRangeManager.Instance.BeginCastingFromClient(index);
 
