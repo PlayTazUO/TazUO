@@ -505,6 +505,147 @@ public class ItemMoveManagerTest
     }
 
     [Fact]
+    public void ConfirmContainerMerge_ResolvesAutoStackedDropFromKnownCandidate()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+            const uint container = 0x40000010;
+            const ushort graphic = 0x0E21;
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(
+                item.Serial,
+                Source(item),
+                PendingMoveStage.Drop,
+                destinationContainer: container,
+                sourceGraphic: graphic,
+                movedAmount: 5,
+                mergeCandidates: new[] { new PendingMergeCandidate(SecondItem, 10) }
+            );
+
+            manager.HandleItemAddedToContainer(SecondItem, 15, container, graphic);
+
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+            manager.ConfirmOldestDrop().Should().Be(FirstItem);
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmContainerMerge_RequiresKnownCandidateToGrow()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+            const uint container = 0x40000010;
+            const ushort graphic = 0x0E21;
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(
+                item.Serial,
+                Source(item),
+                PendingMoveStage.Drop,
+                destinationContainer: container,
+                sourceGraphic: graphic,
+                movedAmount: 5,
+                mergeCandidates: new[] { new PendingMergeCandidate(SecondItem, 10) }
+            );
+
+            manager.HandleItemAddedToContainer(SecondItem, 10, container, graphic);
+            manager.HandleItemAddedToContainer(SecondItem, 9, container, graphic);
+
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+
+            manager.HandleItemAddedToContainer(SecondItem, 15, container, graphic);
+
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmContainerMerge_IgnoresOtherContainerOrGraphic()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+            const uint container = 0x40000010;
+            const ushort graphic = 0x0E21;
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(
+                item.Serial,
+                Source(item),
+                PendingMoveStage.Drop,
+                destinationContainer: container,
+                sourceGraphic: graphic,
+                movedAmount: 5,
+                mergeCandidates: new[] { new PendingMergeCandidate(SecondItem, 10) }
+            );
+
+            manager.HandleItemAddedToContainer(SecondItem, 15, 0x40000011, graphic);
+            manager.HandleItemAddedToContainer(SecondItem, 15, container, 0x0E22);
+
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmContainerMerge_ResolvesUnknownTargetStack()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            Item item = CreateItem(FirstItem);
+            const uint container = 0x40000010;
+            const ushort graphic = 0x0E21;
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(
+                item.Serial,
+                Source(item),
+                PendingMoveStage.Drop,
+                destinationContainer: container,
+                sourceGraphic: graphic,
+                movedAmount: 5
+            );
+
+            manager.HandleItemAddedToContainer(SecondItem, 5, container, graphic);
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+
+            manager.HandleItemAddedToContainer(SecondItem, 12, container, graphic);
+
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
     public void Restore_DoesNotMoveItemThatAlreadyReachedAnotherContainer()
     {
         World world = new World();
