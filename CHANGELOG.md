@@ -4,7 +4,7 @@ All notable changes to TazUO will be recorded here.
 ---
 
 ## 12/31/26
-* ***Fix:*** Items dropped into containers that the server stacks onto an existing pile no longer leave a pending move that can later restore a ghost item on the ground or in a container
+* ***Fix:*** Items dropped into containers that the server stacks onto an existing pile no longer leave a pending move that can later restore a ghost item on the ground or in a container - [P.R 1356](https://github.com/PlayTazUO/TazUO/pull/1356) ([bittiez](https://github.com/bittiez))
 
 ## 12/30/26
 * ***Feature:*** Spells can now show a target cursor as soon as the cast begins with the new `Async spell targeting` option, letting you pick a target before the server requests one - [P.R 1355](https://github.com/PlayTazUO/TazUO/pull/1355) ([bittiez](https://github.com/bittiez))
