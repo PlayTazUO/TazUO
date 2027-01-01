@@ -646,6 +646,116 @@ public class ItemMoveManagerTest
     }
 
     [Fact]
+    public void ConfirmItemAddedToContainer_ResolvesOnlyOneDropFromOneStackIncrease()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            const uint thirdSerial = 0x40000003;
+            const uint container = 0x40000010;
+            const ushort graphic = 0x0E21;
+            Item first = CreateItem(FirstItem);
+            Item third = CreateItem(thirdSerial);
+
+            manager.RecordPickup(first.Serial, Source(first));
+            manager.RecordStage(
+                first.Serial,
+                Source(first),
+                PendingMoveStage.Drop,
+                destination: SecondItem,
+                destinationAmount: 10
+            );
+            manager.RecordPickup(third.Serial, Source(third));
+            manager.RecordStage(
+                third.Serial,
+                Source(third),
+                PendingMoveStage.Drop,
+                destinationContainer: container,
+                sourceGraphic: graphic,
+                movedAmount: 5,
+                mergeCandidates: new[] { new PendingMergeCandidate(SecondItem, 10) }
+            );
+
+            manager.HandleItemAddedToContainer(SecondItem, 15, container, graphic);
+
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+            manager.HasPendingMove(thirdSerial).Should().BeTrue();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmContainerMerge_DoesNotUseUnknownFallbackWhenCandidatesTruncated()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            const uint thirdSerial = 0x40000003;
+            const uint container = 0x40000010;
+            const ushort graphic = 0x0E21;
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item));
+            manager.RecordStage(
+                item.Serial,
+                Source(item),
+                PendingMoveStage.Drop,
+                destinationContainer: container,
+                sourceGraphic: graphic,
+                movedAmount: 5,
+                mergeCandidates: new[] { new PendingMergeCandidate(SecondItem, 10) },
+                mergeCandidatesTruncated: true
+            );
+
+            manager.HandleItemAddedToContainer(thirdSerial, 12, container, graphic);
+
+            manager.HasPendingMove(FirstItem).Should().BeTrue();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
+    public void ConfirmContainerMerge_UsesRequestedPickupAmountForPartialMove()
+    {
+        ItemMoveManager manager = ItemMoveManager.Instance;
+        manager.Reset();
+
+        try
+        {
+            const uint container = 0x40000010;
+            const ushort graphic = 0x0E21;
+            Item item = CreateItem(FirstItem);
+
+            manager.RecordPickup(item.Serial, Source(item), amount: 5);
+            manager.RecordStage(
+                item.Serial,
+                Source(item),
+                PendingMoveStage.Drop,
+                destinationContainer: container,
+                sourceGraphic: graphic
+            );
+
+            manager.HandleItemAddedToContainer(SecondItem, 12, container, graphic);
+
+            manager.HasPendingMove(FirstItem).Should().BeFalse();
+        }
+        finally
+        {
+            manager.Reset();
+        }
+    }
+
+    [Fact]
     public void Restore_DoesNotMoveItemThatAlreadyReachedAnotherContainer()
     {
         World world = new World();
