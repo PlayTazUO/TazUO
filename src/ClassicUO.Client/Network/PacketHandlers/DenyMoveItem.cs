@@ -139,8 +139,7 @@ internal static class DenyMoveItem
                         itemHold.Y,
                         itemHold.Hue,
                         itemHold.Container,
-                        fromServerUpdate: false,
-                        flags: itemHold.Flags
+                        fromServerUpdate: false
                     );
 
                     UIManager.GetGump<ContainerGump>(itemHold.Container)?.RequestUpdateContents();

@@ -20,16 +20,10 @@ internal static class ItemHelpers
         ushort y,
         ushort hue,
         uint containerSerial,
-        bool fromServerUpdate = true,
-        Flags? flags = null
+        bool fromServerUpdate = true
     )
     {
-        ItemMoveManager.Instance.HandleItemAddedToContainer(
-            serial,
-            fromServerUpdate ? amount : (ushort)0,
-            containerSerial,
-            graphic
-        );
+        ItemMoveManager.Instance.HandleItemAddedToContainer(serial, fromServerUpdate ? amount : (ushort)0);
 
         Entity container = world.Get(containerSerial);
 
@@ -45,7 +39,6 @@ internal static class ItemHelpers
             world.ClearObjectToRemove(serial);
 
         Item item = world.Items.Get(serial);
-        Flags knownFlags = flags ?? item?.Flags ?? Flags.None;
 
         if (SerialHelper.IsMobile(serial))
         {
@@ -62,10 +55,6 @@ internal static class ItemHelpers
         bool itemWasCreated = item == null || item.IsDestroyed;
 
         item = world.GetOrCreateItem(serial);
-
-        if (flags.HasValue || (itemWasCreated && knownFlags != Flags.None))
-            item.Flags = knownFlags;
-
         item.Graphic = graphic;
         item.CheckGraphicChange();
         item.Amount = amount;

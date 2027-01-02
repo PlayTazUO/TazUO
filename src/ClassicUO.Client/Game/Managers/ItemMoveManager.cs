@@ -1,6 +1,5 @@
 #nullable enable
 
-using System;
 using System.Collections.Generic;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
@@ -40,12 +39,7 @@ internal sealed class PendingItemMove
         long sequence,
         uint previousHeldSerial = 0,
         uint destination = 0,
-        ushort destinationAmount = 0,
-        uint destinationContainer = 0,
-        ushort sourceGraphic = 0,
-        ushort movedAmount = 0,
-        PendingMergeCandidate[]? mergeCandidates = null,
-        bool mergeCandidatesTruncated = false
+        ushort destinationAmount = 0
     )
     {
         Serial = serial;
@@ -55,12 +49,6 @@ internal sealed class PendingItemMove
         PreviousHeldSerial = previousHeldSerial;
         Destination = destination;
         DestinationAmount = destinationAmount;
-        DestinationContainer = destinationContainer;
-        SourceGraphic = sourceGraphic;
-        MovedAmount = movedAmount;
-        MergeCandidates = mergeCandidates;
-        MergeCandidatesTruncated = mergeCandidatesTruncated;
-        CreatedAt = Environment.TickCount64;
     }
 
     /// <summary>Serial of the moved item.</summary>
@@ -83,37 +71,6 @@ internal sealed class PendingItemMove
 
     /// <summary>Target stack amount before the merge drop; the target must exceed it to confirm.</summary>
     public ushort DestinationAmount { get; set; }
-
-    /// <summary>Container serial for a drop, used to confirm server-side auto-stacking.</summary>
-    public uint DestinationContainer { get; set; }
-
-    /// <summary>Graphic of the moved item, used to match an auto-stack target in the destination container.</summary>
-    public ushort SourceGraphic { get; set; }
-
-    /// <summary>Amount carried by the drop request, used to validate an auto-stack target not known to the client.</summary>
-    public ushort MovedAmount { get; set; }
-
-    /// <summary>Known matching stacks in the destination container at drop time, with their pre-drop amounts.</summary>
-    public PendingMergeCandidate[]? MergeCandidates { get; set; }
-
-    /// <summary>Whether more matching stacks existed than <see cref="MergeCandidates" /> captured.</summary>
-    public bool MergeCandidatesTruncated { get; set; }
-
-    /// <summary>Monotonic timestamp when the move was last sent, used to expire unanswered ledger entries.</summary>
-    public long CreatedAt { get; set; }
-}
-
-/// <summary>A stack in the destination container that a server-side auto-merge could target.</summary>
-internal readonly struct PendingMergeCandidate
-{
-    public PendingMergeCandidate(uint serial, ushort amount)
-    {
-        Serial = serial;
-        Amount = amount;
-    }
-
-    public uint Serial { get; }
-    public ushort Amount { get; }
 }
 
 /// <summary>
@@ -131,10 +88,6 @@ internal sealed class ItemMoveManager
 
     // Bounds tombstones for servers that resolve drops through item updates and never send 0x29.
     private const int MAX_CONFIRMED_DROPS = 32;
-
-    // Bound silently unanswered moves so a later rejection cannot restore a stale ghost item.
-    private const long MAX_PENDING_MOVE_AGE_MS = 30_000;
-    private const int MAX_MERGE_CANDIDATES = 16;
 
     private readonly List<PendingItemMove> _moves = new();
 
@@ -237,7 +190,7 @@ internal sealed class ItemMoveManager
         if (IsHolding(serial))
             IsHoldPickupSent = true;
 
-        RecordPickup(serial, source, amount);
+        RecordPickup(serial, source);
         return true;
     }
 
@@ -272,54 +225,23 @@ internal sealed class ItemMoveManager
         if (!sent)
             return false;
 
-        if (!source.HasValue && Hold.Serial == serial && Hold.Graphic != 0xFFFF)
-            source = Hold.ToMoveSource();
-
         MarkHoldDropped(serial);
 
         uint mergeTarget = 0;
         ushort mergeTargetAmount = 0;
-        uint destinationContainer = 0;
-        PendingMergeCandidate[]? mergeCandidates = null;
-        bool mergeCandidatesTruncated = false;
-        ushort sourceGraphic = source?.Graphic ?? 0;
-        ushort movedAmount =
-            Hold.Serial == serial && Hold.Amount > 0 ? Hold.Amount : FindPickupAmount(serial);
 
-        if (movedAmount == 0)
-            movedAmount = source?.Amount ?? 0;
-
-        if (SerialHelper.IsItem(container) && container != serial && World.Instance?.Items.Get(container) is Item target)
+        if (
+            SerialHelper.IsItem(container)
+            && container != serial
+            && World.Instance?.Items.Get(container) is Item target
+            && target.ItemData.IsStackable
+        )
         {
-            if (target.ItemData.IsStackable)
-            {
-                mergeTarget = target.Serial;
-                mergeTargetAmount = target.Amount;
-            }
-            else if (target.ItemData.IsContainer && source.HasValue)
-            {
-                destinationContainer = target.Serial;
-                mergeCandidates = CaptureMergeCandidates(
-                    target,
-                    sourceGraphic,
-                    serial,
-                    out mergeCandidatesTruncated
-                );
-            }
+            mergeTarget = target.Serial;
+            mergeTargetAmount = target.Amount;
         }
 
-        RecordStage(
-            serial,
-            source,
-            PendingMoveStage.Drop,
-            mergeTarget,
-            mergeTargetAmount,
-            destinationContainer,
-            sourceGraphic,
-            movedAmount,
-            mergeCandidates,
-            mergeCandidatesTruncated
-        );
+        RecordStage(serial, source, PendingMoveStage.Drop, mergeTarget, mergeTargetAmount);
         return true;
     }
 
@@ -342,13 +264,10 @@ internal sealed class ItemMoveManager
     /// <summary>Record a pickup request sent to the server.</summary>
     /// <param name="serial">Serial of the picked up item.</param>
     /// <param name="source">Snapshot of the item before the pickup, when known.</param>
-    /// <param name="amount">Amount requested by the pickup, when known.</param>
-    public void RecordPickup(uint serial, ItemMoveSource? source, ushort amount = 0)
+    public void RecordPickup(uint serial, ItemMoveSource? source)
     {
         if (!SerialHelper.IsValid(serial))
             return;
-
-        PruneExpired();
 
         uint previousHeldSerial = _lastHeldSerial;
         _lastHeldSerial = serial;
@@ -360,25 +279,12 @@ internal sealed class ItemMoveManager
             if (existing.Serial == serial && existing.Stage == PendingMoveStage.Pickup)
             {
                 existing.Source = source;
-
-                if (amount != 0)
-                    existing.MovedAmount = amount;
-
-                existing.CreatedAt = Environment.TickCount64;
-
                 return;
             }
         }
 
         _moves.Add(
-            new PendingItemMove(
-                serial,
-                PendingMoveStage.Pickup,
-                source,
-                _nextSequence++,
-                previousHeldSerial,
-                movedAmount: amount
-            )
+            new PendingItemMove(serial, PendingMoveStage.Pickup, source, _nextSequence++, previousHeldSerial)
         );
     }
 
@@ -391,28 +297,17 @@ internal sealed class ItemMoveManager
     /// <param name="stage">Stage the item is now in.</param>
     /// <param name="destination">Target item serial for a stack merge drop, if any.</param>
     /// <param name="destinationAmount">Target stack amount before the merge drop.</param>
-    /// <param name="destinationContainer">Destination container serial for an auto-stack drop.</param>
-    /// <param name="sourceGraphic">Graphic of the moved item.</param>
-    /// <param name="movedAmount">Amount carried by the drop.</param>
-    /// <param name="mergeCandidates">Known matching stacks in the destination container.</param>
-    /// <param name="mergeCandidatesTruncated">Whether the candidate capture hit its size limit.</param>
     public void RecordStage(
         uint serial,
         ItemMoveSource? source,
         PendingMoveStage stage,
         uint destination = 0,
-        ushort destinationAmount = 0,
-        uint destinationContainer = 0,
-        ushort sourceGraphic = 0,
-        ushort movedAmount = 0,
-        PendingMergeCandidate[]? mergeCandidates = null,
-        bool mergeCandidatesTruncated = false
+        ushort destinationAmount = 0
     )
     {
         if (!SerialHelper.IsValid(serial) || stage == PendingMoveStage.Pickup)
             return;
 
-        PruneExpired();
         _lastHeldSerial = serial;
 
         int latestIndex = FindLastIndex(serial);
@@ -430,15 +325,6 @@ internal sealed class ItemMoveManager
 
                 latest.Destination = destination;
                 latest.DestinationAmount = destinationAmount;
-                latest.DestinationContainer = destinationContainer;
-                latest.SourceGraphic = sourceGraphic;
-
-                if (movedAmount != 0)
-                    latest.MovedAmount = movedAmount;
-
-                latest.MergeCandidates = mergeCandidates;
-                latest.MergeCandidatesTruncated = mergeCandidatesTruncated;
-                latest.CreatedAt = Environment.TickCount64;
 
                 return;
             }
@@ -451,12 +337,7 @@ internal sealed class ItemMoveManager
                 source,
                 _nextSequence++,
                 destination: destination,
-                destinationAmount: destinationAmount,
-                destinationContainer: destinationContainer,
-                sourceGraphic: sourceGraphic,
-                movedAmount: movedAmount,
-                mergeCandidates: mergeCandidates,
-                mergeCandidatesTruncated: mergeCandidatesTruncated
+                destinationAmount: destinationAmount
             )
         );
     }
@@ -469,8 +350,6 @@ internal sealed class ItemMoveManager
     /// <returns>The oldest move, or null when no moves are pending.</returns>
     public PendingItemMove? TakeOldest(bool pickupRejected = true)
     {
-        PruneExpired();
-
         if (_moves.Count == 0)
             return null;
 
@@ -665,14 +544,7 @@ internal sealed class ItemMoveManager
     /// <param name="updatedAmount">
     /// Amount carried by the server update, or zero when the insertion came from local rejection recovery.
     /// </param>
-    /// <param name="containerSerial">Container named by the server update.</param>
-    /// <param name="graphic">Graphic named by the server update.</param>
-    public void HandleItemAddedToContainer(
-        uint serial,
-        ushort updatedAmount = 0,
-        uint containerSerial = 0,
-        ushort graphic = 0
-    )
+    public void HandleItemAddedToContainer(uint serial, ushort updatedAmount = 0)
     {
         if (Hold.Serial == serial && IsHoldDropped)
             ClearHold();
@@ -680,87 +552,7 @@ internal sealed class ItemMoveManager
         if (!IsHolding(serial))
             ConfirmPlacement(serial);
 
-        if (!ConfirmMergeTarget(serial, updatedAmount))
-            ConfirmContainerMerge(serial, updatedAmount, containerSerial, graphic);
-    }
-
-    /// <summary>Confirm a drop that the server auto-stacked into an existing stack in the destination container.</summary>
-    /// <param name="targetSerial">Serial of the updated item in the container.</param>
-    /// <param name="updatedAmount">New amount of the target stack.</param>
-    /// <param name="containerSerial">Container serial named by the update.</param>
-    /// <param name="graphic">Graphic of the updated item.</param>
-    /// <remarks>
-    /// Servers may merge a dropped stack into any matching stack in the container instead of placing the
-    /// source item. The source item is then deleted, so without this confirmation its drop stays pending
-    /// and a later rejection can restore it as a ghost. Known stacks require amount growth; an unknown
-    /// target requires the same graphic and an amount larger than the moved stack.
-    /// </remarks>
-    public void ConfirmContainerMerge(
-        uint targetSerial,
-        ushort updatedAmount,
-        uint containerSerial,
-        ushort graphic
-    )
-    {
-        if (
-            !SerialHelper.IsValid(targetSerial)
-            || updatedAmount == 0
-            || !SerialHelper.IsValid(containerSerial)
-            || targetSerial == containerSerial
-            || graphic == 0
-        )
-            return;
-
-        for (int i = 0; i < _moves.Count; i++)
-        {
-            PendingItemMove move = _moves[i];
-
-            if (
-                move.Stage != PendingMoveStage.Drop
-                || move.Destination != 0
-                || move.DestinationContainer != containerSerial
-                || move.SourceGraphic != graphic
-            )
-                continue;
-
-            bool confirmed = false;
-            bool candidateKnown = false;
-
-            if (move.MergeCandidates != null)
-            {
-                for (int c = 0; c < move.MergeCandidates.Length; c++)
-                {
-                    PendingMergeCandidate candidate = move.MergeCandidates[c];
-
-                    if (candidate.Serial != targetSerial)
-                        continue;
-
-                    candidateKnown = true;
-                    confirmed = updatedAmount > candidate.Amount;
-
-                    break;
-                }
-            }
-
-            if (!candidateKnown)
-            {
-                if (
-                    move.MergeCandidatesTruncated
-                    || targetSerial == move.Serial
-                    || move.MovedAmount == 0
-                    || updatedAmount <= move.MovedAmount
-                )
-                    continue;
-
-                confirmed = true;
-            }
-
-            if (!confirmed)
-                continue;
-
-            ResolvePendingMove(i, move);
-            return;
-        }
+        ConfirmMergeTarget(serial, updatedAmount);
     }
 
     /// <summary>Confirm the oldest drop that merged into <paramref name="targetSerial"/>.</summary>
@@ -770,11 +562,10 @@ internal sealed class ItemMoveManager
     /// Only a server update that grows the stack beyond its pre-drop amount proves the merge. Container
     /// refreshes and local rejection restoration pass no increase and must leave the drop pending.
     /// </remarks>
-    /// <returns>True when the update resolved a direct-target drop.</returns>
-    public bool ConfirmMergeTarget(uint targetSerial, ushort updatedAmount)
+    public void ConfirmMergeTarget(uint targetSerial, ushort updatedAmount)
     {
         if (!SerialHelper.IsValid(targetSerial) || updatedAmount == 0)
-            return false;
+            return;
 
         for (int i = 0; i < _moves.Count; i++)
         {
@@ -788,11 +579,17 @@ internal sealed class ItemMoveManager
             )
                 continue;
 
-            ResolvePendingMove(i, move);
-            return true;
-        }
+            _moves.RemoveAt(i);
+            RememberConfirmedDrop(move);
 
-        return false;
+            if (Hold.Serial == move.Serial && IsHoldDropped)
+                CompleteHoldDrop();
+
+            if (_lastHeldSerial == move.Serial)
+                _lastHeldSerial = 0;
+
+            return;
+        }
     }
 
     /// <summary>Record that an item update arrived for the item on the cursor.</summary>
@@ -815,92 +612,10 @@ internal sealed class ItemMoveManager
         IsHoldDropped = true;
     }
 
-    private void CompleteHoldDrop() => ClearHold();
-
-    private void ResolvePendingMove(int index, PendingItemMove move)
+    private void CompleteHoldDrop()
     {
-        _moves.RemoveAt(index);
-
-        if (move.Stage == PendingMoveStage.Drop)
-            RememberConfirmedDrop(move);
-
-        if (Hold.Serial == move.Serial && IsHoldDropped)
-            CompleteHoldDrop();
-
-        if (_lastHeldSerial == move.Serial)
-            _lastHeldSerial = 0;
-    }
-
-    private static PendingMergeCandidate[]? CaptureMergeCandidates(
-        Item container,
-        ushort graphic,
-        uint movedSerial,
-        out bool truncated
-    )
-    {
-        truncated = false;
-
-        if (graphic == 0 || container.IsEmpty)
-            return null;
-
-        List<PendingMergeCandidate>? candidates = null;
-
-        for (LinkedObject link = container.Items; link != null; link = link.Next)
-        {
-            if (link is not Item item || item.Serial == movedSerial || item.Graphic != graphic || !item.ItemData.IsStackable)
-                continue;
-
-            if (candidates != null && candidates.Count >= MAX_MERGE_CANDIDATES)
-            {
-                truncated = true;
-                break;
-            }
-
-            candidates ??= new List<PendingMergeCandidate>(4);
-            candidates.Add(new PendingMergeCandidate(item.Serial, item.Amount));
-        }
-
-        return candidates?.ToArray();
-    }
-
-    private ushort FindPickupAmount(uint serial)
-    {
-        for (int i = _moves.Count - 1; i >= 0; i--)
-        {
-            PendingItemMove move = _moves[i];
-
-            if (move.Serial == serial && move.Stage == PendingMoveStage.Pickup && move.MovedAmount != 0)
-                return move.MovedAmount;
-        }
-
-        return 0;
-    }
-
-    private void PruneExpired()
-    {
-        long now = Environment.TickCount64;
-
-        for (int i = _moves.Count - 1; i >= 0; i--)
-        {
-            PendingItemMove move = _moves[i];
-
-            if (now - move.CreatedAt < MAX_PENDING_MOVE_AGE_MS)
-                continue;
-
-            _moves.RemoveAt(i);
-
-            if (Hold.Serial == move.Serial && IsHoldDropped)
-                CompleteHoldDrop();
-
-            if (_lastHeldSerial == move.Serial)
-                _lastHeldSerial = 0;
-        }
-
-        for (int i = _confirmedDrops.Count - 1; i >= 0; i--)
-        {
-            if (now - _confirmedDrops[i].CreatedAt >= MAX_PENDING_MOVE_AGE_MS)
-                _confirmedDrops.RemoveAt(i);
-        }
+        Hold.Enabled = false;
+        IsHoldDropped = false;
     }
 
     private int FindLastIndex(uint serial)
@@ -934,7 +649,7 @@ internal sealed class ItemMoveManager
         if (_confirmedDrops.Count >= MAX_CONFIRMED_DROPS)
             _confirmedDrops.RemoveAt(0);
 
-        var confirmed = new ConfirmedDrop(move.Serial, move.Sequence, Environment.TickCount64);
+        var confirmed = new ConfirmedDrop(move.Serial, move.Sequence);
         int index = 0;
 
         while (index < _confirmedDrops.Count && _confirmedDrops[index].Sequence < confirmed.Sequence)
@@ -945,15 +660,13 @@ internal sealed class ItemMoveManager
 
     private readonly struct ConfirmedDrop
     {
-        public ConfirmedDrop(uint serial, long sequence, long createdAt)
+        public ConfirmedDrop(uint serial, long sequence)
         {
             Serial = serial;
             Sequence = sequence;
-            CreatedAt = createdAt;
         }
 
         public uint Serial { get; }
         public long Sequence { get; }
-        public long CreatedAt { get; }
     }
 }
