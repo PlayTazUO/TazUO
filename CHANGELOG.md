@@ -3,6 +3,9 @@ All notable changes to TazUO will be recorded here.
 
 ---
 
+## 1/1/27
+* ***Fix:*** HTML color tags with extra spaces or different casing, such as `< BASEFONT COLOR =#DCD490>`, now display in the intended color in text boxes and tooltips - [P.R 1357](https://github.com/PlayTazUO/TazUO/pull/1357) ([bittiez](https://github.com/bittiez))
+
 ## 12/30/26
 * ***Feature:*** Spells can now show a target cursor as soon as the cast begins with the new `Async spell targeting` option, letting you pick a target before the server requests one - [P.R 1355](https://github.com/PlayTazUO/TazUO/pull/1355) ([bittiez](https://github.com/bittiez))
 
