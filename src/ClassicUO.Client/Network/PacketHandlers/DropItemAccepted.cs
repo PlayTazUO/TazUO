@@ -11,8 +11,9 @@ internal static class DropItemAccepted
         if (!world.InGame)
             return;
 
-        // Only resolves a drop that was actually awaiting this acknowledgement, so a newer pickup
-        // or drop stays intact when the previous drop is acknowledged.
-        ItemMoveManager.Instance.HandleDropAccepted();
+        ObjectActionQueue.Instance.ClearPendingMove();
+
+        Client.Game.UO.GameCursor.ItemHold.Enabled = false;
+        Client.Game.UO.GameCursor.ItemHold.Dropped = false;
     }
 }

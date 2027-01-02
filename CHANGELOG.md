@@ -6,9 +6,6 @@ All notable changes to TazUO will be recorded here.
 ## 1/1/27
 * ***Fix:*** HTML color tags with extra spaces or different casing, such as `< BASEFONT COLOR =#DCD490>`, now display in the intended color in text boxes and tooltips - [P.R 1357](https://github.com/PlayTazUO/TazUO/pull/1357) ([bittiez](https://github.com/bittiez))
 
-## 12/31/26
-* ***Fix:*** Items dropped into containers that the server stacks onto an existing pile no longer leave a pending move that can later restore a ghost item on the ground or in a container - [P.R 1356](https://github.com/PlayTazUO/TazUO/pull/1356) ([bittiez](https://github.com/bittiez))
-
 ## 12/30/26
 * ***Feature:*** Spells can now show a target cursor as soon as the cast begins with the new `Async spell targeting` option, letting you pick a target before the server requests one - [P.R 1355](https://github.com/PlayTazUO/TazUO/pull/1355) ([bittiez](https://github.com/bittiez))
 
@@ -20,8 +17,6 @@ All notable changes to TazUO will be recorded here.
 * ***Feature:*** Container close distance is now configurable per server with the new `Container close distance` slider in Options > Containers > General - [P.R 1354](https://github.com/PlayTazUO/TazUO/pull/1354) ([bittiez](https://github.com/bittiez))
 
 ## 12/26/26
-* ***Fix:*** Items moved by scripts no longer disappear from their new container until it is reopened when the server confirms the move before the next frame update - [P.R 1349](https://github.com/PlayTazUO/TazUO/pull/1349) ([bittiez](https://github.com/bittiez))
-* ***Fix:*** Rejected item moves no longer restore ghost items into old containers after a stack merge or a move that was already confirmed - [P.R 1348](https://github.com/PlayTazUO/TazUO/pull/1348) ([bittiez](https://github.com/bittiez))
 * ***Misc:*** Improved performance of `0x20` player updates by skipping redundant tile, event, ability, weather, and gump work when the player state is unchanged
 * ***Fix:*** Ranged gumps (containers, trading, paperdolls, maps, spellbooks) now close again when their entity is gone or out of range
 * ***Misc:*** Improved performance of repeated `0x6D` play-music packets by skipping settings, filter, and music lookups when the requested track is already active - [P.R 1342](https://github.com/PlayTazUO/TazUO/pull/1342) ([bittiez](https://github.com/bittiez))
@@ -29,7 +24,6 @@ All notable changes to TazUO will be recorded here.
 ## 12/25/26
 * ***Feature:*** Profile-backed options now have an `...` menu to apply the current value to your other characters on the same account or server, all profiles, or the default profile for new characters; each target's other settings are preserved, and profiles open in another client are skipped as in use - [P.R 1340](https://github.com/PlayTazUO/TazUO/pull/1340) ([bittiez](https://github.com/bittiez))
 * ***Fix:*** Moving your own character off a sailing ship with smooth boat movement on (such as recalling, gating, or being moved by staff) no longer leaves you shown on deck or pulls you back to your old deck spot - [P.R 1339](https://github.com/PlayTazUO/TazUO/pull/1339) ([bittiez](https://github.com/bittiez))
-* ***Fix:*** Item drag-and-drop no longer leaves items stuck on the server cursor when a late accept/reject packet arrives after the next item is picked up, when queued item moves are enabled, or when an item is picked up through the scripting API
 
 ## 12/24/26
 * ***Feature:*** Long EnhancedMap chat messages now wrap in the input box instead of scrolling horizontally, and the input grows up to five lines before scrolling vertically - [P.R 1336](https://github.com/PlayTazUO/TazUO/pull/1336) ([bittiez](https://github.com/bittiez))

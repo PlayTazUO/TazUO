@@ -2,6 +2,7 @@
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.UI.Gumps;
+using ClassicUO.Network;
 
 namespace ClassicUO.Game.Managers.Structs;
 
@@ -22,19 +23,7 @@ public readonly struct MoveRequest
     /// <param name="y"></param>
     /// <param name="z"></param>
     /// <param name="layer"></param>
-    /// <param name="moveType"></param>
-    /// <param name="source">Optional item snapshot captured before the item left its container.</param>
-    public MoveRequest(
-        uint serial,
-        uint destination,
-        ushort amount = 0,
-        int x = 0xFFFF,
-        int y = 0xFFFF,
-        int z = 0,
-        Layer layer = Layer.Invalid,
-        MoveType moveType = MoveType.Move,
-        ItemMoveSource? source = null
-    )
+    public MoveRequest(uint serial, uint destination, ushort amount = 0, int x = 0xFFFF, int y = 0xFFFF, int z = 0, Layer layer = Layer.Invalid, MoveType moveType = MoveType.Move)
     {
         _moveType = moveType;
         Serial = serial;
@@ -47,15 +36,13 @@ public readonly struct MoveRequest
 
         if (Amount == 0)
         {
-            Item item = World.Instance != null ? World.Instance.Items.Get(Serial) : null;
+            Item item = World.Instance.Items.Get(Serial);
             if (item != null)
                 Amount = item.Amount;
         }
 
         if (Amount == 0)
             Amount = 1;
-
-        Source = source;
     }
 
     public uint Serial { get; }
@@ -70,31 +57,16 @@ public readonly struct MoveRequest
     public int Z { get; }
     public Layer Layer { get; }
 
-    /// <summary>
-    /// Explicit snapshot supplied when the item was already removed locally; null falls back to the
-    /// item's location when the move executes.
-    /// </summary>
-    public ItemMoveSource? Source { get; }
-
     public void Execute()
     {
-        ItemMoveSource? source = Source ?? CaptureSource();
-        ItemMoveManager moveManager = ItemMoveManager.Instance;
+        ObjectActionQueue.Instance.OnMoveStarted(this);
 
-        if (!moveManager.SendPickup(Serial, Amount, source))
-            return;
+        AsyncNetClient.Socket.Send_PickUpRequest(Serial, Amount);
 
-        if (_moveType == MoveType.Move)
-            GameActions.DropItem(Serial, X, Y, Z, Destination, true, source);
+        if(_moveType == MoveType.Move)
+            GameActions.DropItem(Serial, X, Y, Z, Destination, true);
         else
-            moveManager.SendEquip(Serial, Layer, Destination, source);
-    }
-
-    private ItemMoveSource? CaptureSource()
-    {
-        Item item = World.Instance != null ? World.Instance.Items.Get(Serial) : null;
-
-        return item != null ? ItemMoveSource.Capture(item) : null;
+            AsyncNetClient.Socket.Send_EquipRequest(Serial, Layer, Destination);
     }
 
     public static MoveRequest? ToLootBag(uint serial)
@@ -174,20 +146,9 @@ public readonly struct ItemMoveSource
     {
         Item item = world.Items.Get(Serial);
 
-        if (item != null && !item.IsDestroyed)
-        {
-            // The item already exists elsewhere, so the move completed or a stale rejection
-            // arrived. Moving it back would create a ghost copy in the old container.
-            if (item.Container != Container || item.X != X || item.Y != Y || item.Z != Z)
-                return;
-
-            // Pickup unlinks ground items from the tile without changing X/Y/Z, so they still
-            // need the tile pass even when their coordinates match.
-            if (!SerialHelper.IsValid(Container))
-                item.SetInWorldTile(X, Y, Z);
-
+        // Pickup was rejected before the item left its place, so the client's model is still correct.
+        if (item != null && !item.IsDestroyed && item.Container == Container && item.X == X && item.Y == Y && item.Z == Z)
             return;
-        }
 
         item = world.GetOrCreateItem(Serial);
         item.Graphic = Graphic;

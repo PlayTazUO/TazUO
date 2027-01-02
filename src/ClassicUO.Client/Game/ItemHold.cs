@@ -2,7 +2,6 @@
 
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
-using ClassicUO.Game.Managers.Structs;
 using ClassicUO.Assets;
 using Microsoft.Xna.Framework;
 
@@ -54,26 +53,9 @@ namespace ClassicUO.Game
             }
         }
 
+        public bool Dropped { get; set; }
+        public bool UpdatedInWorld { get; set; }
         public ref StaticTiles ItemData => ref Client.Game.UO.FileManager.TileData.GetStaticTile(Graphic);
-
-        /// <summary>
-        /// Snapshot the original item location for server-side move reconciliation.
-        /// </summary>
-        /// <returns>The item state captured when it was picked up.</returns>
-        public ItemMoveSource ToMoveSource() =>
-            new()
-            {
-                Serial = Serial,
-                Container = Container,
-                Graphic = Graphic,
-                Hue = Hue,
-                Amount = TotalAmount,
-                Flags = Flags,
-                Layer = Layer,
-                X = X,
-                Y = Y,
-                Z = Z
-            };
 
         public void Set(Item item, ushort amount, Point? offset = null)
         {
@@ -119,7 +101,9 @@ namespace ClassicUO.Game
             Flags = Flags.None;
             MouseOffset = Point.Zero;
 
+            Dropped = false;
             Enabled = false;
+            UpdatedInWorld = false;
             IsFixedPosition = false;
             FixedX = 0;
             FixedY = 0;

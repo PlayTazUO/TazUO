@@ -1,10 +1,8 @@
 ﻿using ClassicUO.Game;
-using ClassicUO.UnitTests.Fixtures;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Game.GameObjects.Mobile
 {
-    [Collection(WorldStateCollection.Name)]
     public class Create
     {
         [Fact]
