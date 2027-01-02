@@ -19,11 +19,10 @@ internal static class ItemHelpers
         ushort x,
         ushort y,
         ushort hue,
-        uint containerSerial,
-        bool fromServerUpdate = true
+        uint containerSerial
     )
     {
-        ItemMoveManager.Instance.HandleItemAddedToContainer(serial, fromServerUpdate ? amount : (ushort)0);
+        ItemMoveManager.Instance.HandleItemAddedToContainer(serial);
 
         Entity container = world.Get(containerSerial);
 
