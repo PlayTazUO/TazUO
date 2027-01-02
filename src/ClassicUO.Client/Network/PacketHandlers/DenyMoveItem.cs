@@ -89,7 +89,9 @@ internal static class DenyMoveItem
         }
         else if (hasPendingMove)
         {
-            world.ClearObjectToRemove(deniedSerial);
+            if (world.ObjectToRemove == deniedSerial)
+                world.ObjectToRemove = 0;
+
             pendingMove.Restore(world);
         }
         else if (pending == null)
@@ -119,7 +121,8 @@ internal static class DenyMoveItem
     {
         ItemHold itemHold = moveManager.Hold;
 
-        world.ClearObjectToRemove(deniedSerial);
+        if (world.ObjectToRemove == deniedSerial)
+            world.ObjectToRemove = 0;
 
         if (SerialHelper.IsValid(itemHold.Serial) && itemHold.Graphic != 0xFFFF)
         {

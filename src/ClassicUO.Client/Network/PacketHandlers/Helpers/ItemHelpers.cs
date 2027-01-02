@@ -35,9 +35,6 @@ internal static class ItemHelpers
             return;
         }
 
-        if (!ItemMoveManager.Instance.IsHolding(serial))
-            world.ClearObjectToRemove(serial);
-
         Item item = world.Items.Get(serial);
 
         if (SerialHelper.IsMobile(serial))
