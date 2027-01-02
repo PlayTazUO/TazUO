@@ -31,32 +31,28 @@ public static class ObjectHelpers
         Item item = null;
         Entity obj;
 
-        ItemMoveManager moveManager = ItemMoveManager.Instance;
-        bool itemHeld = moveManager.IsHolding(serial);
-
-        if (!itemHeld && SerialHelper.IsItem(serial))
-            moveManager.ConfirmPlacement(serial);
+        bool itemHeld =
+            Client.Game.UO.GameCursor.ItemHold.Enabled
+            && Client.Game.UO.GameCursor.ItemHold.Serial == serial;
 
         if (itemHeld)
         {
-            ItemHold itemHold = moveManager.Hold;
-
-            if (SerialHelper.IsValid(itemHold.Container))
+            if (SerialHelper.IsValid(Client.Game.UO.GameCursor.ItemHold.Container))
             {
-                if (itemHold.Layer == 0)
+                if (Client.Game.UO.GameCursor.ItemHold.Layer == 0)
                     UIManager
-                        .GetGump<ContainerGump>(itemHold.Container)
+                        .GetGump<ContainerGump>(Client.Game.UO.GameCursor.ItemHold.Container)
                         ?.RequestUpdateContents();
                 else
                 {
-                    UIManager.GetGump<PaperDollGump>(itemHold.Container)
+                    UIManager.GetGump<PaperDollGump>(Client.Game.UO.GameCursor.ItemHold.Container)
                         ?.RequestUpdateContents();
-                    UIManager.GetGump<ModernPaperdoll>(itemHold.Container)
+                    UIManager.GetGump<ModernPaperdoll>(Client.Game.UO.GameCursor.ItemHold.Container)
                         ?.RequestUpdateContents();
                 }
             }
 
-            moveManager.MarkHoldUpdatedInWorld();
+            Client.Game.UO.GameCursor.ItemHold.UpdatedInWorld = true;
         }
 
         bool created = false;
@@ -280,8 +276,16 @@ public static class ObjectHelpers
         }
         else
         {
-            // We keep the item hold data for a denied move, but a world update resolves the drop.
-            moveManager.CompleteDroppedHold(serial);
+            if (
+                Client.Game.UO.GameCursor.ItemHold.Serial == serial
+                && Client.Game.UO.GameCursor.ItemHold.Dropped
+            )
+            {
+                // we want maintain the item data due to the denymoveitem packet
+                //ItemHold.Clear();
+                Client.Game.UO.GameCursor.ItemHold.Enabled = false;
+                Client.Game.UO.GameCursor.ItemHold.Dropped = false;
+            }
 
             if (item.OnGround)
             {

@@ -432,14 +432,7 @@ namespace ClassicUO.Network
             }
         }
 
-        /// <summary>
-        /// Queue a packet for sending.
-        /// </summary>
-        /// <param name="message">Packet bytes to queue; transient.</param>
-        /// <param name="ignorePlugin">Skip plugin send interception.</param>
-        /// <param name="skipEncryption">Skip packet encryption.</param>
-        /// <returns>False when disconnected, empty, or suppressed by a plugin; otherwise true.</returns>
-        public bool Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false) =>
+        public void Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false) =>
             TrySend(message, ignorePlugin, skipEncryption);
 
         // Success means queued locally. The book protocol has no write acknowledgement.

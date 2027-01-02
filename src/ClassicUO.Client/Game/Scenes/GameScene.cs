@@ -213,7 +213,7 @@ namespace ClassicUO.Game.Scenes
             GridContainerSaveData.Instance.Load();
             ScreenOverlayManager.Instance.Start();
 
-            ItemMoveManager.Instance.Reset();
+            Client.Game.UO.GameCursor.ItemHold.Clear();
 
             NameOverHeadManager.Load();
 
@@ -437,7 +437,7 @@ namespace ClassicUO.Game.Scenes
             Client.Game.Audio?.StopSounds();
 
             Client.Game.SetWindowTitle(string.Empty);
-            ItemMoveManager.Instance.Reset();
+            Client.Game.UO.GameCursor.ItemHold.Clear();
 
             try
             {

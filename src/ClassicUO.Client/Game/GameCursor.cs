@@ -128,7 +128,7 @@ namespace ClassicUO.Game
         public bool AllowDrawSDLCursor { get; set; } = true;
         public bool IsVisible { get; set; } = true;
 
-        public ItemHold ItemHold => ItemMoveManager.Instance.Hold;
+        public ItemHold ItemHold { get; } = new ItemHold();
 
         private ushort GetDraggingItemGraphic()
         {
@@ -404,7 +404,7 @@ namespace ClassicUO.Game
                 _temp.Clear();
             }
 
-            if (ItemHold.Enabled && !ItemMoveManager.Instance.IsHoldDropped)
+            if (ItemHold.Enabled && !ItemHold.Dropped)
             {
                 float scale = Client.Game.RenderScale;
 
